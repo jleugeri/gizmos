@@ -1,18 +1,18 @@
 pub mod compute;
 pub mod fullscreen;
 pub mod gpu;
-pub mod plot_pass;
+pub mod keyframes;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
 pub use compute::{
-    ComputePass, PingPongStorage, create_storage_buffer, create_uniform_buffer, workgroups_for,
+    ComputePass, DoubleBuffer, create_storage_buffer, create_uniform_buffer, workgroups_for,
 };
 pub use fullscreen::FullscreenPass;
 pub use gpu::{GpuContext, GpuRuntime};
-pub use plot_pass::{InstancedPlotPass, PlotMode, PlotPoint};
+pub use keyframes::{Frame, Key, KeyQuery, Keyframes, State, StateEntry, Value};
 
-/// Mathematical plot coordinate bounds used to align GPU shaders and SVG axes.
+/// 2D world-space coordinate bounds shared between GPU shaders and SVG axes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewBounds {
     pub x_min: f32,
@@ -39,8 +39,7 @@ impl ViewBounds {
         self.y_max - self.y_min
     }
 
-    /// Map normalized viewport coordinates `(nx, ny)` in `[0, 1] x [0, 1]`
-    /// (with `ny = 0` at bottom, `ny = 1` at top) into world coordinates.
+    /// Map normalized viewport coordinates `(nx, ny)` in `[0, 1]²` (`ny = 0` bottom) to world space.
     pub fn norm_to_world(&self, nx: f32, ny: f32) -> (f32, f32) {
         (
             self.x_min + nx * self.width(),
@@ -48,7 +47,7 @@ impl ViewBounds {
         )
     }
 
-    /// Zoom around a normalized anchor point `(nx, ny)` by `factor` (`< 1` zooms in).
+    /// Zoom around normalized anchor `(nx, ny)` by `factor` (`< 1` zooms in).
     pub fn zoom_at(&mut self, nx: f32, ny: f32, factor: f32) {
         let (wx, wy) = self.norm_to_world(nx, ny);
         let new_w = self.width() * factor;
@@ -70,50 +69,95 @@ impl ViewBounds {
     }
 }
 
-/// Core trait implemented by every scientific visualization gizmo.
+/// Format `(label, value)` KPI items into JSON for `Gizmo::metrics`.
+pub fn metrics_json(items: &[(&str, &str)]) -> String {
+    let entries: Vec<serde_json::Value> = items
+        .iter()
+        .map(|(label, value)| serde_json::json!({ "label": label, "value": value }))
+        .collect();
+    serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Core trait implemented by every interactive gizmo.
 pub trait Gizmo {
-    fn new(gpu: &GpuContext) -> Self
-    where
-        Self: Sized;
+    /// Set a scalar UI control value (`data-ui-value="<name>"`).
+    fn set_ui_value(&mut self, name: &str, value: f32);
 
-    /// Update a scalar parameter from a DOM input (`data-param`).
-    fn set_param(&mut self, name: &str, value: f32);
+    /// Read back a UI control value if Rust updated it internally (e.g. via canvas/SVG drag).
+    fn get_ui_value(&self, _name: &str) -> Option<f32> {
+        None
+    }
 
-    /// Load a structured per-instance JSON preset (`data-config` / `.gizmo-config`).
+    /// Load a per-instance JSON config (`data-config` or `.gizmo-config`).
     fn load_config(&mut self, _json: &str) -> Result<(), String> {
         Ok(())
     }
 
-    /// Handle discrete UI actions (`data-action`, e.g., `"reset"`, `"step"`, `"pulse"`).
+    /// Handle discrete button actions (`data-action="<name>"`).
     fn action(&mut self, _name: &str) {}
 
-    /// Normalized pointer coordinates in `[0, 1] x [0, 1]` (`y = 0` bottom, `y = 1` top).
+    /// Normalized pointer coordinates in `[0, 1]²` (`y = 0` bottom, `y = 1` top).
     fn pointer(&mut self, _norm_x: f32, _norm_y: f32, _pressed: bool) {}
 
-    /// Mouse wheel / trackpad zoom event at normalized `(norm_x, norm_y)`.
+    /// Scroll wheel event at normalized `(norm_x, norm_y)`.
     fn wheel(&mut self, _norm_x: f32, _norm_y: f32, _delta_y: f32) {}
 
-    /// Called after the canvas surface is resized to non-zero pixel dimensions.
+    /// Called after a single-canvas gizmo's surface is resized to non-zero physical pixels.
     fn resize(&mut self, _gpu: &GpuContext, _width: u32, _height: u32) {}
 
-    /// Optional world-space coordinate bounds for synchronized SVG axes & crosshair.
+    /// Per-view resize hook (defaults to [`Gizmo::resize`]).
+    fn view_resize(&mut self, _view_id: &str, gpu: &GpuContext, width: u32, height: u32) {
+        self.resize(gpu, width, height);
+    }
+
+    /// Optional world-space bounds for synchronized SVG axes and crosshair.
     fn bounds(&self) -> Option<ViewBounds> {
         None
     }
 
-    /// Optional JSON-encoded KPI strip: `[{"label":"...","value":"..."}]`.
+    /// Optional JSON KPI strip produced by [`metrics_json`].
     fn metrics(&self) -> Option<String> {
         None
     }
 
-    /// Optional custom SVG inner markup rendered inside `.gizmo-overlay`
-    /// in the stage's CSS pixel coordinate system (`0..width`, `0..height`).
+    /// Optional custom SVG inner markup for `.gizmo-overlay` or `[data-dynamic-layer]`.
     fn overlay_svg(&self, _width: f32, _height: f32) -> Option<String> {
         None
     }
 
-    /// Advance simulation by `dt` seconds and render into `view`.
-    fn frame(&mut self, gpu: &GpuContext, view: &wgpu::TextureView, dt: f32);
+    /// Optional keyframe [`State`] for a named view, evaluated against that view's [`Keyframes`] in Rust.
+    fn state(&self, _view_id: &str) -> Option<State> {
+        None
+    }
+
+    /// Per-view pointer hook (defaults to [`Gizmo::pointer`]).
+    fn view_pointer(&mut self, _view_id: &str, norm_x: f32, norm_y: f32, pressed: bool) {
+        self.pointer(norm_x, norm_y, pressed);
+    }
+
+    /// Per-view wheel hook (defaults to [`Gizmo::wheel`]).
+    fn view_wheel(&mut self, _view_id: &str, norm_x: f32, norm_y: f32, delta_y: f32) {
+        self.wheel(norm_x, norm_y, delta_y);
+    }
+
+    /// Per-view world bounds (defaults to [`Gizmo::bounds`]).
+    fn view_bounds(&self, _view_id: &str) -> Option<ViewBounds> {
+        self.bounds()
+    }
+
+    /// Per-view custom SVG overlay (defaults to [`Gizmo::overlay_svg`]).
+    fn view_overlay_svg(&self, _view_id: &str, width: f32, height: f32) -> Option<String> {
+        self.overlay_svg(width, height)
+    }
+
+    /// Advance CPU simulation state once per frame by `dt` seconds.
+    fn step(&mut self, _dt: f32) {}
+
+    /// Advance GPU compute state once per frame by `dt` seconds (called only if ≥ 1 WebGPU view is attached).
+    fn step_gpu(&mut self, _gpu: &GpuContext, _dt: f32) {}
+
+    /// Render a named WebGPU `data-view` into `target`.
+    fn render_view(&mut self, _view_id: &str, _gpu: &GpuContext, _target: &wgpu::TextureView) {}
 }
 
 #[cfg(test)]
@@ -149,5 +193,11 @@ mod tests {
         assert_eq!(workgroups_for(256, 256), 1);
         assert_eq!(workgroups_for(257, 256), 2);
         assert_eq!(workgroups_for(50_000, 256), 196);
+    }
+
+    #[test]
+    fn metrics_json_escapes_strings() {
+        let json = metrics_json(&[("A\"B", "1\\2")]);
+        assert_eq!(json, r#"[{"label":"A\"B","value":"1\\2"}]"#);
     }
 }

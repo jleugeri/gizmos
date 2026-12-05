@@ -9,14 +9,16 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # Select any subset of gizmos when building a site bundle:
-#   wasm-pack build crates/site-wasm --target web --release -- --no-default-features --features dpc
-default = ["domain-color", "wave2d", "scatter", "dpc"]
+#   wasm-pack build crates/site-wasm --target web --release -- --no-default-features --features arm2d
+default = ["domain-color", "wave2d", "scatter", "dpc", "arm2d"]
+arm2d = ["dep:gizmo-arm2d"]
 domain-color = ["dep:gizmo-domain-color"]
 wave2d = ["dep:gizmo-wave2d"]
 scatter = ["dep:gizmo-scatter"]
 dpc = ["dep:gizmo-dpc"]
 
 [dependencies]
+gizmo-arm2d = { path = "../gizmo-arm2d", optional = true }
 gizmo-core = { path = "../gizmo-core", features = ["wasm"] }
 gizmo-domain-color = { path = "../gizmo-domain-color", optional = true }
 gizmo-dpc = { path = "../gizmo-dpc", optional = true }

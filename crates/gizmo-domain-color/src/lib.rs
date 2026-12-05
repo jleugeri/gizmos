@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use gizmo_core::{FullscreenPass, Gizmo, GpuContext, ViewBounds};
+use gizmo_core::{FullscreenPass, Gizmo, GpuContext, ViewBounds, metrics_json};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
 
@@ -15,7 +15,7 @@ struct DomainUniforms {
     _pad: [f32; 2],
 }
 
-const _: () = assert!(std::mem::size_of::<DomainUniforms>() % 16 == 0);
+const _: () = assert!(std::mem::size_of::<DomainUniforms>().is_multiple_of(16));
 
 pub struct DomainColorGizmo {
     pass: FullscreenPass<DomainUniforms>,
@@ -25,24 +25,7 @@ pub struct DomainColorGizmo {
 }
 
 impl DomainColorGizmo {
-    fn default_bounds(aspect: f32) -> ViewBounds {
-        let half_y = 2.2;
-        let half_x = half_y * aspect.max(0.25);
-        ViewBounds::new(-half_x, half_x, -half_y, half_y)
-    }
-
-    fn sync_bounds_uniform(&mut self) {
-        self.uniforms.bounds = [
-            self.bounds.x_min,
-            self.bounds.x_max,
-            self.bounds.y_min,
-            self.bounds.y_max,
-        ];
-    }
-}
-
-impl Gizmo for DomainColorGizmo {
-    fn new(gpu: &GpuContext) -> Self {
+    pub fn new(gpu: &GpuContext) -> Self {
         let aspect = gpu.width as f32 / gpu.height.max(1) as f32;
         let bounds = Self::default_bounds(aspect);
         let uniforms = DomainUniforms {
@@ -63,7 +46,25 @@ impl Gizmo for DomainColorGizmo {
         }
     }
 
-    fn set_param(&mut self, name: &str, value: f32) {
+    fn default_bounds(aspect: f32) -> ViewBounds {
+        let half_y = 2.2;
+        let half_x = half_y * aspect.max(0.25);
+        ViewBounds::new(-half_x, half_x, -half_y, half_y)
+    }
+
+    fn sync_bounds_uniform(&mut self) {
+        self.uniforms.bounds = [
+            self.bounds.x_min,
+            self.bounds.x_max,
+            self.bounds.y_min,
+            self.bounds.y_max,
+        ];
+    }
+}
+
+impl Gizmo for DomainColorGizmo {
+
+    fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {
             "contours" => self.uniforms.contours = value.clamp(0.0, 2.0),
             "orbit_speed" => self.uniforms.orbit_speed = value.clamp(0.0, 4.0),
@@ -120,18 +121,16 @@ impl Gizmo for DomainColorGizmo {
     fn metrics(&self) -> Option<String> {
         let [re, im] = self.uniforms.pole;
         let sign = if im >= 0.0 { "+" } else { "-" };
-        let zoom = 4.4 / self.bounds.height();
-        Some(format!(
-            r#"[{{"label":"Pole p₁","value":"{:.2} {} {:.2}i"}},{{"label":"Zoom","value":"{:.2}×"}}]"#,
-            re,
-            sign,
-            im.abs(),
-            zoom
-        ))
+        let pole = format!("{re:.2} {sign} {:.2}i", im.abs());
+        let zoom = format!("{:.2}×", 4.4 / self.bounds.height());
+        Some(metrics_json(&[("Pole p₁", &pole), ("Zoom", &zoom)]))
     }
 
-    fn frame(&mut self, gpu: &GpuContext, view: &wgpu::TextureView, dt: f32) {
+    fn step(&mut self, dt: f32) {
         self.uniforms.time += dt;
+    }
+
+    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         self.pass.write_uniforms(gpu, &self.uniforms);
         let mut encoder = gpu
             .device()

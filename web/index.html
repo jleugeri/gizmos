@@ -25,11 +25,105 @@
   <h1>WebGPU Scientific Gizmos</h1>
   <p class="lead">
     Framework-free Rust + WGSL (<code>wgpu</code>) visualizations sharing a single WebAssembly bundle and WebGPU device,
-    with aligned SVG axes, hover readouts, and presentation exports.
+    with aligned SVG axes, Rust-evaluated SVG keyframes, hover readouts, and presentation exports.
     See also the <a href="dpc.html">multi-embed DPC article demo</a> (4 preset-configured instances on one page).
   </p>
 
-  <h2>1. DPC / TickTockTokens Interactive Neuron &amp; Network Explorer</h2>
+  <h2>1. 2-Segment PID Robot Arm (SVG Keyframes + Synced WebGPU Plot)</h2>
+  <script type="application/json" data-gizmo="arm2d#arm">
+  {
+    "export": true,
+    "views": {
+      "arm":  { "svg": "assets/arm.svg", "keyframes": "assets/arm.keyframes.json" },
+      "plot": { "xLabel": "t", "xUnit": "s", "yLabel": "θ (deg)" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels">
+      <div class="gizmo-panel" data-gizmo="arm2d#arm" data-view="arm"></div>
+      <div class="gizmo-stage" data-gizmo="arm2d#arm" data-view="plot">
+        <canvas class="gizmo-canvas"></canvas>
+        <svg class="gizmo-overlay" aria-hidden="true"></svg>
+      </div>
+    </div>
+    <div class="gizmo-metrics" data-gizmo="arm2d#arm"></div>
+    <div class="gizmo-controls" data-gizmo="arm2d#arm">
+      <div class="gizmo-controls-group">
+        <span class="gizmo-controls-title">Shoulder (J1)</span>
+        <label>Setpoint <input type="range" data-ui-value="sp1" data-unit="°" min="-170" max="170" step="1" value="35"></label>
+        <label>K<sub>p1</sub> <input type="range" data-ui-value="kp1" min="0" max="80" step="1" value="28"></label>
+        <label>K<sub>i1</sub> <input type="range" data-ui-value="ki1" min="0" max="30" step="0.5" value="12"></label>
+        <label>K<sub>d1</sub> <input type="range" data-ui-value="kd1" min="0" max="20" step="0.5" value="7"></label>
+      </div>
+      <div class="gizmo-controls-group">
+        <span class="gizmo-controls-title">Elbow (J2)</span>
+        <label>Setpoint <input type="range" data-ui-value="sp2" data-unit="°" min="-160" max="160" step="1" value="45"></label>
+        <label>K<sub>p2</sub> <input type="range" data-ui-value="kp2" min="0" max="60" step="1" value="18"></label>
+        <label>K<sub>i2</sub> <input type="range" data-ui-value="ki2" min="0" max="25" step="0.5" value="8"></label>
+        <label>K<sub>d2</sub> <input type="range" data-ui-value="kd2" min="0" max="15" step="0.5" value="4.5"></label>
+      </div>
+      <label><input type="checkbox" data-ui-value="gravity" checked> Gravity</label>
+      <button type="button" data-action="disturb">Disturb</button>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>
+      Two independent views configured centrally via <code>&lt;script type="application/json" data-gizmo="arm2d#arm"&gt;</code>:
+      left is a nested-group SVG capsule arm animated by Rust-evaluated <code>Keyframes</code>;
+      right is a live WebGPU <code>InstancedPlotPass</code> (<code>PlotMode::Segments</code>) tracking θ₁/θ₂ vs. setpoints.
+      Click or drag inside the arm workspace to move the target via inverse kinematics, or zero K<sub>i</sub> to observe gravity sag.
+    </figcaption>
+  </figure>
+
+  <h2>2. DPC / TickTockTokens — Pure-SVG Keyframes (Sequence A → B → C)</h2>
+  <script type="application/json" data-gizmo="dpc-svg#seq">
+  {
+    "config": "assets/dpc-sequence2.network.json",
+    "export": true,
+    "views": {
+      "neuron":   { "svg": "assets/dpc-neuron.svg",   "keyframes": "assets/dpc-neuron.keyframes.json" },
+      "timeline": { "svg": "assets/dpc-timeline.svg", "keyframes": "assets/dpc-timeline.keyframes.json" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels" style="grid-template-columns: minmax(190px, 220fr) minmax(300px, 540fr);">
+      <div
+        class="gizmo-panel"
+        style="aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
+        data-gizmo="dpc-svg#seq"
+        data-view="neuron"
+      ></div>
+      <div
+        class="gizmo-panel"
+        style="aspect-ratio: 540 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
+        data-gizmo="dpc-svg#seq"
+        data-view="timeline"
+      ></div>
+    </div>
+    <div class="gizmo-metrics" data-gizmo="dpc-svg#seq"></div>
+    <div class="gizmo-controls" data-gizmo="dpc-svg#seq">
+      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
+      <label>PSP <input type="range" data-ui-value="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
+      <label>Time warp <input type="range" data-ui-value="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
+      <label>Shift B <input type="range" data-ui-value="jitter_b" data-unit="ms" min="-100" max="100" step="2" value="0"></label>
+      <label>Speed <input type="range" data-ui-value="play_speed" min="0" max="2.5" step="0.1" value="1.0"></label>
+      <button type="button" data-action="reverse">Reverse Order</button>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>
+      Canvas-less pure-SVG version of the DPC sequence detector (no WebGPU canvas required):
+      left is a compartment-by-compartment Inkscape-style dendritic neuron driven by 9 orthogonal keyframe axes
+      (<code>syn_a1..c2</code>, <code>seg_a</code>, <code>seg_b</code>, <code>soma</code>);
+      right is a time-synced SVG raster &amp; plateau timeline whose sweeping playhead and lane highlights are keyframed
+      while event bars update only when parameters or spike timings change.
+      Drag any input lane left/right to shift spike timing, drag a compartment lane to scrub the playhead, or export a combined vector SVG.
+    </figcaption>
+  </figure>
+
+  <h2>3. DPC / TickTockTokens — WebGPU Split-Pane Explorer (All 5 Scenarios)</h2>
   <figure
     class="gizmo"
     data-gizmo="dpc"
@@ -44,7 +138,7 @@
     <div class="gizmo-controls">
       <label>
         Scenario
-        <select data-param="preset">
+        <select data-ui-value="preset">
           <option value="0">Coincidence 1 (Point Neuron)</option>
           <option value="1">Coincidence 2 (Plateau Memory)</option>
           <option value="2">Sequence 1 (A → B)</option>
@@ -52,10 +146,10 @@
           <option value="4">TTT Gating + Lateral Veto</option>
         </select>
       </label>
-      <label>Plateau <input type="range" data-param="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
-      <label>PSP <input type="range" data-param="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
-      <label>Time warp <input type="range" data-param="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
-      <label>Shift B <input type="range" data-param="jitter_b" data-unit="ms" min="-100" max="100" step="2" value="0"></label>
+      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
+      <label>PSP <input type="range" data-ui-value="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
+      <label>Time warp <input type="range" data-ui-value="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
+      <label>Shift B <input type="range" data-ui-value="jitter_b" data-unit="ms" min="-100" max="100" step="2" value="0"></label>
       <button type="button" data-action="reverse">Reverse Order</button>
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
@@ -66,7 +160,7 @@
     </figcaption>
   </figure>
 
-  <h2>2. Complex Domain Coloring (Pixel Shader)</h2>
+  <h2>4. Complex Domain Coloring (Pixel Shader)</h2>
   <figure
     class="gizmo"
     data-gizmo="domain-color"
@@ -83,14 +177,14 @@
     <div class="gizmo-controls">
       <label>
         Function
-        <select data-param="preset">
+        <select data-ui-value="preset">
           <option value="0" selected>Rational (zeros &amp; poles)</option>
           <option value="1">Essential exp(0.7 / (z − p₁))</option>
           <option value="2">sin(2(z − p₁)) / (z² + 1)</option>
         </select>
       </label>
-      <label>Contours <input type="range" data-param="contours" min="0" max="1.6" step="0.05" value="1.0"></label>
-      <label>Orbit <input type="range" data-param="orbit_speed" min="0" max="2.5" step="0.05" value="0.45"></label>
+      <label>Contours <input type="range" data-ui-value="contours" min="0" max="1.6" step="0.05" value="1.0"></label>
+      <label>Orbit <input type="range" data-ui-value="orbit_speed" min="0" max="2.5" step="0.05" value="0.45"></label>
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
     </div>
@@ -100,7 +194,7 @@
     </figcaption>
   </figure>
 
-  <h2>3. 2D Damped Wave Equation (Compute + Pixel Shader)</h2>
+  <h2>5. 2D Damped Wave Equation (Compute + Pixel Shader)</h2>
   <figure
     class="gizmo"
     data-gizmo="wave2d"
@@ -114,10 +208,10 @@
     </div>
     <div class="gizmo-metrics"></div>
     <div class="gizmo-controls">
-      <label>Wave speed <em>c</em> <input type="range" data-param="c" min="0.2" max="1.5" step="0.05" value="1.0"></label>
-      <label>Damping <input type="range" data-param="damping" min="0" max="0.15" step="0.005" value="0.012"></label>
-      <label>Brush <input type="range" data-param="brush" min="2" max="16" step="0.5" value="5.5"></label>
-      <label><input type="checkbox" data-param="absorbing" checked> Absorbing border</label>
+      <label>Wave speed <em>c</em> <input type="range" data-ui-value="c" min="0.2" max="1.5" step="0.05" value="1.0"></label>
+      <label>Damping <input type="range" data-ui-value="damping" min="0" max="0.15" step="0.005" value="0.012"></label>
+      <label>Brush <input type="range" data-ui-value="brush" min="2" max="16" step="0.5" value="5.5"></label>
+      <label><input type="checkbox" data-ui-value="absorbing" checked> Absorbing border</label>
       <button type="button" data-action="pulse">Drop Pulse</button>
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Clear</button>
@@ -127,7 +221,7 @@
     </figcaption>
   </figure>
 
-  <h2>4. 50,000-Particle Dynamical Flow (Compute + Instanced SDF Plot + SVG Axes)</h2>
+  <h2>6. 50,000-Particle Dynamical Flow (Compute + Instanced SDF Plot + SVG Axes)</h2>
   <figure
     class="gizmo"
     data-gizmo="scatter"
@@ -144,15 +238,15 @@
     <div class="gizmo-controls">
       <label>
         System
-        <select data-param="system">
+        <select data-ui-value="system">
           <option value="0" selected>Lorenz Attractor</option>
           <option value="1">Driven Duffing Phase Space</option>
           <option value="2">Van der Pol Limit Cycle</option>
         </select>
       </label>
-      <label>Control ρ / γ / μ <input type="range" data-param="param_a" min="4" max="45" step="0.5" value="28"></label>
-      <label>Speed <input type="range" data-param="speed" min="0" max="2.5" step="0.05" value="1.0"></label>
-      <label>Point px <input type="range" data-param="point_size" min="0.75" max="4" step="0.25" value="1.5"></label>
+      <label>Control ρ / γ / μ <input type="range" data-ui-value="param_a" min="4" max="45" step="0.5" value="28"></label>
+      <label>Speed <input type="range" data-ui-value="speed" min="0" max="2.5" step="0.05" value="1.0"></label>
+      <label>Point px <input type="range" data-ui-value="point_size" min="0.75" max="4" step="0.25" value="1.5"></label>
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
     </div>

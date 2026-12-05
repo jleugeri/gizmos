@@ -45,7 +45,7 @@ impl<U: Pod + Zeroable> FullscreenPass<U> {
         extra_layout: Option<&wgpu::BindGroupLayout>,
     ) -> Self {
         assert!(
-            std::mem::size_of::<U>() % 16 == 0,
+            std::mem::size_of::<U>().is_multiple_of(16),
             "FullscreenPass uniform struct must be a multiple of 16 bytes for WGSL alignment (got {} bytes)",
             std::mem::size_of::<U>()
         );

@@ -49,6 +49,37 @@ figure.gizmo {
   box-sizing: border-box;
 }
 
+.gizmo-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.65rem;
+  width: 100%;
+  align-items: stretch;
+}
+
+@media (max-width: 600px) {
+  .gizmo-panels {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.gizmo-panel {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--gizmo-stage-bg);
+  border-radius: calc(var(--gizmo-radius) - 2px);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.gizmo-panel > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .gizmo-stage {
   position: relative;
   width: 100%;
@@ -58,6 +89,33 @@ figure.gizmo {
   overflow: hidden;
   touch-action: none;
   user-select: none;
+}
+
+.gizmo-panels .gizmo-stage {
+  aspect-ratio: auto;
+  min-height: 280px;
+  height: 100%;
+}
+
+.gizmo-controls-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  background: var(--gizmo-surface);
+  border: 1px solid var(--gizmo-border);
+  border-radius: 6px;
+}
+
+.gizmo-controls-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--gizmo-muted);
+  min-width: 6.5em;
 }
 
 .gizmo-canvas {
@@ -88,15 +146,8 @@ figure.gizmo {
   shape-rendering: crispEdges;
 }
 
-.gizmo-overlay .gizmo-marker-line {
-  stroke: var(--gizmo-accent);
-  stroke-width: 1.25;
-  stroke-dasharray: 5 4;
-}
-
 .gizmo-overlay .gizmo-tick-label,
-.gizmo-overlay .gizmo-axis-title,
-.gizmo-overlay .gizmo-marker-label {
+.gizmo-overlay .gizmo-axis-title {
   fill: var(--gizmo-tick);
   paint-order: stroke;
   stroke: var(--gizmo-label-halo);

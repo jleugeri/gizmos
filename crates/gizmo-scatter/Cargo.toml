@@ -7,4 +7,5 @@ license.workspace = true
 [dependencies]
 bytemuck.workspace = true
 gizmo-core = { path = "../gizmo-core" }
+gizmo-plot = { path = "../gizmo-plot" }
 wgpu.workspace = true

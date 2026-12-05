@@ -4,15 +4,15 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::GpuContext;
 
-/// Double-buffered GPU storage buffer pair for zero-readback iterative compute simulations.
-pub struct PingPongStorage<T: Pod + Zeroable> {
+/// Double-buffered GPU storage buffer pair for iterative compute simulations.
+pub struct DoubleBuffer<T: Pod + Zeroable> {
     buffers: [wgpu::Buffer; 2],
     len: usize,
     front: usize,
     _marker: PhantomData<T>,
 }
 
-impl<T: Pod + Zeroable> PingPongStorage<T> {
+impl<T: Pod + Zeroable> DoubleBuffer<T> {
     pub fn new(gpu: &GpuContext, label: &str, initial: &[T]) -> Self {
         let size = (std::mem::size_of_val(initial) as u64).max(4);
         let usage = wgpu::BufferUsages::STORAGE
@@ -41,32 +41,9 @@ impl<T: Pod + Zeroable> PingPongStorage<T> {
         }
     }
 
-    pub fn zeroed(gpu: &GpuContext, label: &str, len: usize) -> Self {
-        let data = vec![T::zeroed(); len];
-        Self::new(gpu, label, &data)
-    }
-
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
     /// Index (`0` or `1`) of the current front/read buffer.
     pub fn index(&self) -> usize {
         self.front
-    }
-
-    /// Current front buffer (read by compute step and rendered by graphics pass).
-    pub fn read_buffer(&self) -> &wgpu::Buffer {
-        &self.buffers[self.front]
-    }
-
-    /// Current back buffer (written by compute step).
-    pub fn write_buffer(&self) -> &wgpu::Buffer {
-        &self.buffers[1 - self.front]
     }
 
     pub fn buffer_a(&self) -> &wgpu::Buffer {
@@ -77,12 +54,12 @@ impl<T: Pod + Zeroable> PingPongStorage<T> {
         &self.buffers[1]
     }
 
-    /// Swap front and back buffers after a compute step completes.
+    /// Swap front and back buffers.
     pub fn swap(&mut self) {
         self.front = 1 - self.front;
     }
 
-    /// Overwrite both buffers with `data` (useful for deterministic resets).
+    /// Overwrite both buffers with `data` and reset front index to `0`.
     pub fn upload_all(&mut self, gpu: &GpuContext, data: &[T]) {
         debug_assert_eq!(data.len(), self.len);
         let bytes = bytemuck::cast_slice(data);
@@ -92,8 +69,7 @@ impl<T: Pod + Zeroable> PingPongStorage<T> {
     }
 }
 
-/// Thin wrapper over a `wgpu::ComputePipeline` supporting both direct and indirect dispatch
-/// (allowing sparse / event-driven GPU simulations with `atomic` queues and indirect arguments).
+/// Wrapper over a `wgpu::ComputePipeline`.
 pub struct ComputePass {
     pipeline: wgpu::ComputePipeline,
 }
@@ -147,28 +123,9 @@ impl ComputePass {
         }
         pass.dispatch_workgroups(workgroups[0], workgroups[1], workgroups[2]);
     }
-
-    pub fn dispatch_indirect(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        label: &str,
-        bind_groups: &[&wgpu::BindGroup],
-        indirect_buffer: &wgpu::Buffer,
-        indirect_offset: u64,
-    ) {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(label),
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&self.pipeline);
-        for (i, bg) in bind_groups.iter().enumerate() {
-            pass.set_bind_group(i as u32, *bg, &[]);
-        }
-        pass.dispatch_workgroups_indirect(indirect_buffer, indirect_offset);
-    }
 }
 
-/// Ceiling division helper for computing 1D/2D workgroup counts.
+/// Ceiling division helper for workgroup counts.
 pub const fn workgroups_for(elements: u32, workgroup_size: u32) -> u32 {
     elements.div_ceil(workgroup_size)
 }
@@ -180,7 +137,7 @@ pub fn create_uniform_buffer<U: Pod + Zeroable>(
     initial: &U,
 ) -> wgpu::Buffer {
     assert!(
-        std::mem::size_of::<U>() % 16 == 0,
+        std::mem::size_of::<U>().is_multiple_of(16),
         "Uniform struct must be a multiple of 16 bytes (got {} bytes)",
         std::mem::size_of::<U>()
     );

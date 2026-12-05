@@ -1,8 +1,9 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
-    ComputePass, Gizmo, GpuContext, InstancedPlotPass, PlotMode, PlotPoint, ViewBounds,
-    create_storage_buffer, create_uniform_buffer, workgroups_for,
+    ComputePass, Gizmo, GpuContext, ViewBounds, create_storage_buffer, create_uniform_buffer,
+    metrics_json, workgroups_for,
 };
+use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
 
 const SIM_WGSL: &str = include_str!("sim.wgsl");
 const PARTICLE_COUNT: u32 = 50_000;
@@ -19,7 +20,7 @@ struct SimUniforms {
     _pad: [f32; 2],
 }
 
-const _: () = assert!(std::mem::size_of::<SimUniforms>() % 16 == 0);
+const _: () = assert!(std::mem::size_of::<SimUniforms>().is_multiple_of(16));
 
 pub struct ScatterGizmo {
     sim_pass: ComputePass,
@@ -94,8 +95,8 @@ impl ScatterGizmo {
     }
 }
 
-impl Gizmo for ScatterGizmo {
-    fn new(gpu: &GpuContext) -> Self {
+impl ScatterGizmo {
+    pub fn new(gpu: &GpuContext) -> Self {
         let system = 0u32;
         let base_bounds = Self::default_bounds_for(system);
         let initial_states = Self::seed_states(system);
@@ -202,8 +203,10 @@ impl Gizmo for ScatterGizmo {
             pending_reseed: false,
         }
     }
+}
 
-    fn set_param(&mut self, name: &str, value: f32) {
+impl Gizmo for ScatterGizmo {
+    fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {
             "system" => {
                 let sys = (value.round().clamp(0.0, 2.0)) as u32;
@@ -261,14 +264,15 @@ impl Gizmo for ScatterGizmo {
             1 => "Duffing (x, ẋ)",
             _ => "Van der Pol (x, ẋ)",
         };
-        let zoom = self.base_bounds.height() / self.bounds.height();
-        Some(format!(
-            r#"[{{"label":"Particles","value":"50,000"}},{{"label":"System","value":"{}"}},{{"label":"Zoom","value":"{:.2}×"}}]"#,
-            sys_name, zoom
-        ))
+        let zoom = format!("{:.2}×", self.base_bounds.height() / self.bounds.height());
+        Some(metrics_json(&[
+            ("Particles", "50,000"),
+            ("System", sys_name),
+            ("Zoom", &zoom),
+        ]))
     }
 
-    fn frame(&mut self, gpu: &GpuContext, view: &wgpu::TextureView, dt: f32) {
+    fn step_gpu(&mut self, gpu: &GpuContext, dt: f32) {
         if self.pending_reseed {
             let states = Self::seed_states(self.uniforms.system);
             gpu.queue()
@@ -282,20 +286,26 @@ impl Gizmo for ScatterGizmo {
         gpu.queue()
             .write_buffer(&self.sim_uniform_buf, 0, bytemuck::bytes_of(&self.uniforms));
 
+        let mut encoder = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("scatter-sim-encoder"),
+            });
+        let wg = [workgroups_for(PARTICLE_COUNT, 256), 1, 1];
+        self.sim_pass
+            .dispatch(&mut encoder, "scatter-sim-pass", &[&self.sim_bg], wg);
+        gpu.queue().submit(std::iter::once(encoder.finish()));
+    }
+
+    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         self.plot_pass
             .update_uniforms(gpu, self.bounds, self.point_size, self.alpha);
 
         let mut encoder = gpu
             .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("scatter-encoder"),
+                label: Some("scatter-render-encoder"),
             });
-
-        // Always dispatch compute pass (when dt == 0 it still refreshes projected plot_points after reseed)
-        let wg = [workgroups_for(PARTICLE_COUNT, 256), 1, 1];
-        self.sim_pass
-            .dispatch(&mut encoder, "scatter-sim-pass", &[&self.sim_bg], wg);
-
         let bg = wgpu::Color {
             r: 0.04,
             g: 0.06,
@@ -309,7 +319,6 @@ impl Gizmo for ScatterGizmo {
             PARTICLE_COUNT,
             Some(bg),
         );
-
         gpu.queue().submit(std::iter::once(encoder.finish()));
     }
 }

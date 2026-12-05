@@ -1,4 +1,7 @@
 mod sim;
+mod svg_gizmo;
+
+pub use svg_gizmo::DpcSvgGizmo;
 
 use std::fmt::Write as _;
 
@@ -31,7 +34,7 @@ struct DpcUniforms {
     _pad: u32,
 }
 
-const _: () = assert!(std::mem::size_of::<DpcUniforms>() % 16 == 0);
+const _: () = assert!(std::mem::size_of::<DpcUniforms>().is_multiple_of(16));
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
@@ -165,10 +168,11 @@ impl DpcGizmo {
         // Determine which nodes are currently gated/primed by an active upstream child segment
         let mut node_primed = vec![false; self.net.nodes.len()];
         for node in &self.net.nodes {
-            if let Some(parent_id) = node.parent {
-                if node.lane < n && lane_active[node.lane] {
-                    node_primed[parent_id] = true;
-                }
+            if let Some(parent_id) = node.parent
+                && node.lane < n
+                && lane_active[node.lane]
+            {
+                node_primed[parent_id] = true;
             }
         }
 
@@ -244,8 +248,8 @@ fn extract_json_f32(json: &str, key: &str) -> Option<f32> {
     val[..end].parse::<f32>().ok()
 }
 
-impl Gizmo for DpcGizmo {
-    fn new(gpu: &GpuContext) -> Self {
+impl DpcGizmo {
+    pub fn new(gpu: &GpuContext) -> Self {
         let device = gpu.device();
         let aspect = gpu.width as f32 / gpu.height.max(1) as f32;
 
@@ -351,8 +355,10 @@ impl Gizmo for DpcGizmo {
         this.rebuild_sim();
         this
     }
+}
 
-    fn set_param(&mut self, name: &str, value: f32) {
+impl Gizmo for DpcGizmo {
+    fn set_ui_value(&mut self, name: &str, value: f32) {
         let mut changed = false;
         match name {
             "preset" => {
@@ -483,12 +489,12 @@ impl Gizmo for DpcGizmo {
 
         // Start a new drag: on an input lane -> shift that input's spike train;
         // on a compartment lane or axis -> scrub the live playhead cursor!
-        if let Some(lane) = lane_opt {
-            if let Some(inp_idx) = self.input_at_lane(lane) {
-                let start_off = self.input_offsets.get(inp_idx).copied().unwrap_or(0.0);
-                self.drag_input = Some((inp_idx, t_ms, start_off));
-                return;
-            }
+        if let Some(lane) = lane_opt
+            && let Some(inp_idx) = self.input_at_lane(lane)
+        {
+            let start_off = self.input_offsets.get(inp_idx).copied().unwrap_or(0.0);
+            self.drag_input = Some((inp_idx, t_ms, start_off));
+            return;
         }
         self.scrubbing_playhead = true;
         self.playhead_t = t_ms.clamp(self.t_min, self.t_max);
@@ -711,17 +717,17 @@ impl Gizmo for DpcGizmo {
         Some(s)
     }
 
-    fn frame(&mut self, gpu: &GpuContext, view: &wgpu::TextureView, dt: f32) {
+    fn step(&mut self, dt: f32) {
         if dt > 0.0 && !self.scrubbing_playhead && self.drag_input.is_none() {
             self.playhead_t += dt * self.play_speed;
-            if self.playhead_t > self.t_max {
-                self.playhead_t = self.t_min;
-            } else if self.playhead_t < self.t_min {
+            if self.playhead_t > self.t_max || self.playhead_t < self.t_min {
                 self.playhead_t = self.t_min;
             }
         }
         self.refresh_lane_states();
+    }
 
+    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         if self.pulses_dirty {
             if !self.gpu_pulses.is_empty() {
                 gpu.queue().write_buffer(

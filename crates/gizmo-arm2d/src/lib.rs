@@ -1,0 +1,286 @@
+mod physics;
+
+use std::collections::VecDeque;
+
+use gizmo_core::{
+    Gizmo, GpuContext, State, ViewBounds, create_storage_buffer, metrics_json,
+};
+use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
+use physics::Arm2dSim;
+
+const HISTORY_CAP: usize = 420; // > 6.0 s at fixed 60 Hz sampling (display-rate independent)
+const WINDOW_SECS: f32 = 6.0;
+const SAMPLE_INTERVAL_S: f32 = 1.0 / 60.0;
+// 4 curves (sp1, sp2, q1, q2) * HISTORY_CAP segments * 2 endpoints per segment
+const MAX_POINTS: usize = 4 * HISTORY_CAP * 2;
+
+#[derive(Clone, Copy)]
+struct Sample {
+    t: f32,
+    q1_deg: f32,
+    q2_deg: f32,
+    sp1_deg: f32,
+    sp2_deg: f32,
+}
+
+pub struct Arm2dGizmo {
+    sim: Arm2dSim,
+    history: VecDeque<Sample>,
+    last_sample_t: f32,
+    plot_pass: InstancedPlotPass,
+    seg_buf: wgpu::Buffer,
+    seg_bg: wgpu::BindGroup,
+    cpu_points: Vec<PlotPoint>,
+    bounds: ViewBounds,
+}
+
+impl Arm2dGizmo {
+    fn current_sample(&self) -> Sample {
+        Sample {
+            t: self.sim.time_s,
+            q1_deg: self.sim.q1.to_degrees(),
+            q2_deg: self.sim.q2.to_degrees(),
+            sp1_deg: self.sim.pid1.setpoint_rad.to_degrees(),
+            sp2_deg: self.sim.pid2.setpoint_rad.to_degrees(),
+        }
+    }
+
+    fn push_sample(&mut self, force: bool) {
+        if !force && self.sim.time_s - self.last_sample_t < SAMPLE_INTERVAL_S {
+            return;
+        }
+        self.last_sample_t = self.sim.time_s;
+        let cutoff = self.sim.time_s - WINDOW_SECS - 0.15;
+        while self.history.len() > 2 && self.history.front().is_some_and(|s| s.t < cutoff) {
+            self.history.pop_front();
+        }
+        while self.history.len() >= HISTORY_CAP {
+            self.history.pop_front();
+        }
+        self.history.push_back(self.current_sample());
+    }
+
+    fn rebuild_segments(&mut self) -> u32 {
+        self.cpu_points.clear();
+        if self.history.is_empty() {
+            return 0;
+        }
+        let t_now = self.sim.time_s;
+        let live = self.current_sample();
+        let append_live = self
+            .history
+            .back()
+            .is_some_and(|last| live.t - last.t > 1e-4);
+
+        // Draw setpoint reference lines first (thinner), then live joint trajectories on top
+        let mut push_curve = |extract: fn(&Sample) -> f32, color_val: f32, width_mul: f32| {
+            let n = self.history.len();
+            for i in 1..n {
+                let a = self.history[i - 1];
+                let b = self.history[i];
+                let xa = a.t - t_now;
+                let xb = b.t - t_now;
+                if xb < -WINDOW_SECS - 0.2 {
+                    continue;
+                }
+                self.cpu_points.push(PlotPoint {
+                    x: xa,
+                    y: extract(&a),
+                    value: color_val,
+                    size: width_mul,
+                });
+                self.cpu_points.push(PlotPoint {
+                    x: xb,
+                    y: extract(&b),
+                    value: color_val,
+                    size: width_mul,
+                });
+            }
+            if append_live && let Some(&last) = self.history.back() {
+                self.cpu_points.push(PlotPoint {
+                    x: last.t - t_now,
+                    y: extract(&last),
+                    value: color_val,
+                    size: width_mul,
+                });
+                self.cpu_points.push(PlotPoint {
+                    x: 0.0,
+                    y: extract(&live),
+                    value: color_val,
+                    size: width_mul,
+                });
+            }
+        };
+
+        // Colormap values tuned to visually distinguish Joint 1 (cyan) vs Joint 2 (amber/violet)
+        push_curve(|s| s.sp1_deg, 0.20, 0.55);
+        push_curve(|s| s.sp2_deg, 0.85, 0.55);
+        push_curve(|s| s.q1_deg, 0.30, 1.35);
+        push_curve(|s| s.q2_deg, 0.72, 1.35);
+
+        (self.cpu_points.len() / 2) as u32
+    }
+}
+
+impl Arm2dGizmo {
+    pub fn new(gpu: &GpuContext) -> Self {
+        let initial = vec![PlotPoint::default(); MAX_POINTS];
+        let seg_buf = create_storage_buffer(
+            gpu,
+            "arm2d-segments",
+            &initial,
+            wgpu::BufferUsages::empty(),
+        );
+        let plot_pass = InstancedPlotPass::new(gpu, "arm2d-plot", PlotMode::Segments);
+        let seg_bg = plot_pass.create_points_bind_group(gpu, "arm2d-seg-bg", &seg_buf);
+
+        let mut this = Self {
+            sim: Arm2dSim::new(),
+            history: VecDeque::with_capacity(HISTORY_CAP + 4),
+            last_sample_t: -1.0,
+            plot_pass,
+            seg_buf,
+            seg_bg,
+            cpu_points: Vec::with_capacity(MAX_POINTS),
+            bounds: ViewBounds::new(-WINDOW_SECS, 0.0, -180.0, 180.0),
+        };
+        this.push_sample(true);
+        this
+    }
+}
+
+impl Gizmo for Arm2dGizmo {
+    fn set_ui_value(&mut self, name: &str, value: f32) {
+        match name {
+            "sp1" => self.sim.pid1.setpoint_rad = value.clamp(-180.0, 180.0).to_radians(),
+            "kp1" => self.sim.pid1.kp = value.clamp(0.0, 120.0),
+            "ki1" => self.sim.pid1.ki = value.clamp(0.0, 60.0),
+            "kd1" => self.sim.pid1.kd = value.clamp(0.0, 30.0),
+            "sp2" => self.sim.pid2.setpoint_rad = value.clamp(-180.0, 180.0).to_radians(),
+            "kp2" => self.sim.pid2.kp = value.clamp(0.0, 120.0),
+            "ki2" => self.sim.pid2.ki = value.clamp(0.0, 60.0),
+            "kd2" => self.sim.pid2.kd = value.clamp(0.0, 30.0),
+            "gravity" => self.sim.gravity_enabled = value >= 0.5,
+            _ => {}
+        }
+    }
+
+    fn get_ui_value(&self, name: &str) -> Option<f32> {
+        match name {
+            "sp1" => Some(self.sim.pid1.setpoint_rad.to_degrees().clamp(-170.0, 170.0).round()),
+            "sp2" => Some(self.sim.pid2.setpoint_rad.to_degrees().clamp(-160.0, 160.0).round()),
+            _ => None,
+        }
+    }
+
+    fn action(&mut self, name: &str) {
+        match name {
+            "reset" => {
+                self.sim.reset_pose();
+                self.history.clear();
+                self.last_sample_t = -1.0;
+                self.push_sample(true);
+            }
+            "disturb" => {
+                self.sim.apply_disturbance();
+            }
+            _ => {}
+        }
+    }
+
+    fn view_pointer(&mut self, view_id: &str, norm_x: f32, norm_y: f32, pressed: bool) {
+        if view_id == "arm" && pressed {
+            // Map normalized panel coordinates [0,1]^2 (y=0 bottom, y=1 top) into arm workspace
+            // SVG viewBox is 400x400 centered at (200,200) with 100 px = 1.0 m.
+            let x_m = (norm_x - 0.5) * 4.0;
+            let y_m = (norm_y - 0.5) * 4.0;
+            let (q1, q2) = self.sim.solve_ik(x_m, y_m);
+            self.sim.pid1.setpoint_rad = q1;
+            self.sim.pid2.setpoint_rad = q2;
+        }
+    }
+
+    fn bounds(&self) -> Option<ViewBounds> {
+        Some(self.bounds)
+    }
+
+    fn view_bounds(&self, view_id: &str) -> Option<ViewBounds> {
+        if view_id == "plot" || view_id == "main" {
+            Some(self.bounds)
+        } else {
+            None
+        }
+    }
+
+    fn state(&self, view_id: &str) -> Option<State> {
+        if view_id != "arm" {
+            return None;
+        }
+        let effort1 = (self.sim.pid1.last_torque.abs() / self.sim.params.tau_max).clamp(0.0, 1.0);
+        let effort2 = (self.sim.pid2.last_torque.abs() / self.sim.params.tau_max).clamp(0.0, 1.0);
+
+        let mut st = State::new();
+        st.set("shoulder", self.sim.q1.to_degrees())
+            .set("elbow", self.sim.q2.to_degrees())
+            .set("target_shoulder", self.sim.pid1.setpoint_rad.to_degrees())
+            .set("target_elbow", self.sim.pid2.setpoint_rad.to_degrees())
+            .between("effort1", "idle", "peak", effort1)
+            .between("effort2", "idle", "peak", effort2);
+        Some(st)
+    }
+
+    fn metrics(&self) -> Option<String> {
+        let q1 = format!(
+            "{:+.1}° / {:+.0}°",
+            self.sim.q1.to_degrees(),
+            self.sim.pid1.setpoint_rad.to_degrees()
+        );
+        let q2 = format!(
+            "{:+.1}° / {:+.0}°",
+            self.sim.q2.to_degrees(),
+            self.sim.pid2.setpoint_rad.to_degrees()
+        );
+        let t1 = format!("{:+.1} N·m", self.sim.pid1.last_torque);
+        let t2 = format!("{:+.1} N·m", self.sim.pid2.last_torque);
+        Some(metrics_json(&[
+            ("Joint 1 (θ₁ / sp₁)", &q1),
+            ("Joint 2 (θ₂ / sp₂)", &q2),
+            ("Torque τ₁", &t1),
+            ("Torque τ₂", &t2),
+        ]))
+    }
+
+    fn step(&mut self, dt: f32) {
+        if dt > 0.0 {
+            self.sim.step(dt);
+            self.push_sample(false);
+        }
+    }
+
+    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
+        let seg_count = self.rebuild_segments();
+        if !self.cpu_points.is_empty() {
+            gpu.queue()
+                .write_buffer(&self.seg_buf, 0, bytemuck::cast_slice(&self.cpu_points));
+        }
+
+        self.plot_pass
+            .update_uniforms(gpu, self.bounds, 1.8, 0.92);
+
+        let mut encoder = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("arm2d-encoder"),
+            });
+
+        let bg = wgpu::Color {
+            r: 0.043,
+            g: 0.063,
+            b: 0.106,
+            a: 1.0,
+        };
+        self.plot_pass
+            .draw(&mut encoder, view, &self.seg_bg, seg_count, Some(bg));
+        gpu.queue().submit(std::iter::once(encoder.finish()));
+    }
+}

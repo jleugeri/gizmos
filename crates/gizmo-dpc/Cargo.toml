@@ -7,4 +7,6 @@ license.workspace = true
 [dependencies]
 bytemuck.workspace = true
 gizmo-core = { path = "../gizmo-core" }
+serde.workspace = true
+serde_json.workspace = true
 wgpu.workspace = true

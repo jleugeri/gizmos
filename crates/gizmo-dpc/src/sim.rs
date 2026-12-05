@@ -1,6 +1,8 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
+use serde::{Deserialize, Serialize};
+
 /// Ordered finite timestamp in milliseconds for deterministic event-queue ordering.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct OrdTime(f32);
@@ -19,51 +21,70 @@ impl Ord for OrdTime {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+fn default_color() -> [f32; 3] {
+    [0.5, 0.5, 0.5]
+}
+
+fn default_conductance() -> f32 {
+    1.0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "index", rename_all = "lowercase")]
 pub enum SynSource {
     Input(usize),
     Node(usize),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct InputDef {
     pub label: String,
+    #[serde(default = "default_color")]
     pub color: [f32; 3],
     pub first_ms: f32,
     pub isi_ms: f32,
     pub duration_ms: f32,
     pub lane: usize,
+    #[serde(default)]
     pub schematic_x: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NodeDef {
     pub label: String,
+    #[serde(default = "default_color")]
     pub color: [f32; 3],
     pub syn_threshold: f32,
+    #[serde(default)]
     pub branch_threshold: f32,
-    /// Inhibitory veto threshold (TickTockTokens `neg_threshold`). `0.0` disables inhibition.
+    /// Inhibitory veto threshold (`0.0` disables inhibition).
+    #[serde(default)]
     pub inh_threshold: f32,
     pub plateau_duration: f32,
+    #[serde(default = "default_conductance")]
     pub conductance: f32,
     /// Downstream parent compartment gated by this segment's plateau potential.
+    #[serde(default)]
     pub parent: Option<usize>,
+    #[serde(default)]
     pub is_soma: bool,
     pub lane: usize,
+    #[serde(default)]
     pub schematic_x: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SynapseDef {
     pub source: SynSource,
     pub target: usize,
     /// Positive = excitatory (`syn_input`), negative = inhibitory (`inh_input`).
     pub weight: f32,
     pub psp_duration: f32,
+    #[serde(default)]
     pub delay_ms: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DpcNetwork {
     pub name: String,
     pub sim_duration_ms: f32,
@@ -459,8 +480,7 @@ pub fn simulate(net: &DpcNetwork) -> SimResult {
     res
 }
 
-/// Five built-in scenarios: the 4 canonical `DPCBlazor` blog figures + a 2-neuron
-/// TickTockTokens lateral-inhibition competition demo.
+/// Built-in DPC/TTT tutorial network scenarios.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DpcPreset {
     Coincidence1 = 0,
@@ -526,7 +546,7 @@ pub fn build_preset(
     let dur = 500.0;
 
     match preset {
-        // Exact net_coincidence1.json fixture: point neuron soma coincidence detector
+        // Point neuron soma coincidence detector
         DpcPreset::Coincidence1 => DpcNetwork {
             name: preset.short_label().to_string(),
             sim_duration_ms: dur,
@@ -582,7 +602,7 @@ pub fn build_preset(
             lane_count: 3,
         },
 
-        // Exact net_coincidence2.json fixture: apical plateau memory without somatic drive
+        // Apical plateau memory without somatic drive
         DpcPreset::Coincidence2 => DpcNetwork {
             name: preset.short_label().to_string(),
             sim_duration_ms: dur,
@@ -653,7 +673,7 @@ pub fn build_preset(
             lane_count: 4,
         },
 
-        // Exact net_sequence1.json fixture: 2-stage sequence detector (A -> B)
+        // 2-stage sequence detector (A -> B)
         DpcPreset::Sequence1 => {
             let t_a = if reversed { 40.0 + 60.0 * warp } else { 40.0 };
             let t_b = if reversed {
@@ -764,7 +784,7 @@ pub fn build_preset(
             }
         }
 
-        // Exact net_sequence2.json fixture: 3-stage time-warp-invariant detector (A -> B -> C)
+        // 3-stage time-warp-invariant sequence detector (A -> B -> C)
         DpcPreset::Sequence2 => {
             let t0 = 40.0;
             let (t_a, t_b, t_c) = if reversed {

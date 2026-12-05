@@ -1,6 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 
-use crate::{GpuContext, ViewBounds, create_uniform_buffer};
+use gizmo_core::{GpuContext, ViewBounds, create_uniform_buffer};
 
 /// 16-byte GPU point record consumed directly by [`InstancedPlotPass`] from a
 /// `storage<read>` buffer (zero CPU readback).
@@ -26,7 +26,7 @@ struct PlotUniforms {
     alpha: f32,
 }
 
-const _: () = assert!(std::mem::size_of::<PlotUniforms>() % 16 == 0);
+const _: () = assert!(std::mem::size_of::<PlotUniforms>().is_multiple_of(16));
 
 const SCATTER_WGSL: &str = r#"
 struct PlotUniforms {

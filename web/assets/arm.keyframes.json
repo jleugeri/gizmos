@@ -1,0 +1,76 @@
+{
+  "base": {
+    "shoulder.transform":        { "tx": 200, "ty": 200, "rot": 0, "sx": 1, "sy": 1, "px": 0, "py": 0 },
+    "elbow.transform":           { "tx": 100, "ty": 0,   "rot": 0, "sx": 1, "sy": 1, "px": 0, "py": 0 },
+    "target-shoulder.transform": { "tx": 200, "ty": 200, "rot": 0, "sx": 1, "sy": 1, "px": 0, "py": 0 },
+    "target-elbow.transform":    { "tx": 100, "ty": 0,   "rot": 0, "sx": 1, "sy": 1, "px": 0, "py": 0 },
+    "link1-body.stroke":         [0.22, 0.74, 0.97, 1.0],
+    "link1-glow.stroke":         [0.22, 0.74, 0.97, 1.0],
+    "link1-glow.opacity":        0.0,
+    "link2-body.stroke":         [0.65, 0.55, 0.98, 1.0],
+    "link2-glow.stroke":         [0.65, 0.55, 0.98, 1.0],
+    "link2-glow.opacity":        0.0
+  },
+  "keys": {
+    "shoulder": [
+      { "name": "neg180", "coord": -180, "values": { "shoulder.transform": { "rot":  180 } } },
+      { "name": "zero",   "coord":    0, "values": { "shoulder.transform": { "rot":    0 } } },
+      { "name": "pos180", "coord":  180, "values": { "shoulder.transform": { "rot": -180 } } }
+    ],
+    "elbow": [
+      { "name": "neg180", "coord": -180, "values": { "elbow.transform": { "rot":  180 } } },
+      { "name": "zero",   "coord":    0, "values": { "elbow.transform": { "rot":    0 } } },
+      { "name": "pos180", "coord":  180, "values": { "elbow.transform": { "rot": -180 } } }
+    ],
+    "target_shoulder": [
+      { "name": "neg180", "coord": -180, "values": { "target-shoulder.transform": { "rot":  180 } } },
+      { "name": "zero",   "coord":    0, "values": { "target-shoulder.transform": { "rot":    0 } } },
+      { "name": "pos180", "coord":  180, "values": { "target-shoulder.transform": { "rot": -180 } } }
+    ],
+    "target_elbow": [
+      { "name": "neg180", "coord": -180, "values": { "target-elbow.transform": { "rot":  180 } } },
+      { "name": "zero",   "coord":    0, "values": { "target-elbow.transform": { "rot":    0 } } },
+      { "name": "pos180", "coord":  180, "values": { "target-elbow.transform": { "rot": -180 } } }
+    ],
+    "effort1": [
+      {
+        "name": "idle",
+        "coord": 0.0,
+        "values": {
+          "link1-body.stroke":  [0.22, 0.74, 0.97, 1.0],
+          "link1-glow.stroke":  [0.22, 0.74, 0.97, 1.0],
+          "link1-glow.opacity": 0.0
+        }
+      },
+      {
+        "name": "peak",
+        "coord": 1.0,
+        "values": {
+          "link1-body.stroke":  [0.98, 0.57, 0.24, 1.0],
+          "link1-glow.stroke":  [0.98, 0.57, 0.24, 1.0],
+          "link1-glow.opacity": 0.85
+        }
+      }
+    ],
+    "effort2": [
+      {
+        "name": "idle",
+        "coord": 0.0,
+        "values": {
+          "link2-body.stroke":  [0.65, 0.55, 0.98, 1.0],
+          "link2-glow.stroke":  [0.65, 0.55, 0.98, 1.0],
+          "link2-glow.opacity": 0.0
+        }
+      },
+      {
+        "name": "peak",
+        "coord": 1.0,
+        "values": {
+          "link2-body.stroke":  [0.96, 0.25, 0.37, 1.0],
+          "link2-glow.stroke":  [0.96, 0.25, 0.37, 1.0],
+          "link2-glow.opacity": 0.85
+        }
+      }
+    ]
+  }
+}

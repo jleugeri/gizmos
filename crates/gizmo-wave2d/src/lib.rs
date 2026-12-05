@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
-    ComputePass, FullscreenPass, Gizmo, GpuContext, PingPongStorage, ViewBounds,
-    create_uniform_buffer, workgroups_for,
+    ComputePass, DoubleBuffer, FullscreenPass, Gizmo, GpuContext, ViewBounds,
+    create_uniform_buffer, metrics_json, workgroups_for,
 };
 
 const STEP_WGSL: &str = include_str!("step.wgsl");
@@ -23,7 +23,7 @@ struct StepUniforms {
     _pad: [u32; 3],
 }
 
-const _: () = assert!(std::mem::size_of::<StepUniforms>() % 16 == 0);
+const _: () = assert!(std::mem::size_of::<StepUniforms>().is_multiple_of(16));
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -33,10 +33,10 @@ struct RenderUniforms {
     _pad: f32,
 }
 
-const _: () = assert!(std::mem::size_of::<RenderUniforms>() % 16 == 0);
+const _: () = assert!(std::mem::size_of::<RenderUniforms>().is_multiple_of(16));
 
 pub struct Wave2dGizmo {
-    field: PingPongStorage<[f32; 2]>,
+    field: DoubleBuffer<[f32; 2]>,
     step_pass: ComputePass,
     step_uniform_buf: wgpu::Buffer,
     step_bind_groups: [wgpu::BindGroup; 2],
@@ -77,10 +77,10 @@ impl Wave2dGizmo {
     }
 }
 
-impl Gizmo for Wave2dGizmo {
-    fn new(gpu: &GpuContext) -> Self {
+impl Wave2dGizmo {
+    pub fn new(gpu: &GpuContext) -> Self {
         let initial = Self::initial_field();
-        let field = PingPongStorage::new(gpu, "wave2d-field", &initial);
+        let field = DoubleBuffer::new(gpu, "wave2d-field", &initial);
 
         let speed = 1.0f32;
         let damping = 0.012f32;
@@ -221,8 +221,10 @@ impl Gizmo for Wave2dGizmo {
             steps_run: 0,
         }
     }
+}
 
-    fn set_param(&mut self, name: &str, value: f32) {
+impl Gizmo for Wave2dGizmo {
+    fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {
             "c" => {
                 self.speed = value.clamp(0.15, 1.5);
@@ -264,18 +266,21 @@ impl Gizmo for Wave2dGizmo {
     }
 
     fn metrics(&self) -> Option<String> {
+        let grid = format!("{GRID_W}×{GRID_H}");
         let bc = if self.step_uniforms.absorbing != 0 {
             "Absorbing"
         } else {
             "Reflecting"
         };
-        Some(format!(
-            r#"[{{"label":"Grid","value":"{}×{}"}},{{"label":"Boundary","value":"{}"}},{{"label":"Steps","value":"{}"}}]"#,
-            GRID_W, GRID_H, bc, self.steps_run
-        ))
+        let steps = self.steps_run.to_string();
+        Some(metrics_json(&[
+            ("Grid", &grid),
+            ("Boundary", bc),
+            ("Steps", &steps),
+        ]))
     }
 
-    fn frame(&mut self, gpu: &GpuContext, view: &wgpu::TextureView, dt: f32) {
+    fn step_gpu(&mut self, gpu: &GpuContext, dt: f32) {
         if self.pending_reset {
             let empty = vec![[0.0f32; 2]; (GRID_W * GRID_H) as usize];
             self.field.upload_all(gpu, &empty);
@@ -288,13 +293,6 @@ impl Gizmo for Wave2dGizmo {
             self.pending_pulse = false;
         }
 
-        let mut encoder = gpu
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("wave2d-encoder"),
-            });
-
-        // Advance 2 compute substeps per visual frame when running (dt > 0)
         if dt > 0.0 {
             self.step_uniforms.pointer_strength = if self.pointer_down { 0.45 } else { 0.0 };
             gpu.queue().write_buffer(
@@ -303,6 +301,11 @@ impl Gizmo for Wave2dGizmo {
                 bytemuck::bytes_of(&self.step_uniforms),
             );
 
+            let mut encoder = gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("wave2d-step-encoder"),
+                });
             let wg = [workgroups_for(GRID_W, 16), workgroups_for(GRID_H, 16), 1];
             for _ in 0..2 {
                 let bg = &self.step_bind_groups[self.field.index()];
@@ -311,13 +314,20 @@ impl Gizmo for Wave2dGizmo {
                 self.field.swap();
                 self.steps_run += 1;
             }
+            gpu.queue().submit(std::iter::once(encoder.finish()));
         }
+    }
 
+    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         self.render_pass.write_uniforms(gpu, &self.render_uniforms);
+        let mut encoder = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("wave2d-render-encoder"),
+            });
         let render_bg = &self.render_bind_groups[self.field.index()];
         self.render_pass
             .draw_with_bind_group(&mut encoder, view, Some(render_bg));
-
         gpu.queue().submit(std::iter::once(encoder.finish()));
     }
 }

@@ -1,16 +1,16 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use wasm_bindgen::prelude::*;
 
-use crate::{Gizmo, GpuContext, GpuRuntime, ViewBounds};
+use crate::{Frame, Gizmo, GpuContext, GpuRuntime, Keyframes, State, ViewBounds};
 
 thread_local! {
     static SHARED_RUNTIME: RefCell<Option<Arc<GpuRuntime>>> = const { RefCell::new(None) };
 }
 
-/// Lazily initializes and shares a single [`GpuRuntime`] (`Instance` + `Adapter` +
-/// `Device` + `Queue`) across all gizmos mounted on the page.
+/// Lazily initializes and shares one [`GpuRuntime`] across all gizmos on the page.
 pub async fn get_or_init_runtime() -> Result<Arc<GpuRuntime>, String> {
     if let Some(rt) = SHARED_RUNTIME.with(|cell| cell.borrow().clone()) {
         return Ok(rt);
@@ -30,16 +30,25 @@ pub async fn get_or_init_runtime() -> Result<Arc<GpuRuntime>, String> {
         .expect("runtime initialized"))
 }
 
-/// Generic JS-facing handle owning a per-canvas [`GpuContext`] and a boxed [`Gizmo`].
-/// Downstream site crates can expose `create_gizmo` by delegating to [`create_gizmo_with`].
-#[wasm_bindgen]
-pub struct GizmoHandle {
-    gpu: GpuContext,
-    gizmo: Box<dyn Gizmo>,
+struct ViewKeyframes {
+    keyframes: Keyframes,
+    frame: Frame,
+    last_state: Option<State>,
+    initialized: bool,
 }
 
-/// Construct a [`GizmoHandle`] for `canvas` using a site-specific gizmo factory.
+/// JS-facing handle owning a boxed [`Gizmo`], zero or more named WebGPU canvas views,
+/// and zero or more named SVG [`Keyframes`] views.
+#[wasm_bindgen]
+pub struct GizmoHandle {
+    canvases: Vec<(String, GpuContext)>,
+    gizmo: Box<dyn Gizmo>,
+    svg_views: HashMap<String, ViewKeyframes>,
+}
+
+/// Construct a WebGPU-backed [`GizmoHandle`] with an initial named canvas view.
 pub async fn create_gizmo_with<F>(
+    view_id: String,
     canvas: web_sys::HtmlCanvasElement,
     factory: F,
 ) -> Result<GizmoHandle, JsValue>
@@ -53,21 +62,67 @@ where
             .map_err(|e| JsValue::from_str(&e))?;
         let gpu = GpuContext::from_canvas(runtime, canvas).map_err(|e| JsValue::from_str(&e))?;
         let gizmo = factory(&gpu).map_err(|e| JsValue::from_str(&e))?;
-        Ok(GizmoHandle { gpu, gizmo })
+        Ok(GizmoHandle {
+            canvases: vec![(view_id, gpu)],
+            gizmo,
+            svg_views: HashMap::new(),
+        })
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = (canvas, factory);
+        let _ = (view_id, canvas, factory);
         Err(JsValue::from_str(
             "create_gizmo_with is only supported on wasm32",
         ))
     }
 }
 
+/// Construct a canvas-less pure-SVG [`GizmoHandle`] with no WebGPU initialization.
+pub fn create_svg_gizmo_with<F>(factory: F) -> Result<GizmoHandle, JsValue>
+where
+    F: FnOnce() -> Result<Box<dyn Gizmo>, String>,
+{
+    let gizmo = factory().map_err(|e| JsValue::from_str(&e))?;
+    Ok(GizmoHandle {
+        canvases: Vec::new(),
+        gizmo,
+        svg_views: HashMap::new(),
+    })
+}
+
 #[wasm_bindgen]
 impl GizmoHandle {
-    pub fn set_param(&mut self, name: &str, value: f32) {
-        self.gizmo.set_param(name, value);
+    /// Attach an additional named WebGPU canvas view sharing the same simulation and GPU device.
+    pub async fn add_canvas(
+        &mut self,
+        view_id: String,
+        canvas: web_sys::HtmlCanvasElement,
+    ) -> Result<(), JsValue> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let runtime = get_or_init_runtime()
+                .await
+                .map_err(|e| JsValue::from_str(&e))?;
+            let gpu =
+                GpuContext::from_canvas(runtime, canvas).map_err(|e| JsValue::from_str(&e))?;
+            self.gizmo
+                .view_resize(&view_id, &gpu, gpu.width, gpu.height);
+            self.canvases.push((view_id, gpu));
+            Ok(())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (view_id, canvas);
+            Err(JsValue::from_str("add_canvas is only supported on wasm32"))
+        }
+    }
+
+    pub fn set_ui_value(&mut self, name: &str, value: f32) {
+        self.gizmo.set_ui_value(name, value);
+    }
+
+    pub fn get_ui_value(&self, name: &str) -> Option<f32> {
+        self.gizmo.get_ui_value(name)
     }
 
     pub fn load_config(&mut self, json: &str) -> Result<(), JsValue> {
@@ -76,30 +131,77 @@ impl GizmoHandle {
             .map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Parse and register a [`Keyframes`] JSON document for `view_id`, returning its `format` map as JSON.
+    pub fn load_keyframes(&mut self, view_id: &str, json: &str) -> Result<String, JsValue> {
+        let keyframes = Keyframes::from_json(json).map_err(|e| JsValue::from_str(&e))?;
+        let fmt = keyframes.format_json();
+        let mut frame = keyframes.base.clone();
+        frame.mark_all_dirty();
+        self.svg_views.insert(
+            view_id.to_string(),
+            ViewKeyframes {
+                keyframes,
+                frame,
+                last_state: None,
+                initialized: false,
+            },
+        );
+        Ok(fmt)
+    }
+
+    /// Evaluate `view_id`'s [`Keyframes`] in place against `Gizmo::state(view_id)` and flush
+    /// only parameters whose dirty flag was set (or all parameters if `force`).
+    pub fn eval_keyframes(&mut self, view_id: &str, force: bool) -> Option<String> {
+        let entry = self.svg_views.get_mut(view_id)?;
+        let st = self.gizmo.state(view_id);
+        if !force && entry.initialized && entry.last_state == st {
+            return None;
+        }
+        match st.as_ref() {
+            Some(state) => entry.keyframes.eval_into(state, &mut entry.frame),
+            None => entry.keyframes.eval_into(&State::new(), &mut entry.frame),
+        }
+        entry.last_state = st;
+        entry.initialized = true;
+        if force {
+            entry.frame.mark_all_dirty();
+        }
+        entry.frame.flush_dirty_json()
+    }
+
     pub fn action(&mut self, name: &str) {
         self.gizmo.action(name);
     }
 
-    pub fn pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
-        self.gizmo.pointer(norm_x, norm_y, pressed);
+    pub fn view_pointer(&mut self, view_id: &str, norm_x: f32, norm_y: f32, pressed: bool) {
+        self.gizmo.view_pointer(view_id, norm_x, norm_y, pressed);
     }
 
-    pub fn wheel(&mut self, norm_x: f32, norm_y: f32, delta_y: f32) {
-        self.gizmo.wheel(norm_x, norm_y, delta_y);
+    pub fn view_wheel(&mut self, view_id: &str, norm_x: f32, norm_y: f32, delta_y: f32) {
+        self.gizmo.view_wheel(view_id, norm_x, norm_y, delta_y);
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) {
-        if self.gpu.resize(width, height) {
-            self.gizmo.resize(&self.gpu, self.gpu.width, self.gpu.height);
+    pub fn resize_view(&mut self, view_id: &str, width: u32, height: u32) {
+        if let Some((_, gpu)) = self.canvases.iter_mut().find(|(id, _)| id == view_id)
+            && gpu.resize(width, height)
+        {
+            self.gizmo.view_resize(view_id, gpu, gpu.width, gpu.height);
         }
     }
 
     pub fn max_texture_dimension(&self) -> u32 {
-        self.gpu.max_texture_dimension_2d()
+        self.canvases
+            .first()
+            .map(|(_, g)| g.max_texture_dimension_2d())
+            .unwrap_or(4096)
     }
 
-    pub fn bounds(&self) -> JsValue {
-        match self.gizmo.bounds() {
+    pub fn view_bounds(&self, view_id: &str) -> JsValue {
+        Self::bounds_to_js(self.gizmo.view_bounds(view_id))
+    }
+
+    fn bounds_to_js(bounds: Option<ViewBounds>) -> JsValue {
+        match bounds {
             Some(ViewBounds {
                 x_min,
                 x_max,
@@ -121,14 +223,21 @@ impl GizmoHandle {
         self.gizmo.metrics()
     }
 
-    pub fn overlay_svg(&self, width: f32, height: f32) -> Option<String> {
-        self.gizmo.overlay_svg(width, height)
+    pub fn view_overlay_svg(&self, view_id: &str, width: f32, height: f32) -> Option<String> {
+        self.gizmo.view_overlay_svg(view_id, width, height)
     }
 
+    /// Advance the simulation once (`step` + optional `step_gpu`) and render all attached WebGPU views.
     pub fn frame(&mut self, dt: f32) -> Result<(), JsValue> {
         let gizmo = &mut self.gizmo;
-        self.gpu
-            .render_frame(|gpu, view| gizmo.frame(gpu, view, dt))
-            .map_err(|e| JsValue::from_str(&e))
+        gizmo.step(dt);
+        if let Some((_, first_gpu)) = self.canvases.first() {
+            gizmo.step_gpu(first_gpu, dt);
+        }
+        for (view_id, gpu) in &mut self.canvases {
+            gpu.render_frame(|gpu, target| gizmo.render_view(view_id, gpu, target))
+                .map_err(|e| JsValue::from_str(&e))?;
+        }
+        Ok(())
     }
 }

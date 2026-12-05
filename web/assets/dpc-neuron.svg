@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 380" role="img" aria-label="Dendritic neuron schematic (Sequence A to B to C)">
+  <defs>
+    <filter id="dpc-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5.5" result="blur"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="220" height="380" fill="#ffffff"/>
+
+  <!-- Subtle header -->
+  <text x="110" y="21" text-anchor="middle" fill="#475569" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" letter-spacing="0.02em">DENDRITIC NEURON</text>
+  <line x1="16" y1="31" x2="204" y2="31" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- Glow halos (opacity driven by keyframes) -->
+  <g filter="url(#dpc-glow)">
+    <path
+      id="seg-a-glow"
+      d="M 136,48 C 149.8,48 153,59.1 153,72.9 V 109.1 C 153,122.9 149.8,134 136,134 C 122.2,134 119,122.9 119,109.1 V 72.9 C 119,59.1 122.2,48 136,48 Z"
+      fill="#26a269"
+      opacity="0"
+    />
+    <path
+      id="seg-b-glow"
+      d="M 136,154 C 149.8,154 153,165.1 153,178.9 V 215.1 C 153,228.9 149.8,240 136,240 C 122.2,240 119,228.9 119,215.1 V 178.9 C 119,165.1 122.2,154 136,154 Z"
+      fill="#7c3aed"
+      opacity="0"
+    />
+    <circle id="soma-glow" cx="136" cy="296" r="27" fill="#f59e0b" opacity="0"/>
+  </g>
+
+  <!-- Curved axon emerging from soma bottom (matches figure2_overlay.svg #999999 curve) -->
+  <path
+    id="axon-path"
+    d="M 136,321 C 136,343 150,358 188,364"
+    fill="none"
+    stroke="#999999"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+  <polygon id="axon-tip" points="196,365 184,359 186,369" fill="#999999"/>
+  <text x="166" y="352" fill="#64748b" font-family="system-ui, -apple-system, sans-serif" font-size="9.5" font-style="italic">axon</text>
+
+  <!-- Synaptic input fibers & terminal boutons -->
+  <g fill="none" stroke-linecap="round">
+    <!-- Seg A inputs: a1, a2 -->
+    <path id="syn-a1-wire" d="M 32,56.5 C 72,56.5 82,73 114,73" stroke="#94a3b8" stroke-width="2"/>
+    <path id="syn-a2-wire" d="M 32,89.5 C 72,89.5 82,107 114,107" stroke="#94a3b8" stroke-width="2"/>
+
+    <!-- Seg B inputs: b1, b2 -->
+    <path id="syn-b1-wire" d="M 32,155.5 C 72,155.5 82,179 114,179" stroke="#94a3b8" stroke-width="2"/>
+    <path id="syn-b2-wire" d="M 32,188.5 C 72,188.5 82,213 114,213" stroke="#94a3b8" stroke-width="2"/>
+
+    <!-- Soma inputs: c1, c2 -->
+    <path id="syn-c1-wire" d="M 32,254.5 C 68,254.5 78,284 106,284" stroke="#94a3b8" stroke-width="2"/>
+    <path id="syn-c2-wire" d="M 32,287.5 C 68,287.5 78,306 106,306" stroke="#94a3b8" stroke-width="2"/>
+  </g>
+
+  <!-- Synaptic terminal dots (explicit circles for smooth color/radius keyframing) -->
+  <g stroke="#ffffff" stroke-width="1">
+    <circle id="syn-a1-dot" cx="114" cy="73" r="3.8" fill="#94a3b8"/>
+    <circle id="syn-a2-dot" cx="114" cy="107" r="3.8" fill="#94a3b8"/>
+    <circle id="syn-b1-dot" cx="114" cy="179" r="3.8" fill="#94a3b8"/>
+    <circle id="syn-b2-dot" cx="114" cy="213" r="3.8" fill="#94a3b8"/>
+    <circle id="syn-c1-dot" cx="106" cy="284" r="3.8" fill="#94a3b8"/>
+    <circle id="syn-c2-dot" cx="106" cy="306" r="3.8" fill="#94a3b8"/>
+  </g>
+
+  <!-- Synaptic labels aligned with timeline input lanes -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" text-anchor="end">
+    <text id="syn-a1-label" x="26" y="60.5" fill="#64748b">a₁</text>
+    <text id="syn-a2-label" x="26" y="93.5" fill="#64748b">a₂</text>
+    <text id="syn-b1-label" x="26" y="159.5" fill="#64748b">b₁</text>
+    <text id="syn-b2-label" x="26" y="192.5" fill="#64748b">b₂</text>
+    <text id="syn-c1-label" x="26" y="258.5" fill="#64748b">c₁</text>
+    <text id="syn-c2-label" x="26" y="291.5" fill="#64748b">c₂</text>
+  </g>
+
+  <!-- Pinched hourglass necks between compartments (Inkscape #888a85 style) -->
+  <g stroke="#1e293b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path
+      id="neck-ab"
+      d="M 127,132 C 131.5,140 131.5,148 127,156 L 145,156 C 140.5,148 140.5,140 145,132 Z"
+      fill="#888a85"
+    />
+    <path
+      id="neck-bs"
+      d="M 127,238 C 131.5,249 131.5,260 127,272 L 145,272 C 140.5,260 140.5,249 145,238 Z"
+      fill="#888a85"
+    />
+  </g>
+
+  <!-- Gating / primed highlight rings (appear when upstream plateau gates downstream segment) -->
+  <path
+    id="seg-b-gate"
+    d="M 136,150.5 C 152.2,150.5 156.5,163 156.5,178.9 V 215.1 C 156.5,231 152.2,243.5 136,243.5 C 119.8,243.5 115.5,231 115.5,215.1 V 178.9 C 115.5,163 119.8,150.5 136,150.5 Z"
+    fill="none"
+    stroke="#26a269"
+    stroke-width="2.2"
+    stroke-dasharray="4 3"
+    opacity="0"
+  />
+  <circle
+    id="soma-gate"
+    cx="136"
+    cy="296"
+    r="29.5"
+    fill="none"
+    stroke="#7c3aed"
+    stroke-width="2.2"
+    stroke-dasharray="4 3"
+    opacity="0"
+  />
+
+  <!-- Dendritic compartments & Soma (Inkscape #d3d7cf fill, crisp #1e293b outline) -->
+  <g stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Apical Compartment: Seg A -->
+    <path
+      id="seg-a-body"
+      d="M 136,48 C 149.8,48 153,59.1 153,72.9 V 109.1 C 153,122.9 149.8,134 136,134 C 122.2,134 119,122.9 119,109.1 V 72.9 C 119,59.1 122.2,48 136,48 Z"
+      fill="#d3d7cf"
+      stroke="#1e293b"
+    />
+    <!-- Proximal Compartment: Seg B -->
+    <path
+      id="seg-b-body"
+      d="M 136,154 C 149.8,154 153,165.1 153,178.9 V 215.1 C 153,228.9 149.8,240 136,240 C 122.2,240 119,228.9 119,215.1 V 178.9 C 119,165.1 122.2,154 136,154 Z"
+      fill="#d3d7cf"
+      stroke="#1e293b"
+    />
+    <!-- Soma -->
+    <circle
+      id="soma-body"
+      cx="136"
+      cy="296"
+      r="25"
+      fill="#d3d7cf"
+      stroke="#1e293b"
+    />
+  </g>
+
+  <!-- Compartment labels -->
+  <g font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" text-anchor="middle">
+    <text id="seg-a-label" x="136" y="95" fill="#1e293b">Seg A</text>
+    <text id="seg-b-label" x="136" y="201" fill="#1e293b">Seg B</text>
+    <text id="soma-label" x="136" y="300" fill="#1e293b">Soma</text>
+  </g>
+
+  <!-- Subtle gating badges next to necks -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#64748b">
+    <text id="gate-ab-tag" x="160" y="147" opacity="0">gated ↓</text>
+    <text id="gate-bs-tag" x="160" y="258" opacity="0">gated ↓</text>
+  </g>
+
+  <!-- Minimal bottom hint -->
+  <text x="110" y="374" text-anchor="middle" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Click neuron to restart</text>
+</svg>
