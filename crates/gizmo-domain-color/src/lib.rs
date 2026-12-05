@@ -1,0 +1,144 @@
+use bytemuck::{Pod, Zeroable};
+use gizmo_core::{FullscreenPass, Gizmo, GpuContext, ViewBounds};
+
+const FRAG_WGSL: &str = include_str!("shader.wgsl");
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct DomainUniforms {
+    bounds: [f32; 4], // x_min, x_max, y_min, y_max
+    pole: [f32; 2],
+    time: f32,
+    orbit_speed: f32,
+    contours: f32,
+    preset: f32,
+    _pad: [f32; 2],
+}
+
+const _: () = assert!(std::mem::size_of::<DomainUniforms>() % 16 == 0);
+
+pub struct DomainColorGizmo {
+    pass: FullscreenPass<DomainUniforms>,
+    uniforms: DomainUniforms,
+    bounds: ViewBounds,
+    aspect: f32,
+}
+
+impl DomainColorGizmo {
+    fn default_bounds(aspect: f32) -> ViewBounds {
+        let half_y = 2.2;
+        let half_x = half_y * aspect.max(0.25);
+        ViewBounds::new(-half_x, half_x, -half_y, half_y)
+    }
+
+    fn sync_bounds_uniform(&mut self) {
+        self.uniforms.bounds = [
+            self.bounds.x_min,
+            self.bounds.x_max,
+            self.bounds.y_min,
+            self.bounds.y_max,
+        ];
+    }
+}
+
+impl Gizmo for DomainColorGizmo {
+    fn new(gpu: &GpuContext) -> Self {
+        let aspect = gpu.width as f32 / gpu.height.max(1) as f32;
+        let bounds = Self::default_bounds(aspect);
+        let uniforms = DomainUniforms {
+            bounds: [bounds.x_min, bounds.x_max, bounds.y_min, bounds.y_max],
+            pole: [1.15, 0.65],
+            time: 0.0,
+            orbit_speed: 0.45,
+            contours: 1.0,
+            preset: 0.0,
+            _pad: [0.0; 2],
+        };
+        let pass = FullscreenPass::new(gpu, "domain-color", FRAG_WGSL, &uniforms);
+        Self {
+            pass,
+            uniforms,
+            bounds,
+            aspect,
+        }
+    }
+
+    fn set_param(&mut self, name: &str, value: f32) {
+        match name {
+            "contours" => self.uniforms.contours = value.clamp(0.0, 2.0),
+            "orbit_speed" => self.uniforms.orbit_speed = value.clamp(0.0, 4.0),
+            "preset" => self.uniforms.preset = value.round().clamp(0.0, 2.0),
+            "pole_re" => self.uniforms.pole[0] = value.clamp(-5.0, 5.0),
+            "pole_im" => self.uniforms.pole[1] = value.clamp(-5.0, 5.0),
+            _ => {}
+        }
+    }
+
+    fn action(&mut self, name: &str) {
+        if name == "reset" {
+            self.bounds = Self::default_bounds(self.aspect);
+            self.uniforms.pole = [1.15, 0.65];
+            self.uniforms.time = 0.0;
+            self.sync_bounds_uniform();
+        }
+    }
+
+    fn pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
+        if pressed {
+            let (wx, wy) = self.bounds.norm_to_world(norm_x, norm_y);
+            self.uniforms.pole = [wx, wy];
+        }
+    }
+
+    fn wheel(&mut self, norm_x: f32, norm_y: f32, delta_y: f32) {
+        let factor = (1.0 + delta_y.clamp(-120.0, 120.0) * 0.0018).clamp(0.75, 1.35);
+        // Clamp zoom range so precision stays healthy
+        let new_h = self.bounds.height() * factor;
+        if (0.15..=40.0).contains(&new_h) {
+            self.bounds.zoom_at(norm_x, norm_y, factor);
+            self.sync_bounds_uniform();
+        }
+    }
+
+    fn resize(&mut self, _gpu: &GpuContext, width: u32, height: u32) {
+        let new_aspect = width as f32 / height.max(1) as f32;
+        if (new_aspect - self.aspect).abs() > 1e-4 {
+            let cx = 0.5 * (self.bounds.x_min + self.bounds.x_max);
+            let half_h = 0.5 * self.bounds.height();
+            let half_w = half_h * new_aspect;
+            self.bounds.x_min = cx - half_w;
+            self.bounds.x_max = cx + half_w;
+            self.aspect = new_aspect;
+            self.sync_bounds_uniform();
+        }
+    }
+
+    fn bounds(&self) -> Option<ViewBounds> {
+        Some(self.bounds)
+    }
+
+    fn metrics(&self) -> Option<String> {
+        let [re, im] = self.uniforms.pole;
+        let sign = if im >= 0.0 { "+" } else { "-" };
+        let zoom = 4.4 / self.bounds.height();
+        Some(format!(
+            r#"[{{"label":"Pole p₁","value":"{:.2} {} {:.2}i"}},{{"label":"Zoom","value":"{:.2}×"}}]"#,
+            re,
+            sign,
+            im.abs(),
+            zoom
+        ))
+    }
+
+    fn frame(&mut self, gpu: &GpuContext, view: &wgpu::TextureView, dt: f32) {
+        self.uniforms.time += dt;
+        self.pass.write_uniforms(gpu, &self.uniforms);
+        let mut encoder = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("domain-color-encoder"),
+            });
+        self.pass.draw(&mut encoder, view);
+        gpu.queue().submit(std::iter::once(encoder.finish()));
+    }
+}

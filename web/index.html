@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebGPU Scientific Gizmos</title>
+  <link rel="stylesheet" href="gizmo.css">
+  <style>
+    body {
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+      max-width: 820px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      background: var(--gizmo-surface);
+      color: var(--gizmo-text);
+    }
+    h1 { margin-top: 0; letter-spacing: -0.02em; }
+    h2 { margin-top: 2.5rem; font-size: 1.25rem; }
+    .lead { color: var(--gizmo-muted); margin-bottom: 1.75rem; }
+  </style>
+  <script type="module" src="gizmo-host.js"></script>
+</head>
+<body>
+  <h1>WebGPU Scientific Gizmos</h1>
+  <p class="lead">
+    Framework-free Rust + WGSL (<code>wgpu</code>) visualizations sharing a single WebAssembly bundle and WebGPU device,
+    with aligned SVG axes, hover readouts, and presentation exports.
+    See also the <a href="dpc.html">multi-embed DPC article demo</a> (4 preset-configured instances on one page).
+  </p>
+
+  <h2>1. DPC / TickTockTokens Interactive Neuron &amp; Network Explorer</h2>
+  <figure
+    class="gizmo"
+    data-gizmo="dpc"
+    data-zoom="true"
+    data-export="true"
+  >
+    <div class="gizmo-stage" style="aspect-ratio: 16 / 9;">
+      <canvas class="gizmo-canvas"></canvas>
+      <svg class="gizmo-overlay" aria-hidden="true"></svg>
+    </div>
+    <div class="gizmo-metrics"></div>
+    <div class="gizmo-controls">
+      <label>
+        Scenario
+        <select data-param="preset">
+          <option value="0">Coincidence 1 (Point Neuron)</option>
+          <option value="1">Coincidence 2 (Plateau Memory)</option>
+          <option value="2">Sequence 1 (A → B)</option>
+          <option value="3" selected>Sequence 2 (A → B → C)</option>
+          <option value="4">TTT Gating + Lateral Veto</option>
+        </select>
+      </label>
+      <label>Plateau <input type="range" data-param="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
+      <label>PSP <input type="range" data-param="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
+      <label>Time warp <input type="range" data-param="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
+      <label>Shift B <input type="range" data-param="jitter_b" data-unit="ms" min="-100" max="100" step="2" value="0"></label>
+      <button type="button" data-action="reverse">Reverse Order</button>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>
+      Exact continuous-time Dendritic Plateau Computation &amp; TickTockTokens event simulator.
+      Drag any input lane (<em>a₁, a₂, b₁, b₂, c₁, c₂</em>) left/right to shift spike timing, drag a compartment lane to scrub the live playhead, or scroll to zoom the time axis.
+    </figcaption>
+  </figure>
+
+  <h2>2. Complex Domain Coloring (Pixel Shader)</h2>
+  <figure
+    class="gizmo"
+    data-gizmo="domain-color"
+    data-x-label="Re(z)"
+    data-y-label="Im(z)"
+    data-zoom="true"
+    data-export="true"
+  >
+    <div class="gizmo-stage">
+      <canvas class="gizmo-canvas"></canvas>
+      <svg class="gizmo-overlay" aria-hidden="true"></svg>
+    </div>
+    <div class="gizmo-metrics"></div>
+    <div class="gizmo-controls">
+      <label>
+        Function
+        <select data-param="preset">
+          <option value="0" selected>Rational (zeros &amp; poles)</option>
+          <option value="1">Essential exp(0.7 / (z − p₁))</option>
+          <option value="2">sin(2(z − p₁)) / (z² + 1)</option>
+        </select>
+      </label>
+      <label>Contours <input type="range" data-param="contours" min="0" max="1.6" step="0.05" value="1.0"></label>
+      <label>Orbit <input type="range" data-param="orbit_speed" min="0" max="2.5" step="0.05" value="0.45"></label>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>
+      Drag anywhere to move pole <em>p₁</em> (white ring); scroll to zoom around the cursor.
+      Hue encodes arg(<em>f(z)</em>) and brightness encodes log|<em>f(z)</em>|.
+    </figcaption>
+  </figure>
+
+  <h2>3. 2D Damped Wave Equation (Compute + Pixel Shader)</h2>
+  <figure
+    class="gizmo"
+    data-gizmo="wave2d"
+    data-x-label="x"
+    data-y-label="y"
+    data-export="true"
+  >
+    <div class="gizmo-stage">
+      <canvas class="gizmo-canvas"></canvas>
+      <svg class="gizmo-overlay" aria-hidden="true"></svg>
+    </div>
+    <div class="gizmo-metrics"></div>
+    <div class="gizmo-controls">
+      <label>Wave speed <em>c</em> <input type="range" data-param="c" min="0.2" max="1.5" step="0.05" value="1.0"></label>
+      <label>Damping <input type="range" data-param="damping" min="0" max="0.15" step="0.005" value="0.012"></label>
+      <label>Brush <input type="range" data-param="brush" min="2" max="16" step="0.5" value="5.5"></label>
+      <label><input type="checkbox" data-param="absorbing" checked> Absorbing border</label>
+      <button type="button" data-action="pulse">Drop Pulse</button>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Clear</button>
+    </div>
+    <figcaption>
+      Click or drag to inject Gaussian disturbances into a 256×160 ping-pong WebGPU compute grid using a 9-point isotropic Laplacian.
+    </figcaption>
+  </figure>
+
+  <h2>4. 50,000-Particle Dynamical Flow (Compute + Instanced SDF Plot + SVG Axes)</h2>
+  <figure
+    class="gizmo"
+    data-gizmo="scatter"
+    data-x-label="x"
+    data-y-label="z / ẋ"
+    data-zoom="true"
+    data-export="true"
+  >
+    <div class="gizmo-stage">
+      <canvas class="gizmo-canvas"></canvas>
+      <svg class="gizmo-overlay" aria-hidden="true"></svg>
+    </div>
+    <div class="gizmo-metrics"></div>
+    <div class="gizmo-controls">
+      <label>
+        System
+        <select data-param="system">
+          <option value="0" selected>Lorenz Attractor</option>
+          <option value="1">Driven Duffing Phase Space</option>
+          <option value="2">Van der Pol Limit Cycle</option>
+        </select>
+      </label>
+      <label>Control ρ / γ / μ <input type="range" data-param="param_a" min="4" max="45" step="0.5" value="28"></label>
+      <label>Speed <input type="range" data-param="speed" min="0" max="2.5" step="0.05" value="1.0"></label>
+      <label>Point px <input type="range" data-param="point_size" min="0.75" max="4" step="0.25" value="1.5"></label>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>
+      50,000 trajectories integrated via RK2 in WGSL and rendered directly from GPU storage buffers via anti-aliased SDF instancing (zero CPU readback). Drag to pan, scroll to zoom.
+    </figcaption>
+  </figure>
+</body>
+</html>

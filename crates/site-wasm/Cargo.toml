@@ -1,0 +1,30 @@
+[package]
+name = "site-wasm"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Select any subset of gizmos when building a site bundle:
+#   wasm-pack build crates/site-wasm --target web --release -- --no-default-features --features dpc
+default = ["domain-color", "wave2d", "scatter", "dpc"]
+domain-color = ["dep:gizmo-domain-color"]
+wave2d = ["dep:gizmo-wave2d"]
+scatter = ["dep:gizmo-scatter"]
+dpc = ["dep:gizmo-dpc"]
+
+[dependencies]
+gizmo-core = { path = "../gizmo-core", features = ["wasm"] }
+gizmo-domain-color = { path = "../gizmo-domain-color", optional = true }
+gizmo-dpc = { path = "../gizmo-dpc", optional = true }
+gizmo-scatter = { path = "../gizmo-scatter", optional = true }
+gizmo-wave2d = { path = "../gizmo-wave2d", optional = true }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = ["HtmlCanvasElement"] }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
