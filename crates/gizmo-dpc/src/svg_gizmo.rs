@@ -3,14 +3,14 @@ use std::fmt::Write as _;
 use gizmo_core::{Gizmo, State, metrics_json};
 use serde::Deserialize;
 
-use crate::sim::{DpcNetwork, DpcPreset, PulseKind, SimResult, SynSource, build_preset, simulate};
+use crate::sim::{DpcNetwork, PulseKind, SimResult, SynSource, simulate};
 
 const TIMELINE_W: f32 = 540.0;
-const TIMELINE_H: f32 = 380.0;
 const PLOT_X0: f32 = 58.0;
 const PLOT_X1: f32 = 512.0;
 const PLOT_Y0: f32 = 40.0;
 const LANE_H: f32 = 33.0;
+const AXIS_BOTTOM_H: f32 = 43.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum DragMode {
@@ -62,39 +62,36 @@ impl Default for DpcSvgGizmo {
 
 impl DpcSvgGizmo {
     pub fn new() -> Self {
-        let base_net = build_preset(DpcPreset::Sequence2, 100.0, 3.0, 1.0, 0.0, false);
-        let input_count = base_net.inputs.len();
-        let lane_keys = vec![
-            "syn_a1".into(),
-            "syn_a2".into(),
-            "seg_a".into(),
-            "syn_b1".into(),
-            "syn_b2".into(),
-            "seg_b".into(),
-            "syn_c1".into(),
-            "syn_c2".into(),
-            "soma".into(),
-        ];
-        let mut g = Self {
+        let base_net = DpcNetwork {
+            name: "DPC".into(),
+            sim_duration_ms: 500.0,
+            inputs: Vec::new(),
+            nodes: Vec::new(),
+            synapses: Vec::new(),
+            lane_count: 1,
+        };
+        Self {
             net: base_net.clone(),
             base_net,
-            lane_keys,
+            lane_keys: Vec::new(),
             plateau_ms: 100.0,
             psp_ms: 3.0,
             time_warp: 1.0,
             jitter_b: 0.0,
             play_speed: 1.0,
             reversed: false,
-            input_offsets: vec![0.0; input_count],
+            input_offsets: Vec::new(),
             sim_res: SimResult::default(),
             cached_timeline_svg: String::new(),
             playhead_t: 0.0,
             hover_lane: None,
             drag_mode: DragMode::None,
             neuron_down: false,
-        };
-        g.recompute();
-        g
+        }
+    }
+
+    fn timeline_height(&self) -> f32 {
+        PLOT_Y0 + self.net.lane_count.max(1) as f32 * LANE_H + AXIS_BOTTOM_H
     }
 
     fn target_node_of_input(net: &DpcNetwork, input_idx: usize) -> Option<usize> {
@@ -172,19 +169,9 @@ impl DpcSvgGizmo {
         self.net.inputs.iter().position(|inp| inp.lane == lane)
     }
 
-    fn lane_color_hex(lane: usize) -> (&'static str, &'static str) {
-        match lane {
-            0 => ("#22c55e", "#16a34a"),
-            1 => ("#15803d", "#14532d"),
-            2 => ("#26a269", "#0f5132"),
-            3 => ("#c084fc", "#9333ea"),
-            4 => ("#9333ea", "#6b21a8"),
-            5 => ("#7c3aed", "#4c1d95"),
-            6 => ("#f87171", "#dc2626"),
-            7 => ("#dc2626", "#991b1b"),
-            8 => ("#f59e0b", "#92400e"),
-            _ => ("#64748b", "#334155"),
-        }
+    fn rgb_to_hex(rgb: [f32; 3], scale: f32) -> String {
+        let ch = |v: f32| (v * scale).clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8;
+        format!("#{:02x}{:02x}{:02x}", ch(rgb[0]), ch(rgb[1]), ch(rgb[2]))
     }
 
     fn t_to_x(&self, t: f32) -> f32 {
@@ -202,7 +189,8 @@ impl DpcSvgGizmo {
             let x0 = self.t_to_x(p.t_start);
             let x1 = self.t_to_x(p.t_end);
             let y_top = PLOT_Y0 + p.lane as f32 * LANE_H;
-            let (fill, stroke) = Self::lane_color_hex(p.lane);
+            let fill = Self::rgb_to_hex(p.color, 1.0);
+            let stroke = Self::rgb_to_hex(p.color, 0.68);
 
             match p.kind {
                 PulseKind::InputPsp => {
@@ -272,6 +260,18 @@ impl Gizmo for DpcSvgGizmo {
         let cfg: SvgNetworkConfig =
             serde_json::from_str(json).map_err(|e| format!("Invalid DPC network JSON: {e}"))?;
         self.input_offsets = vec![0.0; cfg.network.inputs.len()];
+        if let Some(d) = cfg
+            .network
+            .nodes
+            .iter()
+            .find(|n| !n.is_soma)
+            .map(|n| n.plateau_duration)
+        {
+            self.plateau_ms = d;
+        }
+        if let Some(d) = cfg.network.synapses.first().map(|s| s.psp_duration) {
+            self.psp_ms = d;
+        }
         if !cfg.lane_keys.is_empty() {
             self.lane_keys = cfg.lane_keys;
         }
@@ -357,7 +357,7 @@ impl Gizmo for DpcSvgGizmo {
         let dur = self.net.sim_duration_ms.max(1.0);
         let lane_count = self.net.lane_count.max(1);
         let svg_x = norm_x * TIMELINE_W;
-        let svg_y = (1.0 - norm_y) * TIMELINE_H;
+        let svg_y = (1.0 - norm_y) * self.timeline_height();
         let t = ((svg_x - PLOT_X0) / (PLOT_X1 - PLOT_X0) * dur).clamp(0.0, dur);
 
         let lane_opt = if (PLOT_X0..=PLOT_X1).contains(&svg_x)
@@ -450,16 +450,16 @@ impl Gizmo for DpcSvgGizmo {
     }
 
     fn metrics(&self) -> Option<String> {
-        let order = if self.reversed {
-            "C → B → A (rev)"
+        let scenario = if self.reversed {
+            format!("{} (rev)", self.net.name)
         } else {
-            "A → B → C"
+            self.net.name.clone()
         };
         let plateaus = self.sim_res.plateau_count.to_string();
         let spikes = self.sim_res.soma_spike_count.to_string();
         let t_now = format!("{:.0} ms", self.playhead_t);
         Some(metrics_json(&[
-            ("Sequence", order),
+            ("Scenario", &scenario),
             ("Plateaus", &plateaus),
             ("Output Spikes", &spikes),
             ("Playhead", &t_now),
@@ -500,5 +500,50 @@ mod tests {
         assert_eq!(g.sim_res.soma_spike_count, 2);
         g.action("reverse");
         assert_eq!(g.sim_res.soma_spike_count, 0);
+    }
+
+    #[test]
+    fn all_four_blog_scenarios_load_and_evaluate() {
+        let scenarios: [(&str, &str, &str, usize, usize); 4] = [
+            (
+                include_str!("../../../web/assets/dpc-coincidence1.network.json"),
+                include_str!("../../../web/assets/dpc-coincidence1-neuron.keyframes.json"),
+                include_str!("../../../web/assets/dpc-coincidence1-timeline.keyframes.json"),
+                0,
+                2,
+            ),
+            (
+                include_str!("../../../web/assets/dpc-coincidence2.network.json"),
+                include_str!("../../../web/assets/dpc-coincidence2-neuron.keyframes.json"),
+                include_str!("../../../web/assets/dpc-coincidence2-timeline.keyframes.json"),
+                2,
+                0,
+            ),
+            (
+                include_str!("../../../web/assets/dpc-sequence1.network.json"),
+                include_str!("../../../web/assets/dpc-sequence1-neuron.keyframes.json"),
+                include_str!("../../../web/assets/dpc-sequence1-timeline.keyframes.json"),
+                2,
+                2,
+            ),
+            (
+                include_str!("../../../web/assets/dpc-sequence2.network.json"),
+                include_str!("../../../web/assets/dpc-neuron.keyframes.json"),
+                include_str!("../../../web/assets/dpc-timeline.keyframes.json"),
+                4,
+                2,
+            ),
+        ];
+
+        for (net_json, neuron_kf_json, tl_kf_json, exp_plateaus, exp_spikes) in scenarios {
+            let mut g = DpcSvgGizmo::new();
+            g.load_config(net_json).unwrap();
+            assert_eq!(g.sim_res.plateau_count, exp_plateaus);
+            assert_eq!(g.sim_res.soma_spike_count, exp_spikes);
+            let nkf = Keyframes::from_json(neuron_kf_json).unwrap();
+            let tkf = Keyframes::from_json(tl_kf_json).unwrap();
+            let _ = nkf.eval(&g.state("neuron").unwrap());
+            let _ = tkf.eval(&g.state("timeline").unwrap());
+        }
     }
 }

@@ -14,16 +14,17 @@
     "soma"
   ],
   "inputs": [
-    { "label": "a₁", "first_ms": 39.0,  "isi_ms": 150.0, "duration_ms": 500.0, "lane": 0 },
-    { "label": "a₂", "first_ms": 40.0,  "isi_ms": 100.0, "duration_ms": 500.0, "lane": 1 },
-    { "label": "b₁", "first_ms": 99.0,  "isi_ms": 150.0, "duration_ms": 500.0, "lane": 3 },
-    { "label": "b₂", "first_ms": 100.0, "isi_ms": 100.0, "duration_ms": 500.0, "lane": 4 },
-    { "label": "c₁", "first_ms": 149.0, "isi_ms": 150.0, "duration_ms": 500.0, "lane": 6 },
-    { "label": "c₂", "first_ms": 150.0, "isi_ms": 100.0, "duration_ms": 500.0, "lane": 7 }
+    { "label": "a₁", "color": [0.133, 0.773, 0.369], "first_ms": 39.0,  "isi_ms": 150.0, "duration_ms": 500.0, "lane": 0 },
+    { "label": "a₂", "color": [0.082, 0.502, 0.239], "first_ms": 40.0,  "isi_ms": 100.0, "duration_ms": 500.0, "lane": 1 },
+    { "label": "b₁", "color": [0.753, 0.518, 0.988], "first_ms": 99.0,  "isi_ms": 150.0, "duration_ms": 500.0, "lane": 3 },
+    { "label": "b₂", "color": [0.576, 0.200, 0.918], "first_ms": 100.0, "isi_ms": 100.0, "duration_ms": 500.0, "lane": 4 },
+    { "label": "c₁", "color": [0.973, 0.443, 0.443], "first_ms": 149.0, "isi_ms": 150.0, "duration_ms": 500.0, "lane": 6 },
+    { "label": "c₂", "color": [0.863, 0.149, 0.149], "first_ms": 150.0, "isi_ms": 100.0, "duration_ms": 500.0, "lane": 7 }
   ],
   "nodes": [
     {
       "label": "Seg A",
+      "color": [0.149, 0.635, 0.412],
       "syn_threshold": 2.0,
       "branch_threshold": 0.0,
       "plateau_duration": 100.0,
@@ -33,6 +34,7 @@
     },
     {
       "label": "Seg B",
+      "color": [0.486, 0.227, 0.929],
       "syn_threshold": 2.0,
       "branch_threshold": 1.0,
       "plateau_duration": 100.0,
@@ -42,6 +44,7 @@
     },
     {
       "label": "Soma",
+      "color": [0.961, 0.620, 0.043],
       "syn_threshold": 2.0,
       "branch_threshold": 1.0,
       "plateau_duration": 5.0,

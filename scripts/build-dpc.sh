@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build a self-contained, blog-ready DPC gizmo bundle in dist/dpc/
-# containing ONLY gizmo-core + gizmo-dpc (zero other demos).
+# Build a self-contained, blog-ready pure-SVG DPC gizmo bundle in dist/dpc/
+# containing ONLY gizmo-core (no wgpu) + gizmo-dpc (SVG mode).
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/dist/dpc"
@@ -15,7 +15,7 @@ wasm-pack build crates/site-wasm \
   --target web \
   --release \
   --out-dir "$OUT/pkg" \
-  -- --no-default-features --features dpc "$@"
+  -- --no-default-features --features dpc-svg "$@"
 
 wasm-opt -Oz \
   --enable-bulk-memory \
@@ -30,6 +30,21 @@ rm -f "$OUT/pkg/.gitignore" "$OUT/pkg/package.json" "$OUT/pkg/README.md"
 
 cp web/gizmo.css web/gizmo-host.js "$OUT/"
 cp \
+  web/assets/dpc-coincidence1.network.json \
+  web/assets/dpc-coincidence1-neuron.svg \
+  web/assets/dpc-coincidence1-neuron.keyframes.json \
+  web/assets/dpc-coincidence1-timeline.svg \
+  web/assets/dpc-coincidence1-timeline.keyframes.json \
+  web/assets/dpc-coincidence2.network.json \
+  web/assets/dpc-coincidence2-neuron.svg \
+  web/assets/dpc-coincidence2-neuron.keyframes.json \
+  web/assets/dpc-coincidence2-timeline.svg \
+  web/assets/dpc-coincidence2-timeline.keyframes.json \
+  web/assets/dpc-sequence1.network.json \
+  web/assets/dpc-sequence1-neuron.svg \
+  web/assets/dpc-sequence1-neuron.keyframes.json \
+  web/assets/dpc-sequence1-timeline.svg \
+  web/assets/dpc-sequence1-timeline.keyframes.json \
   web/assets/dpc-sequence2.network.json \
   web/assets/dpc-neuron.svg \
   web/assets/dpc-neuron.keyframes.json \

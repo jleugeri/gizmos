@@ -1,14 +1,20 @@
+#[cfg(feature = "gpu")]
 pub mod compute;
+#[cfg(feature = "gpu")]
 pub mod fullscreen;
+#[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod keyframes;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
+#[cfg(feature = "gpu")]
 pub use compute::{
     ComputePass, DoubleBuffer, create_storage_buffer, create_uniform_buffer, workgroups_for,
 };
+#[cfg(feature = "gpu")]
 pub use fullscreen::FullscreenPass;
+#[cfg(feature = "gpu")]
 pub use gpu::{GpuContext, GpuRuntime};
 pub use keyframes::{Frame, Key, KeyQuery, Keyframes, State, StateEntry, Value};
 
@@ -103,9 +109,11 @@ pub trait Gizmo {
     fn wheel(&mut self, _norm_x: f32, _norm_y: f32, _delta_y: f32) {}
 
     /// Called after a single-canvas gizmo's surface is resized to non-zero physical pixels.
+    #[cfg(feature = "gpu")]
     fn resize(&mut self, _gpu: &GpuContext, _width: u32, _height: u32) {}
 
     /// Per-view resize hook (defaults to [`Gizmo::resize`]).
+    #[cfg(feature = "gpu")]
     fn view_resize(&mut self, _view_id: &str, gpu: &GpuContext, width: u32, height: u32) {
         self.resize(gpu, width, height);
     }
@@ -154,9 +162,11 @@ pub trait Gizmo {
     fn step(&mut self, _dt: f32) {}
 
     /// Advance GPU compute state once per frame by `dt` seconds (called only if ≥ 1 WebGPU view is attached).
+    #[cfg(feature = "gpu")]
     fn step_gpu(&mut self, _gpu: &GpuContext, _dt: f32) {}
 
     /// Render a named WebGPU `data-view` into `target`.
+    #[cfg(feature = "gpu")]
     fn render_view(&mut self, _view_id: &str, _gpu: &GpuContext, _target: &wgpu::TextureView) {}
 }
 
@@ -186,6 +196,7 @@ mod tests {
         assert!((b.y_max - 25.0).abs() < 1e-5);
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn workgroups_for_rounds_up() {
         assert_eq!(workgroups_for(0, 256), 0);

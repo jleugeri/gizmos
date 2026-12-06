@@ -481,6 +481,7 @@ pub fn simulate(net: &DpcNetwork) -> SimResult {
 }
 
 /// Built-in DPC/TTT tutorial network scenarios.
+#[cfg(any(feature = "gpu", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DpcPreset {
     Coincidence1 = 0,
@@ -490,7 +491,9 @@ pub enum DpcPreset {
     TttCompetition = 4,
 }
 
+#[cfg(any(feature = "gpu", test))]
 impl DpcPreset {
+    #[cfg(feature = "gpu")]
     pub fn from_index(idx: u32) -> Self {
         match idx {
             0 => Self::Coincidence1,
@@ -501,6 +504,7 @@ impl DpcPreset {
         }
     }
 
+    #[cfg(feature = "gpu")]
     pub fn from_name(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "coincidence1" | "coincidence-1" => Some(Self::Coincidence1),
@@ -523,6 +527,7 @@ impl DpcPreset {
     }
 }
 
+#[cfg(any(feature = "gpu", test))]
 pub fn build_preset(
     preset: DpcPreset,
     plateau_ms: f32,

@@ -1,7 +1,10 @@
-use gizmo_core::wasm::{GizmoHandle, create_gizmo_with, create_svg_gizmo_with};
-use gizmo_core::{Gizmo, GpuContext};
+use gizmo_core::Gizmo;
+use gizmo_core::wasm::{GizmoHandle, create_svg_gizmo_with};
+#[cfg(feature = "gpu")]
+use gizmo_core::{GpuContext, wasm::create_gizmo_with};
 use wasm_bindgen::prelude::*;
 
+#[cfg(feature = "gpu")]
 fn instantiate_gpu_gizmo(name: &str, gpu: &GpuContext) -> Result<Box<dyn Gizmo>, String> {
     let _ = gpu;
     match name {
@@ -23,7 +26,7 @@ fn instantiate_gpu_gizmo(name: &str, gpu: &GpuContext) -> Result<Box<dyn Gizmo>,
 
 fn instantiate_svg_gizmo(name: &str) -> Result<Box<dyn Gizmo>, String> {
     match name {
-        #[cfg(feature = "dpc")]
+        #[cfg(any(feature = "dpc", feature = "dpc-svg"))]
         "dpc-svg" => Ok(Box::new(gizmo_dpc::DpcSvgGizmo::new())),
         other => Err(format!(
             "Unknown or disabled pure-SVG gizmo '{other}' (check Cargo features on site-wasm)"
@@ -40,8 +43,18 @@ pub async fn create_gizmo(
 ) -> Result<GizmoHandle, JsValue> {
     match canvas {
         Some(c) => {
-            let vid = view_id.unwrap_or_else(|| "main".to_string());
-            create_gizmo_with(vid, c, move |gpu| instantiate_gpu_gizmo(&name, gpu)).await
+            #[cfg(feature = "gpu")]
+            {
+                let vid = view_id.unwrap_or_else(|| "main".to_string());
+                create_gizmo_with(vid, c, move |gpu| instantiate_gpu_gizmo(&name, gpu)).await
+            }
+            #[cfg(not(feature = "gpu"))]
+            {
+                let _ = (view_id, c);
+                Err(JsValue::from_str(&format!(
+                    "WebGPU gizmo '{name}' unavailable (built without `gpu` feature)"
+                )))
+            }
         }
         None => create_svg_gizmo_with(move || instantiate_svg_gizmo(&name)),
     }

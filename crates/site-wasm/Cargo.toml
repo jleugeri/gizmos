@@ -9,19 +9,21 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # Select any subset of gizmos when building a site bundle:
-#   wasm-pack build crates/site-wasm --target web --release -- --no-default-features --features arm2d
-default = ["domain-color", "wave2d", "scatter", "dpc", "arm2d"]
-arm2d = ["dep:gizmo-arm2d"]
-domain-color = ["dep:gizmo-domain-color"]
-wave2d = ["dep:gizmo-wave2d"]
-scatter = ["dep:gizmo-scatter"]
-dpc = ["dep:gizmo-dpc"]
+#   wasm-pack build crates/site-wasm --target web --release -- --no-default-features --features dpc-svg
+default = ["gpu", "domain-color", "wave2d", "scatter", "dpc", "arm2d"]
+gpu = ["gizmo-core/gpu"]
+arm2d = ["gpu", "dep:gizmo-arm2d"]
+domain-color = ["gpu", "dep:gizmo-domain-color"]
+wave2d = ["gpu", "dep:gizmo-wave2d"]
+scatter = ["gpu", "dep:gizmo-scatter"]
+dpc = ["gpu", "dep:gizmo-dpc", "gizmo-dpc/gpu"]
+dpc-svg = ["dep:gizmo-dpc"]
 
 [dependencies]
 gizmo-arm2d = { path = "../gizmo-arm2d", optional = true }
-gizmo-core = { path = "../gizmo-core", features = ["wasm"] }
+gizmo-core = { path = "../gizmo-core", default-features = false, features = ["wasm"] }
 gizmo-domain-color = { path = "../gizmo-domain-color", optional = true }
-gizmo-dpc = { path = "../gizmo-dpc", optional = true }
+gizmo-dpc = { path = "../gizmo-dpc", default-features = false, optional = true }
 gizmo-scatter = { path = "../gizmo-scatter", optional = true }
 gizmo-wave2d = { path = "../gizmo-wave2d", optional = true }
 wasm-bindgen.workspace = true

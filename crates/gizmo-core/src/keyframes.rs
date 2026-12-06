@@ -281,7 +281,7 @@ impl Value {
         }
     }
 
-    fn to_json(&self) -> JsonValue {
+    pub fn to_json(&self) -> JsonValue {
         match self {
             Self::Scalar(x) => serde_json::json!(x),
             Self::Vec2(v) => serde_json::json!(v),
@@ -352,6 +352,10 @@ impl Frame {
 
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.slots.get(key).map(|s| &s.value)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.slots.iter().map(|(k, s)| (k.as_str(), &s.value))
     }
 
     pub fn scalar(&self, key: &str) -> Option<f32> {

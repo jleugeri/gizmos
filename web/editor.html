@@ -1,0 +1,1990 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmo Editor</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --ok: #15803d;
+      --ok-bg: #f0fdf4;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --err: #b91c1c;
+      --err-bg: #fef2f2;
+      --radius: 8px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.4;
+      overflow: hidden;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: 48px 1fr;
+      height: 100vh;
+    }
+
+    /* Top Toolbar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-right: 4px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .sep {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+    .spacer { flex: 1; }
+
+    button, .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    button:hover, .btn:hover { background: var(--surface-2); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { background: #1d4ed8; }
+    button.sm { padding: 3px 7px; font-size: 11px; }
+    button.danger { color: var(--err); border-color: #fecaca; }
+    button.danger:hover { background: var(--err-bg); }
+
+    select, input[type="text"], input[type="number"], textarea {
+      font-family: inherit;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: 2px solid #bfdbfe;
+      border-color: var(--accent);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.err { background: var(--err-bg); color: var(--err); }
+
+    /* Main Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 410px;
+      min-height: 0;
+    }
+
+    /* Stage */
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-right: 1px solid var(--border);
+    }
+    .stage-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 0;
+    }
+    #workspaceLabel {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .stage-viewport {
+      flex: 1;
+      position: relative;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background-image:
+        radial-gradient(#cbd5e1 0.75px, transparent 0.75px);
+      background-size: 18px 18px;
+      background-color: #f8fafc;
+    }
+    .svg-canvas-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+      padding: 16px;
+      max-width: 100%;
+      max-height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+    }
+    .svg-canvas-card svg {
+      display: block;
+      max-width: 100%;
+      max-height: 70vh;
+      cursor: crosshair;
+    }
+    .svg-canvas-card svg [id]:hover {
+      outline: 1.5px dashed rgba(37, 99, 235, 0.6);
+      outline-offset: 2px;
+    }
+    .svg-canvas-card svg .editor-selected {
+      outline: 2px solid #2563eb !important;
+      outline-offset: 2px;
+      filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.45));
+    }
+
+    .stage-footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    /* Right Inspector Panel */
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--surface);
+    }
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      padding: 0 6px;
+    }
+    .tab {
+      flex: 1;
+      text-align: center;
+      padding: 9px 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    .tab:hover { color: var(--ink); background: transparent; }
+    .tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .tab-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: none;
+    }
+    .tab-body.active { display: block; }
+
+    .section {
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section:last-child { border-bottom: none; margin-bottom: 0; }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    /* Key Cards */
+    .key-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      background: var(--bg);
+    }
+    .key-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .key-name {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .key-val {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent);
+      min-width: 44px;
+      text-align: right;
+    }
+    .key-slider {
+      width: 100%;
+      accent-color: var(--accent);
+      margin: 2px 0 6px;
+    }
+    .stops-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+    }
+    .stop-pill {
+      padding: 2px 7px;
+      font-size: 11px;
+      font-family: var(--mono);
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      cursor: pointer;
+    }
+    .stop-pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Property editor grid */
+    .prop-grid {
+      display: grid;
+      grid-template-columns: 90px 1fr;
+      gap: 6px 8px;
+      align-items: center;
+    }
+    .prop-label {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+    .color-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .color-row input[type="color"] {
+      width: 30px;
+      height: 26px;
+      padding: 1px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+    }
+    .color-row input[type="text"] { flex: 1; font-family: var(--mono); }
+
+    .mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .mini-field label {
+      display: block;
+      font-size: 10px;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-bottom: 2px;
+    }
+    .mini-field input { width: 100%; font-family: var(--mono); }
+
+    /* Elements List */
+    .el-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11px;
+      border: 1px solid transparent;
+    }
+    .el-item:hover { background: var(--surface-2); }
+    .el-item.selected {
+      background: var(--accent-soft);
+      border-color: #bfdbfe;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .el-tag {
+      color: var(--muted);
+      font-size: 10px;
+      margin-left: 6px;
+    }
+    .el-anim-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #16a34a;
+      display: inline-block;
+      margin-right: 5px;
+    }
+
+    /* Controls / Actions list */
+    .ctrl-card {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      margin-bottom: 6px;
+      background: var(--bg);
+    }
+    .ctrl-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .ctrl-row-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+
+    /* Code / JSON textareas */
+    textarea.code {
+      width: 100%;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.45;
+      padding: 8px;
+      background: #f8fafc;
+      resize: vertical;
+    }
+
+    .msg-list {
+      list-style: none;
+      padding: 0;
+      margin: 6px 0 0;
+      font-size: 12px;
+    }
+    .msg-list li {
+      padding: 6px 8px;
+      border-radius: 6px;
+      margin-bottom: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .msg-list li.err { background: var(--err-bg); color: var(--err); }
+    .msg-list li.warn { background: var(--warn-bg); color: var(--warn); }
+    .msg-list li.ok { background: var(--ok-bg); color: var(--ok); }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.2);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; }
+
+    .hidden-input { display: none; }
+    .muted { color: var(--muted); font-size: 11px; }
+    .row { display: flex; align-items: center; gap: 6px; }
+    .row-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    details summary { cursor: pointer; font-size: 11px; font-weight: 600; color: var(--muted); }
+    pre.eval-dump {
+      max-height: 200px;
+      overflow: auto;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      margin: 6px 0 0;
+    }
+
+    /* Stage mode switch & Live WASM Preview */
+    .mode-switch {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .mode-btn {
+      border: none;
+      background: transparent;
+      padding: 3px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      border-radius: 5px;
+    }
+    .mode-btn:hover { background: rgba(255,255,255,0.6); color: var(--ink); }
+    .mode-btn.active {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .live-stage {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      min-height: 0;
+      background: #f8fafc;
+    }
+    .live-stage.active { display: flex; }
+    .live-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .live-frame-wrap {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .live-frame {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #ffffff;
+    }
+    .build-error {
+      display: none;
+      margin: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #fecaca;
+      background: var(--err-bg);
+      color: var(--err);
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: pre-wrap;
+      max-height: 240px;
+      overflow: auto;
+    }
+    .build-error.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>gizmo editor</span>
+      </div>
+      <select id="projectSelect" title="Select gizmo project in workspace" style="display:none"></select>
+      <select id="presetSelect" title="Select view or asset"></select>
+      <div class="sep"></div>
+
+      <input type="file" id="svgFileInput" class="hidden-input" accept=".svg,image/svg+xml">
+      <button type="button" id="btnLoadSvg" title="Load plain .svg or multi-layer Inkscape .src.svg">Load SVG</button>
+
+      <input type="file" id="kfFileInput" class="hidden-input" accept=".json,application/json">
+      <button type="button" id="btnLoadKf" title="Load .keyframes.json">Load Keyframes</button>
+
+      <div class="spacer"></div>
+
+      <span id="valBadge" class="badge">Not validated</span>
+      <button type="button" id="btnValidate">Validate</button>
+      <button type="button" id="btnSave" title="Save SVG, keyframes, and manifest to workspace">Save</button>
+      <button type="button" id="btnExportZip" class="primary">Export .zip</button>
+    </header>
+
+    <div class="workspace">
+      <!-- Left / Center Stage -->
+      <section class="stage-col">
+        <div class="stage-bar">
+          <div class="mode-switch" role="tablist" aria-label="Stage mode">
+            <button type="button" class="mode-btn active" id="modeDesignBtn" data-mode="design">Keyframes</button>
+            <button type="button" class="mode-btn" id="modeLiveBtn" data-mode="live">Live Preview (WASM)</button>
+          </div>
+          <span id="workspaceLabel">Connecting to gizmo server…</span>
+          <div class="spacer"></div>
+          <div id="designZoomControls" class="row">
+            <button type="button" class="sm" id="btnResetKeys">Reset Keys</button>
+            <button type="button" class="sm" id="btnZoomOut">−</button>
+            <span id="zoomLabel" style="min-width:38px;text-align:center;font-family:var(--mono)">100%</span>
+            <button type="button" class="sm" id="btnZoomIn">+</button>
+            <button type="button" class="sm" id="btnZoomReset">Fit</button>
+          </div>
+        </div>
+
+        <div class="stage-viewport" id="designViewport">
+          <div class="svg-canvas-card" id="svgHost">
+            <div class="muted">Load an SVG or choose a project to begin.</div>
+          </div>
+        </div>
+
+        <div class="live-stage" id="liveStage">
+          <div class="live-toolbar">
+            <button type="button" class="primary sm" id="btnBuildWasm">Build &amp; Run WASM</button>
+            <button type="button" class="sm" id="btnReloadLive">Reload</button>
+            <a id="openPreviewLink" class="btn sm" href="/preview" target="_blank" rel="noopener" style="text-decoration:none">Open in New Tab ↗</a>
+            <div class="spacer"></div>
+            <span id="wasmBuildStatus" class="badge">Not built</span>
+          </div>
+          <pre id="buildErrorBox" class="build-error"></pre>
+          <div class="live-frame-wrap">
+            <iframe id="livePreviewFrame" class="live-frame" title="Live WASM Gizmo Preview"></iframe>
+          </div>
+        </div>
+
+        <div class="stage-footer">
+          <span id="selStatus">Selected: none (click any element in SVG)</span>
+          <div class="spacer"></div>
+          <span id="evalStatus">eval: idle</span>
+        </div>
+      </section>
+
+      <!-- Right Panel -->
+      <aside class="inspector">
+        <nav class="tabs">
+          <button type="button" class="tab active" data-tab="keys">Keys</button>
+          <button type="button" class="tab" data-tab="elements">Elements</button>
+          <button type="button" class="tab" data-tab="embed">Embed</button>
+          <button type="button" class="tab" data-tab="json">JSON</button>
+        </nav>
+
+        <!-- TAB 1: Keys & Live Property Editor -->
+        <div class="tab-body active" id="tab-keys">
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Keyframe Scrubber (Rust Eval)</span>
+              <button type="button" class="sm" id="btnAddKey">+ Add Key</button>
+            </div>
+            <div id="keysList"></div>
+          </div>
+
+          <div class="section" id="propEditorSection">
+            <div class="section-head">
+              <span class="section-title">Selected Element Animator</span>
+              <span id="propTargetTag" class="badge">none</span>
+            </div>
+            <div id="propEditorEmpty" class="muted">
+              Click any SVG element with an <code>id</code> on the stage or in the Elements tab to bind or edit its animated properties.
+            </div>
+            <div id="propEditorForm" style="display:none">
+              <div class="prop-grid" style="margin-bottom:8px">
+                <span class="prop-label">Target stop</span>
+                <select id="editStopSelect"></select>
+
+                <span class="prop-label">fill</span>
+                <div class="color-row">
+                  <input type="color" id="propFillPicker" value="#cccccc">
+                  <input type="text" id="propFill" placeholder="unchanged (e.g. #26a269)">
+                </div>
+
+                <span class="prop-label">stroke</span>
+                <div class="color-row">
+                  <input type="color" id="propStrokePicker" value="#1e293b">
+                  <input type="text" id="propStroke" placeholder="unchanged">
+                </div>
+
+                <span class="prop-label">opacity</span>
+                <input type="number" id="propOpacity" step="0.05" min="0" max="1" placeholder="unchanged">
+
+                <span class="prop-label">stroke-width</span>
+                <input type="number" id="propStrokeWidth" step="0.5" min="0" placeholder="unchanged">
+
+                <span class="prop-label">r</span>
+                <input type="number" id="propRadius" step="1" min="0" placeholder="unchanged (circle)">
+
+                <span class="prop-label">text</span>
+                <input type="text" id="propText" placeholder="unchanged (number or label)">
+              </div>
+
+              <details style="margin-bottom:8px">
+                <summary>Transform (tx, ty, rot, sx, sy)</summary>
+                <div class="mini-grid" style="margin-top:6px">
+                  <div class="mini-field"><label>tx</label><input type="number" id="propTx" step="1" placeholder="0"></div>
+                  <div class="mini-field"><label>ty</label><input type="number" id="propTy" step="1" placeholder="0"></div>
+                  <div class="mini-field"><label>rot (deg)</label><input type="number" id="propRot" step="1" placeholder="0"></div>
+                  <div class="mini-field"><label>sx</label><input type="number" id="propSx" step="0.05" placeholder="1"></div>
+                  <div class="mini-field"><label>sy</label><input type="number" id="propSy" step="0.05" placeholder="1"></div>
+                </div>
+              </details>
+
+              <div class="row">
+                <button type="button" class="primary sm" id="btnApplyProp">Apply to Stop</button>
+                <button type="button" class="sm danger" id="btnClearProp">Remove from Stop</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <details>
+              <summary>Evaluated SVG Attributes (from gizmo-core)</summary>
+              <pre class="eval-dump" id="evalDump">{}</pre>
+            </details>
+          </div>
+        </div>
+
+        <!-- TAB 2: Elements Inspector -->
+        <div class="tab-body" id="tab-elements">
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">SVG Elements (<span id="elCount">0</span>)</span>
+              <span id="vbBadge" class="badge">viewBox: —</span>
+            </div>
+            <input type="text" id="elFilter" placeholder="Filter by id or tag…" style="width:100%;margin-bottom:8px">
+            <div id="elementsList"></div>
+          </div>
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Layers &amp; Filters</span>
+            </div>
+            <div id="metaSummary" class="muted">—</div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Controls, Embed & Bundle -->
+        <div class="tab-body" id="tab-embed">
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Gizmo Metadata (gizmo.json)</span>
+            </div>
+            <div class="prop-grid">
+              <span class="prop-label">Title</span>
+              <input type="text" id="metaName" placeholder="My Gizmo">
+
+              <span class="prop-label">Slug</span>
+              <input type="text" id="metaSlug" placeholder="my-gizmo">
+
+              <span class="prop-label">Mode</span>
+              <select id="metaMode">
+                <option value="svg">svg (pure SVG, zero WebGPU)</option>
+                <option value="hybrid">hybrid (SVG + WebGPU)</option>
+                <option value="gpu">gpu (WebGPU canvas)</option>
+              </select>
+
+              <span class="prop-label">Caption</span>
+              <input type="text" id="metaCaption" placeholder="Interactive figure caption">
+
+              <span class="prop-label">Base URL</span>
+              <input type="text" id="metaBaseUrl" placeholder="/gizmos/my-gizmo">
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">UI Sliders</span>
+              <button type="button" class="sm" id="btnAddControl">+ Add Slider</button>
+            </div>
+            <div id="controlsList"></div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Action Buttons</span>
+              <button type="button" class="sm" id="btnAddAction">+ Add Action</button>
+            </div>
+            <div id="actionsList"></div>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Blog Embed Snippet</span>
+              <button type="button" class="sm" id="btnCopyEmbed">Copy HTML</button>
+            </div>
+            <textarea id="embedOutput" class="code" rows="10" readonly></textarea>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Export Drop-In Bundle</span>
+            </div>
+            <label class="row" style="margin-bottom:8px;font-size:12px">
+              <input type="checkbox" id="chkIncludeWasm">
+              <span>Compile &amp; include WASM package (<code>wasm-pack</code>)</span>
+            </label>
+            <button type="button" class="primary" id="btnBundleZip2" style="width:100%;justify-content:center">
+              Download .zip Bundle
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 4: Validation & Raw JSON -->
+        <div class="tab-body" id="tab-json">
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">Validation Report</span>
+              <button type="button" class="sm" id="btnValidate2">Re-run</button>
+            </div>
+            <ul class="msg-list" id="valMessages">
+              <li class="ok">Click Validate to check SVG ↔ Keyframes integrity.</li>
+            </ul>
+          </div>
+
+          <div class="section">
+            <div class="section-head">
+              <span class="section-title">keyframes.json</span>
+              <div class="row">
+                <button type="button" class="sm" id="btnApplyJson">Apply JSON</button>
+                <button type="button" class="sm" id="btnDownloadKf">Download JSON</button>
+              </div>
+            </div>
+            <textarea id="rawKfJson" class="code" rows="18"></textarea>
+          </div>
+
+          <div class="section">
+            <div class="row">
+              <button type="button" class="sm" id="btnDownloadSvg">Download Clean SVG</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      hasProject: false,
+      hasCargo: false,
+      root: '',
+      projects: [],
+      activeProject: null,
+      wasmJs: null,
+      stageMode: 'design',
+      presets: [],
+      viewsData: {},
+      currentView: 'main',
+      svgText: '',
+      keyframes: { base: {}, keys: {} },
+      keyCoords: {},
+      selectedId: null,
+      inspection: null,
+      lastEval: null,
+      zoom: 1,
+      manifest: {
+        name: 'Untitled Gizmo',
+        slug: 'untitled-gizmo',
+        mode: 'svg',
+        caption: '',
+        views: {
+          main: {
+            kind: 'svg',
+            svg: 'assets/untitled-gizmo.svg',
+            keyframes: 'assets/untitled-gizmo.keyframes.json',
+          },
+        },
+        controls: [],
+        actions: [
+          { name: 'pause', label: 'Pause' },
+          { name: 'reset', label: 'Reset' },
+        ],
+      },
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    async function apiPost(path, payload) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        let err = `HTTP ${res.status}`;
+        try {
+          const j = await res.json();
+          if (j.error) err = j.error;
+        } catch (_) {}
+        throw new Error(err);
+      }
+      return res.json();
+    }
+
+    // ---------- Tabs ----------
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-body').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        $('tab-' + btn.dataset.tab).classList.add('active');
+        if (btn.dataset.tab === 'embed') refreshEmbedHtml();
+        if (btn.dataset.tab === 'json') $('rawKfJson').value = JSON.stringify(state.keyframes, null, 2);
+      });
+    });
+
+    // ---------- Stage Mode (Keyframes vs Live WASM Preview) ----------
+    function previewUrlForActiveProject() {
+      const q = state.activeProject ? `?project=${encodeURIComponent(state.activeProject)}` : '';
+      return `/preview${q}`;
+    }
+
+    function refreshLiveFrame(bustCache = true) {
+      const base = previewUrlForActiveProject();
+      $('openPreviewLink').href = base;
+      const sep = base.includes('?') ? '&' : '?';
+      $('livePreviewFrame').src = bustCache ? `${base}${sep}t=${Date.now()}` : base;
+    }
+
+    function setStageMode(mode) {
+      state.stageMode = mode;
+      const isLive = mode === 'live';
+      $('modeDesignBtn').classList.toggle('active', !isLive);
+      $('modeLiveBtn').classList.toggle('active', isLive);
+      $('designViewport').style.display = isLive ? 'none' : '';
+      $('designZoomControls').style.display = isLive ? 'none' : '';
+      $('liveStage').classList.toggle('active', isLive);
+      if (isLive) {
+        refreshLiveFrame(true);
+      }
+    }
+
+    $('modeDesignBtn').addEventListener('click', () => setStageMode('design'));
+    $('modeLiveBtn').addEventListener('click', () => setStageMode('live'));
+    $('btnReloadLive').addEventListener('click', () => refreshLiveFrame(true));
+
+    async function buildAndRunWasm() {
+      if (!state.hasCargo) {
+        showToast('No Cargo.toml in this project — run `gizmo init` first.');
+        return;
+      }
+      const btn = $('btnBuildWasm');
+      const badge = $('wasmBuildStatus');
+      const errBox = $('buildErrorBox');
+      btn.disabled = true;
+      errBox.classList.remove('show');
+      errBox.textContent = '';
+      badge.className = 'badge warn';
+      badge.textContent = 'Building WASM…';
+      try {
+        // Persist latest SVG, keyframes, and manifest so preview reflects current edits
+        if (state.hasProject) {
+          readFormIntoManifest();
+          await apiPost('/api/save', {
+            project: state.activeProject,
+            view: state.currentView || 'main',
+            svg: state.svgText,
+            keyframes: state.keyframes,
+            manifest: state.manifest,
+          });
+        }
+        const res = await apiPost('/api/build-wasm', { project: state.activeProject });
+        state.wasmJs = res.wasm_js;
+        badge.className = 'badge ok';
+        badge.textContent = `Built in ${(res.elapsed_ms / 1000).toFixed(1)}s`;
+        refreshLiveFrame(true);
+        showToast('WASM built — live preview updated');
+      } catch (e) {
+        badge.className = 'badge err';
+        badge.textContent = 'Build failed';
+        errBox.textContent = e.message;
+        errBox.classList.add('show');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    $('btnBuildWasm').addEventListener('click', buildAndRunWasm);
+
+    // ---------- Initial Project / Preset Loading ----------
+    async function loadProject(projectId = null) {
+      try {
+        const url = projectId ? `/api/project?project=${encodeURIComponent(projectId)}` : '/api/project';
+        const res = await fetch(url);
+        const data = await res.json();
+        state.hasProject = !!data.has_project;
+        state.hasCargo = !!data.has_cargo;
+        state.root = data.root || '';
+        state.projects = data.projects || [];
+        state.activeProject = data.active_project || null;
+        state.wasmJs = data.wasm_js || null;
+
+        const projSel = $('projectSelect');
+        if (state.projects.length > 0) {
+          projSel.style.display = '';
+          projSel.innerHTML = '';
+          state.projects.forEach((p) => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = p.id === '.' ? p.slug : `${p.slug} (${p.id})`;
+            if (p.id === state.activeProject) opt.selected = true;
+            projSel.appendChild(opt);
+          });
+        } else {
+          projSel.style.display = 'none';
+        }
+
+        $('workspaceLabel').textContent = state.hasProject
+          ? `${state.activeProject === '.' ? state.root : state.root + '/' + state.activeProject}`
+          : `Workspace: ${state.root}`;
+        $('chkIncludeWasm').disabled = !state.hasCargo;
+        $('chkIncludeWasm').checked = false;
+        $('btnBuildWasm').disabled = !state.hasCargo;
+
+        const wasmBadge = $('wasmBuildStatus');
+        if (!state.hasCargo) {
+          wasmBadge.className = 'badge';
+          wasmBadge.textContent = 'No Cargo.toml';
+        } else if (state.wasmJs) {
+          wasmBadge.className = 'badge ok';
+          wasmBadge.textContent = 'WASM ready';
+        } else {
+          wasmBadge.className = 'badge warn';
+          wasmBadge.textContent = 'Not built yet';
+        }
+        $('buildErrorBox').classList.remove('show');
+        $('openPreviewLink').href = previewUrlForActiveProject();
+
+        const sel = $('presetSelect');
+        sel.innerHTML = '';
+
+        if (state.hasProject && data.manifest) {
+          state.manifest = data.manifest;
+          state.viewsData = data.views_data || {};
+          syncManifestToForm(true);
+          const viewNames = Object.keys(state.viewsData);
+          if (viewNames.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = 'main';
+            opt.textContent = 'main';
+            sel.appendChild(opt);
+          } else {
+            viewNames.forEach((vn) => {
+              const opt = document.createElement('option');
+              opt.value = vn;
+              opt.textContent = `view: ${vn}`;
+              sel.appendChild(opt);
+            });
+            await selectViewOrPreset(viewNames[0]);
+          }
+          if (state.stageMode === 'live') refreshLiveFrame(true);
+        } else {
+          state.presets = data.presets || [];
+          syncManifestToForm(true);
+          if (state.presets.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = 'No gizmos in folder (run gizmo init or Load SVG)';
+            sel.appendChild(opt);
+            await loadDocument('', { base: {}, keys: {} });
+          } else {
+            state.presets.forEach((p, idx) => {
+              const opt = document.createElement('option');
+              opt.value = String(idx);
+              opt.textContent = p.name;
+              sel.appendChild(opt);
+            });
+            await selectViewOrPreset('0');
+          }
+        }
+      } catch (e) {
+        $('workspaceLabel').textContent = `Server error: ${e.message}`;
+      }
+    }
+
+    $('projectSelect').addEventListener('change', (e) => loadProject(e.target.value));
+
+    async function init() {
+      await loadProject(null);
+    }
+
+    async function selectViewOrPreset(val) {
+      if (state.hasProject) {
+        state.currentView = val;
+        const vd = state.viewsData[val] || {};
+        await loadDocument(vd.svg || '', vd.keyframes || { base: {}, keys: {} });
+      } else {
+        const idx = Number(val);
+        const preset = state.presets[idx];
+        if (!preset) return;
+        state.currentView = preset.name;
+        state.manifest.name = preset.name;
+        state.manifest.slug = preset.name;
+        state.manifest.views = {
+          main: {
+            kind: 'svg',
+            svg: `assets/${preset.name}.svg`,
+            keyframes: `assets/${preset.name}.keyframes.json`,
+          },
+        };
+        syncManifestToForm();
+        await loadDocument(preset.svg || '', preset.keyframes || { base: {}, keys: {} });
+      }
+    }
+
+    $('presetSelect').addEventListener('change', (e) => selectViewOrPreset(e.target.value));
+
+    // ---------- Load SVG + Keyframes ----------
+    async function loadDocument(svgText, kfObj) {
+      state.svgText = svgText;
+      state.keyframes = kfObj && typeof kfObj === 'object' ? kfObj : { base: {}, keys: {} };
+      if (!state.keyframes.base) state.keyframes.base = {};
+      if (!state.keyframes.keys) state.keyframes.keys = {};
+      state.selectedId = null;
+
+      // Initialize slider coordinates to the minimum coordinate (or 0) of each key
+      state.keyCoords = {};
+      for (const [k, stops] of Object.entries(state.keyframes.keys)) {
+        if (Array.isArray(stops) && stops.length > 0) {
+          const coords = stops.map((s) => Number(s.coord ?? 0));
+          const hasZero = coords.some((c) => Math.abs(c) < 1e-6);
+          state.keyCoords[k] = hasZero ? 0 : Math.min(...coords);
+        } else {
+          state.keyCoords[k] = 0;
+        }
+      }
+
+      renderSvgStage();
+      renderKeysPanel();
+      $('rawKfJson').value = JSON.stringify(state.keyframes, null, 2);
+      await inspectCurrentSvg();
+      await runEval();
+      await runValidate();
+      refreshEmbedHtml();
+    }
+
+    function renderSvgStage() {
+      const host = $('svgHost');
+      if (!state.svgText.trim()) {
+        host.innerHTML = '<div class="muted">No SVG loaded.</div>';
+        return;
+      }
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(state.svgText, 'image/svg+xml');
+      const svg = doc.querySelector('svg');
+      if (!svg) {
+        host.innerHTML = '<div class="muted">Invalid SVG document.</div>';
+        return;
+      }
+      host.innerHTML = '';
+      host.appendChild(document.importNode(svg, true));
+      const mounted = host.querySelector('svg');
+      // Give viewBox-only SVGs an explicit fitted pixel size so they never collapse to 0x0 inside flex containers
+      const vbRaw = mounted.getAttribute('viewBox');
+      if (vbRaw) {
+        const nums = vbRaw.trim().split(/[\s,]+/).map(Number);
+        if (nums.length === 4 && nums[2] > 0 && nums[3] > 0) {
+          const vbW = nums[2];
+          const vbH = nums[3];
+          const availW = Math.max(280, (host.parentElement?.clientWidth || 720) - 88);
+          const availH = Math.max(240, (host.parentElement?.clientHeight || 560) - 88);
+          const scale = Math.min(availW / vbW, availH / vbH, 2.2);
+          mounted.style.width = `${Math.round(vbW * scale)}px`;
+          mounted.style.height = `${Math.round(vbH * scale)}px`;
+        }
+      } else if (!mounted.getAttribute('width') && !mounted.getAttribute('height')) {
+        mounted.style.width = '520px';
+        mounted.style.height = '380px';
+      }
+      mounted.addEventListener('click', (ev) => {
+        let el = ev.target;
+        while (el && el !== mounted) {
+          if (el.id) {
+            selectElement(el.id);
+            return;
+          }
+          el = el.parentElement;
+        }
+        selectElement(null);
+      });
+      applyZoom();
+    }
+
+    function selectElement(id) {
+      state.selectedId = id;
+      const svg = $('svgHost').querySelector('svg');
+      if (svg) {
+        svg.querySelectorAll('.editor-selected').forEach((n) => n.classList.remove('editor-selected'));
+        if (id) {
+          const target = svg.querySelector(`[id="${CSS.escape(id)}"]`);
+          if (target) target.classList.add('editor-selected');
+        }
+      }
+      $('selStatus').textContent = id ? `Selected: #${id}` : 'Selected: none (click any element in SVG)';
+      renderElementsList();
+      renderPropEditor();
+    }
+
+    // ---------- Rust /api/inspect ----------
+    async function inspectCurrentSvg() {
+      if (!state.svgText.trim()) {
+        state.inspection = null;
+        renderElementsList();
+        return;
+      }
+      try {
+        state.inspection = await apiPost('/api/inspect', { svg: state.svgText });
+        $('vbBadge').textContent = state.inspection.view_box
+          ? `viewBox: ${state.inspection.view_box}`
+          : 'no viewBox';
+        renderElementsList();
+      } catch (e) {
+        showToast(`Inspect failed: ${e.message}`);
+      }
+    }
+
+    function animatedElementIds() {
+      const set = new Set();
+      const addFrom = (obj) => {
+        if (!obj) return;
+        for (const k of Object.keys(obj)) {
+          const dot = k.lastIndexOf('.');
+          if (dot > 0) set.add(k.slice(0, dot));
+        }
+      };
+      addFrom(state.keyframes.base);
+      for (const stops of Object.values(state.keyframes.keys || {})) {
+        if (Array.isArray(stops)) stops.forEach((s) => addFrom(s.values));
+      }
+      return set;
+    }
+
+    function renderElementsList() {
+      const list = $('elementsList');
+      list.innerHTML = '';
+      if (!state.inspection) {
+        $('elCount').textContent = '0';
+        return;
+      }
+      const query = ($('elFilter').value || '').trim().toLowerCase();
+      const animIds = animatedElementIds();
+      const els = state.inspection.elements.filter((el) => {
+        if (!el.id) return false;
+        if (!query) return true;
+        return el.id.toLowerCase().includes(query) || el.tag.toLowerCase().includes(query);
+      });
+      $('elCount').textContent = String(els.length);
+
+      els.forEach((el) => {
+        const div = document.createElement('div');
+        div.className = 'el-item' + (state.selectedId === el.id ? ' selected' : '');
+        const left = document.createElement('span');
+        if (animIds.has(el.id)) {
+          const dot = document.createElement('span');
+          dot.className = 'el-anim-dot';
+          dot.title = 'Targeted by keyframes';
+          left.appendChild(dot);
+        }
+        left.appendChild(document.createTextNode('#' + el.id));
+        const tag = document.createElement('span');
+        tag.className = 'el-tag';
+        tag.textContent = `<${el.tag}>`;
+        div.appendChild(left);
+        div.appendChild(tag);
+        div.addEventListener('click', () => selectElement(el.id));
+        list.appendChild(div);
+      });
+
+      const layers = (state.inspection.layers || []).map((l) => l.label).join(', ') || 'none';
+      const filters = (state.inspection.filters || []).join(', ') || 'none';
+      $('metaSummary').innerHTML =
+        `<div><strong>Layers:</strong> ${escapeHtml(layers)}</div>` +
+        `<div><strong>Filters:</strong> ${escapeHtml(filters)}</div>`;
+    }
+
+    $('elFilter').addEventListener('input', renderElementsList);
+
+    // ---------- Rust /api/eval ----------
+    let evalInFlight = false;
+    let evalPending = false;
+
+    async function runEval() {
+      if (evalInFlight) {
+        evalPending = true;
+        return;
+      }
+      evalInFlight = true;
+      const t0 = performance.now();
+      try {
+        const res = await apiPost('/api/eval', {
+          keyframes: state.keyframes,
+          state: state.keyCoords,
+        });
+        state.lastEval = res;
+        applySvgAttrs(res.svg_attrs || {});
+        const dt = (performance.now() - t0).toFixed(1);
+        $('evalStatus').textContent = `eval: ${dt}ms (${Object.keys(res.svg_attrs || {}).length} attrs)`;
+        $('evalDump').textContent = JSON.stringify(res.svg_attrs || {}, null, 2);
+      } catch (e) {
+        $('evalStatus').textContent = `eval error: ${e.message}`;
+      } finally {
+        evalInFlight = false;
+        if (evalPending) {
+          evalPending = false;
+          runEval();
+        }
+      }
+    }
+
+    function applySvgAttrs(attrs) {
+      const svg = $('svgHost').querySelector('svg');
+      if (!svg) return;
+      for (const [param, val] of Object.entries(attrs)) {
+        const dot = param.lastIndexOf('.');
+        if (dot <= 0) continue;
+        const id = param.slice(0, dot);
+        const attr = param.slice(dot + 1);
+        const el = svg.querySelector(`[id="${CSS.escape(id)}"]`);
+        if (!el) continue;
+        if (attr === 'text') {
+          el.textContent = val;
+        } else {
+          if (el.style && el.style.getPropertyValue(attr)) {
+            el.style.removeProperty(attr);
+          }
+          el.setAttribute(attr, val);
+        }
+      }
+    }
+
+    // ---------- Keys Scrubber Panel ----------
+    function renderKeysPanel() {
+      const wrap = $('keysList');
+      wrap.innerHTML = '';
+      const keys = Object.entries(state.keyframes.keys || {});
+      if (keys.length === 0) {
+        wrap.innerHTML = '<div class="muted">No keys defined yet. Click "+ Add Key" or load a multi-layer Inkscape SVG.</div>';
+        refreshStopSelector();
+        return;
+      }
+
+      keys.forEach(([keyName, stops]) => {
+        const arr = Array.isArray(stops) ? stops : [];
+        const coords = arr.map((s) => Number(s.coord ?? 0));
+        const minC = coords.length ? Math.min(0, ...coords) : 0;
+        const maxC = coords.length ? Math.max(1, ...coords) : 1;
+        const cur = state.keyCoords[keyName] ?? minC;
+
+        const card = document.createElement('div');
+        card.className = 'key-card';
+
+        const top = document.createElement('div');
+        top.className = 'key-card-top';
+        const nm = document.createElement('span');
+        nm.className = 'key-name';
+        nm.textContent = keyName;
+        const val = document.createElement('span');
+        val.className = 'key-val';
+        val.textContent = Number(cur).toFixed(2);
+        top.appendChild(nm);
+        top.appendChild(val);
+
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.className = 'key-slider';
+        slider.min = String(minC);
+        slider.max = String(maxC);
+        slider.step = String((maxC - minC) / 200 || 0.01);
+        slider.value = String(cur);
+        slider.addEventListener('input', () => {
+          const v = parseFloat(slider.value);
+          state.keyCoords[keyName] = v;
+          val.textContent = v.toFixed(2);
+          runEval();
+        });
+
+        const stopsRow = document.createElement('div');
+        stopsRow.className = 'stops-row';
+        arr.forEach((s) => {
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'stop-pill' + (Math.abs((state.keyCoords[keyName] ?? 0) - Number(s.coord)) < 1e-3 ? ' active' : '');
+          pill.textContent = `${s.name || 'stop'}=${s.coord}`;
+          pill.addEventListener('click', () => {
+            const c = Number(s.coord);
+            state.keyCoords[keyName] = c;
+            slider.value = String(c);
+            val.textContent = c.toFixed(2);
+            runEval();
+            renderKeysPanel();
+          });
+          stopsRow.appendChild(pill);
+        });
+
+        const addStopBtn = document.createElement('button');
+        addStopBtn.type = 'button';
+        addStopBtn.className = 'sm';
+        addStopBtn.textContent = '+ stop';
+        addStopBtn.addEventListener('click', () => {
+          const sname = prompt(`New stop name for key "${keyName}":`, 'high');
+          if (!sname) return;
+          const cStr = prompt('Stop coordinate (number):', String(maxC));
+          const coord = parseFloat(cStr);
+          if (Number.isNaN(coord)) return;
+          arr.push({ name: sname.trim(), coord, values: {} });
+          arr.sort((a, b) => a.coord - b.coord);
+          renderKeysPanel();
+          refreshStopSelector();
+          showToast(`Added stop ${keyName}:${sname}=${coord}`);
+        });
+        stopsRow.appendChild(addStopBtn);
+
+        card.appendChild(top);
+        card.appendChild(slider);
+        card.appendChild(stopsRow);
+        wrap.appendChild(card);
+      });
+
+      refreshStopSelector();
+    }
+
+    $('btnAddKey').addEventListener('click', () => {
+      const k = prompt('New key name (e.g. voltage, active, phase):');
+      if (!k || !k.trim()) return;
+      const name = k.trim();
+      if (!state.keyframes.keys[name]) {
+        state.keyframes.keys[name] = [
+          { name: 'base', coord: 0, values: {} },
+          { name: 'on', coord: 1, values: {} },
+        ];
+        state.keyCoords[name] = 0;
+        renderKeysPanel();
+        runEval();
+        showToast(`Created key "${name}"`);
+      }
+    });
+
+    $('btnResetKeys').addEventListener('click', () => {
+      for (const k of Object.keys(state.keyCoords)) {
+        state.keyCoords[k] = 0;
+      }
+      renderKeysPanel();
+      runEval();
+    });
+
+    // ---------- Selected Element Property Editor ----------
+    function refreshStopSelector() {
+      const sel = $('editStopSelect');
+      const prev = sel.value;
+      sel.innerHTML = '';
+      const baseOpt = document.createElement('option');
+      baseOpt.value = '__base__';
+      baseOpt.textContent = 'base (resting values)';
+      sel.appendChild(baseOpt);
+
+      for (const [k, stops] of Object.entries(state.keyframes.keys || {})) {
+        if (!Array.isArray(stops)) continue;
+        stops.forEach((s, idx) => {
+          const opt = document.createElement('option');
+          opt.value = `${k}::${idx}`;
+          opt.textContent = `key:${k} → ${s.name || idx} (coord=${s.coord})`;
+          sel.appendChild(opt);
+        });
+      }
+      if ([...sel.options].some((o) => o.value === prev)) {
+        sel.value = prev;
+      } else if (sel.options.length > 1) {
+        sel.selectedIndex = sel.options.length - 1;
+      }
+      renderPropEditor();
+    }
+
+    function getTargetValuesMap() {
+      const v = $('editStopSelect').value;
+      if (v === '__base__') {
+        if (!state.keyframes.base) state.keyframes.base = {};
+        return state.keyframes.base;
+      }
+      const [k, idxStr] = v.split('::');
+      const stop = state.keyframes.keys?.[k]?.[Number(idxStr)];
+      if (!stop) return null;
+      if (!stop.values) stop.values = {};
+      return stop.values;
+    }
+
+    function rgbaToHex(arr) {
+      if (!Array.isArray(arr) || arr.length < 3) return '';
+      const hex = (x) => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0');
+      return '#' + hex(arr[0]) + hex(arr[1]) + hex(arr[2]);
+    }
+
+    function parseColorInput(str) {
+      const s = str.trim();
+      if (!s) return null;
+      const m = /^#([0-9a-f]{6})$/i.exec(s);
+      if (m) {
+        const n = parseInt(m[1], 16);
+        return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1.0];
+      }
+      return s;
+    }
+
+    function renderPropEditor() {
+      const id = state.selectedId;
+      if (!id) {
+        $('propTargetTag').textContent = 'none';
+        $('propEditorEmpty').style.display = '';
+        $('propEditorForm').style.display = 'none';
+        return;
+      }
+      $('propTargetTag').textContent = '#' + id;
+      $('propEditorEmpty').style.display = 'none';
+      $('propEditorForm').style.display = '';
+
+      const map = getTargetValuesMap() || {};
+      const getVal = (attr) => map[`${id}.${attr}`];
+
+      const fill = getVal('fill');
+      const fillHex = typeof fill === 'string' ? fill : rgbaToHex(fill);
+      $('propFill').value = fillHex || '';
+      if (/^#[0-9a-f]{6}$/i.test(fillHex)) $('propFillPicker').value = fillHex;
+
+      const stroke = getVal('stroke');
+      const strokeHex = typeof stroke === 'string' ? stroke : rgbaToHex(stroke);
+      $('propStroke').value = strokeHex || '';
+      if (/^#[0-9a-f]{6}$/i.test(strokeHex)) $('propStrokePicker').value = strokeHex;
+
+      const op = getVal('opacity');
+      $('propOpacity').value = typeof op === 'number' ? String(op) : '';
+
+      const sw = getVal('stroke-width');
+      $('propStrokeWidth').value = typeof sw === 'number' ? String(sw) : '';
+
+      const rad = getVal('r');
+      $('propRadius').value = typeof rad === 'number' ? String(rad) : '';
+
+      const txt = getVal('text');
+      $('propText').value = txt !== undefined ? String(txt) : '';
+
+      const tf = getVal('transform');
+      $('propTx').value = tf && tf.tx !== undefined ? String(tf.tx) : '';
+      $('propTy').value = tf && tf.ty !== undefined ? String(tf.ty) : '';
+      $('propRot').value = tf && tf.rot !== undefined ? String(tf.rot) : '';
+      $('propSx').value = tf && tf.sx !== undefined ? String(tf.sx) : '';
+      $('propSy').value = tf && tf.sy !== undefined ? String(tf.sy) : '';
+    }
+
+    $('editStopSelect').addEventListener('change', renderPropEditor);
+    $('propFillPicker').addEventListener('input', (e) => { $('propFill').value = e.target.value; });
+    $('propStrokePicker').addEventListener('input', (e) => { $('propStroke').value = e.target.value; });
+
+    $('btnApplyProp').addEventListener('click', async () => {
+      const id = state.selectedId;
+      if (!id) return;
+      const map = getTargetValuesMap();
+      if (!map) return;
+
+      const setOrDel = (attr, val) => {
+        const key = `${id}.${attr}`;
+        if (val === null || val === undefined || val === '') {
+          delete map[key];
+        } else {
+          map[key] = val;
+        }
+      };
+
+      const fillVal = parseColorInput($('propFill').value);
+      if ($('propFill').value.trim()) setOrDel('fill', fillVal);
+
+      const strokeVal = parseColorInput($('propStroke').value);
+      if ($('propStroke').value.trim()) setOrDel('stroke', strokeVal);
+
+      if ($('propOpacity').value !== '') setOrDel('opacity', parseFloat($('propOpacity').value));
+      if ($('propStrokeWidth').value !== '') setOrDel('stroke-width', parseFloat($('propStrokeWidth').value));
+      if ($('propRadius').value !== '') setOrDel('r', parseFloat($('propRadius').value));
+
+      const txt = $('propText').value.trim();
+      if (txt !== '') {
+        const num = Number(txt);
+        if (!Number.isNaN(num)) setOrDel('text', num);
+      }
+
+      const tx = $('propTx').value, ty = $('propTy').value, rot = $('propRot').value,
+            sx = $('propSx').value, sy = $('propSy').value;
+      if (tx !== '' || ty !== '' || rot !== '' || sx !== '' || sy !== '') {
+        setOrDel('transform', {
+          tx: tx === '' ? 0 : parseFloat(tx),
+          ty: ty === '' ? 0 : parseFloat(ty),
+          rot: rot === '' ? 0 : parseFloat(rot),
+          sx: sx === '' ? 1 : parseFloat(sx),
+          sy: sy === '' ? 1 : parseFloat(sy),
+          px: 0,
+          py: 0,
+        });
+      }
+
+      // Ensure base has defaults for any newly animated property so interpolation works smoothly
+      const svg = $('svgHost').querySelector('svg');
+      const domEl = svg ? svg.querySelector(`[id="${CSS.escape(id)}"]`) : null;
+      if ($('editStopSelect').value !== '__base__') {
+        for (const [param, v] of Object.entries(map)) {
+          if (param.startsWith(id + '.') && state.keyframes.base[param] === undefined) {
+            const attr = param.slice(id.length + 1);
+            if (attr === 'opacity') {
+              const cur = domEl ? parseFloat(domEl.getAttribute('opacity') || '1') : 1;
+              state.keyframes.base[param] = Number.isNaN(cur) ? 1 : cur;
+            } else if (attr === 'transform') {
+              state.keyframes.base[param] = { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1, px: 0, py: 0 };
+            } else if (typeof v === 'number') {
+              const cur = domEl ? parseFloat(domEl.getAttribute(attr) || '0') : 0;
+              state.keyframes.base[param] = Number.isNaN(cur) ? 0 : cur;
+            } else if (Array.isArray(v)) {
+              const curAttr = domEl?.getAttribute(attr) || '#cccccc';
+              state.keyframes.base[param] = parseColorInput(curAttr) || [0.8, 0.8, 0.8, 1];
+            }
+          }
+        }
+      }
+
+      $('rawKfJson').value = JSON.stringify(state.keyframes, null, 2);
+      renderElementsList();
+      await runEval();
+      await runValidate();
+      showToast(`Updated #${id}`);
+    });
+
+    $('btnClearProp').addEventListener('click', async () => {
+      const id = state.selectedId;
+      if (!id) return;
+      const map = getTargetValuesMap();
+      if (!map) return;
+      for (const k of Object.keys(map)) {
+        if (k.startsWith(id + '.')) delete map[k];
+      }
+      renderPropEditor();
+      renderElementsList();
+      $('rawKfJson').value = JSON.stringify(state.keyframes, null, 2);
+      await runEval();
+      showToast(`Removed #${id} properties from stop`);
+    });
+
+    // ---------- File Loading (Plain SVG or Multi-Layer Inkscape SVG + Keyframes JSON) ----------
+    $('btnLoadSvg').addEventListener('click', () => $('svgFileInput').click());
+    $('svgFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const hasKeyLayers = /inkscape:label\s*=\s*["']key:/i.test(text);
+      if (hasKeyLayers) {
+        try {
+          const compiled = await apiPost('/api/compile-svg', { svg: text });
+          const stem = file.name.replace(/\.src\.svg$|\.svg$/i, '');
+          state.manifest.slug = stem;
+          state.manifest.name = stem;
+          syncManifestToForm();
+          await loadDocument(compiled.svg, compiled.keyframes);
+          showToast(`Compiled Inkscape key layers from ${file.name}`);
+        } catch (err) {
+          showToast(`Compile failed: ${err.message}`);
+        }
+      } else {
+        await loadDocument(text, state.keyframes);
+        showToast(`Loaded ${file.name}`);
+      }
+      e.target.value = '';
+    });
+
+    $('btnLoadKf').addEventListener('click', () => $('kfFileInput').click());
+    $('kfFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const obj = JSON.parse(await file.text());
+        await loadDocument(state.svgText, obj);
+        showToast(`Loaded ${file.name}`);
+      } catch (err) {
+        showToast(`Invalid JSON: ${err.message}`);
+      }
+      e.target.value = '';
+    });
+
+    // ---------- Validation ----------
+    async function runValidate() {
+      if (!state.svgText.trim()) {
+        $('valBadge').className = 'badge';
+        $('valBadge').textContent = 'No SVG';
+        $('valMessages').innerHTML = '<li class="warn">No gizmo or SVG loaded in this folder yet.</li>';
+        return;
+      }
+      try {
+        const rep = await apiPost('/api/validate', {
+          project: state.activeProject,
+          view: state.currentView || 'main',
+          svg: state.svgText,
+          keyframes: state.keyframes,
+        });
+        const badge = $('valBadge');
+        const list = $('valMessages');
+        list.innerHTML = '';
+        if (rep.ok) {
+          badge.className = 'badge ok';
+          badge.textContent = rep.warnings.length ? `OK (${rep.warnings.length} warn)` : 'Valid ✓';
+          const li = document.createElement('li');
+          li.className = 'ok';
+          li.textContent = `All keyframe targets match SVG elements (${rep.checked_views.join(', ')}).`;
+          list.appendChild(li);
+        } else {
+          badge.className = 'badge err';
+          badge.textContent = `${rep.errors.length} error${rep.errors.length === 1 ? '' : 's'}`;
+        }
+        (rep.errors || []).forEach((e) => {
+          const li = document.createElement('li');
+          li.className = 'err';
+          li.textContent = e;
+          list.appendChild(li);
+        });
+        (rep.warnings || []).forEach((w) => {
+          const li = document.createElement('li');
+          li.className = 'warn';
+          li.textContent = w;
+          list.appendChild(li);
+        });
+      } catch (e) {
+        showToast(`Validate error: ${e.message}`);
+      }
+    }
+
+    $('btnValidate').addEventListener('click', runValidate);
+    $('btnValidate2').addEventListener('click', runValidate);
+
+    // ---------- Embed & Manifest Form ----------
+    function syncManifestToForm(resetBaseUrl = false) {
+      const m = state.manifest;
+      $('metaName').value = m.name || '';
+      $('metaSlug').value = m.slug || '';
+      $('metaMode').value = m.mode || 'svg';
+      $('metaCaption').value = m.caption || '';
+      if (resetBaseUrl || !$('metaBaseUrl').value) {
+        $('metaBaseUrl').value = `/gizmos/${m.slug || 'gizmo'}`;
+      }
+      renderControlsEditor();
+      renderActionsEditor();
+    }
+
+    function readFormIntoManifest() {
+      const nameVal = $('metaName').value.trim();
+      const slugVal = $('metaSlug').value.trim();
+      if (nameVal) state.manifest.name = nameVal;
+      if (slugVal) state.manifest.slug = slugVal;
+      if ($('metaMode').value) state.manifest.mode = $('metaMode').value;
+      state.manifest.caption = $('metaCaption').value;
+    }
+
+    ['metaName', 'metaSlug', 'metaMode', 'metaCaption', 'metaBaseUrl'].forEach((id) => {
+      $(id).addEventListener('input', () => {
+        readFormIntoManifest();
+        refreshEmbedHtml();
+      });
+    });
+
+    function renderControlsEditor() {
+      const list = $('controlsList');
+      list.innerHTML = '';
+      (state.manifest.controls || []).forEach((c, idx) => {
+        const card = document.createElement('div');
+        card.className = 'ctrl-card';
+        card.innerHTML = `
+          <div class="ctrl-row">
+            <input type="text" data-f="name" value="${escapeAttr(c.name)}" placeholder="name (e.g. speed)">
+            <input type="text" data-f="label" value="${escapeAttr(c.label)}" placeholder="Label">
+          </div>
+          <div class="ctrl-row-4">
+            <input type="number" data-f="min" value="${c.min}" step="any" title="min">
+            <input type="number" data-f="max" value="${c.max}" step="any" title="max">
+            <input type="number" data-f="step" value="${c.step}" step="any" title="step">
+            <input type="number" data-f="value" value="${c.value}" step="any" title="default">
+          </div>
+          <div class="row" style="margin-top:6px;justify-content:space-between">
+            <input type="text" data-f="unit" value="${escapeAttr(c.unit || '')}" placeholder="unit (optional)" style="width:120px">
+            <button type="button" class="sm danger">Remove</button>
+          </div>
+        `;
+        card.querySelectorAll('input').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const f = inp.dataset.f;
+            if (['min', 'max', 'step', 'value'].includes(f)) {
+              c[f] = parseFloat(inp.value) || 0;
+            } else if (f === 'unit') {
+              c.unit = inp.value.trim() || null;
+            } else {
+              c[f] = inp.value;
+            }
+            refreshEmbedHtml();
+          });
+        });
+        card.querySelector('button').addEventListener('click', () => {
+          state.manifest.controls.splice(idx, 1);
+          renderControlsEditor();
+          refreshEmbedHtml();
+        });
+        list.appendChild(card);
+      });
+    }
+
+    $('btnAddControl').addEventListener('click', () => {
+      state.manifest.controls.push({
+        name: `param${state.manifest.controls.length + 1}`,
+        label: 'Parameter',
+        kind: 'range',
+        min: 0,
+        max: 1,
+        step: 0.05,
+        value: 0.5,
+        unit: null,
+      });
+      renderControlsEditor();
+      refreshEmbedHtml();
+    });
+
+    function renderActionsEditor() {
+      const list = $('actionsList');
+      list.innerHTML = '';
+      (state.manifest.actions || []).forEach((a, idx) => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.style.marginBottom = '5px';
+        row.innerHTML = `
+          <input type="text" value="${escapeAttr(a.name)}" placeholder="action" style="flex:1">
+          <input type="text" value="${escapeAttr(a.label)}" placeholder="Label" style="flex:1">
+          <button type="button" class="sm danger">×</button>
+        `;
+        const [nIn, lIn] = row.querySelectorAll('input');
+        nIn.addEventListener('input', () => { a.name = nIn.value; refreshEmbedHtml(); });
+        lIn.addEventListener('input', () => { a.label = lIn.value; refreshEmbedHtml(); });
+        row.querySelector('button').addEventListener('click', () => {
+          state.manifest.actions.splice(idx, 1);
+          renderActionsEditor();
+          refreshEmbedHtml();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    $('btnAddAction').addEventListener('click', () => {
+      state.manifest.actions.push({ name: 'trigger', label: 'Trigger' });
+      renderActionsEditor();
+      refreshEmbedHtml();
+    });
+
+    async function refreshEmbedHtml() {
+      readFormIntoManifest();
+      try {
+        const res = await apiPost('/api/embed', {
+          manifest: state.manifest,
+          base_url: $('metaBaseUrl').value.trim(),
+        });
+        $('embedOutput').value = res.html || '';
+      } catch (_) {}
+    }
+
+    $('btnCopyEmbed').addEventListener('click', async () => {
+      await navigator.clipboard.writeText($('embedOutput').value);
+      showToast('Copied embed HTML to clipboard');
+    });
+
+    // ---------- Save & Export ZIP ----------
+    $('btnSave').addEventListener('click', async () => {
+      readFormIntoManifest();
+      try {
+        const res = await apiPost('/api/save', {
+          project: state.activeProject,
+          view: state.currentView || 'main',
+          svg: state.svgText,
+          keyframes: state.keyframes,
+          manifest: state.hasProject ? state.manifest : null,
+        });
+        showToast(`Saved: ${(res.saved || []).join(', ')}`);
+      } catch (e) {
+        showToast(`Save failed: ${e.message}`);
+      }
+    });
+
+    async function exportZip() {
+      readFormIntoManifest();
+      const btn1 = $('btnExportZip');
+      const btn2 = $('btnBundleZip2');
+      btn1.disabled = true;
+      btn2.disabled = true;
+      showToast($('chkIncludeWasm').checked ? 'Building WASM & packaging .zip…' : 'Packaging .zip…');
+      try {
+        const res = await fetch('/api/bundle.zip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project: state.activeProject,
+            base_url: $('metaBaseUrl').value.trim(),
+            include_wasm: $('chkIncludeWasm').checked,
+            manifest: state.manifest,
+            view_svg: state.svgText,
+            view_keyframes: state.keyframes,
+          }),
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j.error || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${state.manifest.slug || 'gizmo'}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Downloaded ${state.manifest.slug || 'gizmo'}.zip`);
+      } catch (e) {
+        showToast(`Export failed: ${e.message}`);
+      } finally {
+        btn1.disabled = false;
+        btn2.disabled = false;
+      }
+    }
+
+    $('btnExportZip').addEventListener('click', exportZip);
+    $('btnBundleZip2').addEventListener('click', exportZip);
+
+    // ---------- Raw JSON & Downloads ----------
+    $('btnApplyJson').addEventListener('click', async () => {
+      try {
+        const parsed = JSON.parse($('rawKfJson').value);
+        await loadDocument(state.svgText, parsed);
+        showToast('Applied keyframes.json');
+      } catch (e) {
+        showToast(`JSON parse error: ${e.message}`);
+      }
+    });
+
+    $('btnDownloadKf').addEventListener('click', () => {
+      downloadText(`${state.manifest.slug || 'gizmo'}.keyframes.json`, JSON.stringify(state.keyframes, null, 2) + '\n', 'application/json');
+    });
+
+    $('btnDownloadSvg').addEventListener('click', () => {
+      downloadText(`${state.manifest.slug || 'gizmo'}.svg`, state.svgText, 'image/svg+xml');
+    });
+
+    function downloadText(filename, text, mime) {
+      const blob = new Blob([text], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    // ---------- Zoom ----------
+    function applyZoom() {
+      $('svgHost').style.transform = `scale(${state.zoom})`;
+      $('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+    $('btnZoomIn').addEventListener('click', () => { state.zoom = Math.min(3, state.zoom + 0.15); applyZoom(); });
+    $('btnZoomOut').addEventListener('click', () => { state.zoom = Math.max(0.4, state.zoom - 0.15); applyZoom(); });
+    $('btnZoomReset').addEventListener('click', () => { state.zoom = 1; applyZoom(); });
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/"/g, '&quot;');
+    }
+
+    init();
+  </script>
+</body>
+</html>

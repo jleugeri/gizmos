@@ -5,19 +5,21 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = []
+default = ["gpu"]
+# Enables WebGPU runtime, compute/fullscreen passes, and GPU canvas views.
+gpu = ["dep:wgpu", "dep:bytemuck"]
 # Enables the reusable wasm-bindgen GizmoHandle bridge and shared browser runtime.
 wasm = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 
 [dependencies]
-bytemuck.workspace = true
+bytemuck = { workspace = true, optional = true }
 js-sys = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = { workspace = true, optional = true }
 wasm-bindgen-futures = { workspace = true, optional = true }
 web-sys = { workspace = true, optional = true, features = ["HtmlCanvasElement"] }
-wgpu.workspace = true
+wgpu = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { workspace = true, features = ["HtmlCanvasElement", "console"] }

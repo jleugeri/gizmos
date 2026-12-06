@@ -1,16 +1,22 @@
+#[cfg(feature = "gpu")]
 use std::cell::RefCell;
 use std::collections::HashMap;
+#[cfg(feature = "gpu")]
 use std::sync::Arc;
 
 use wasm_bindgen::prelude::*;
 
-use crate::{Frame, Gizmo, GpuContext, GpuRuntime, Keyframes, State, ViewBounds};
+#[cfg(feature = "gpu")]
+use crate::{GpuContext, GpuRuntime};
+use crate::{Frame, Gizmo, Keyframes, State, ViewBounds};
 
+#[cfg(feature = "gpu")]
 thread_local! {
     static SHARED_RUNTIME: RefCell<Option<Arc<GpuRuntime>>> = const { RefCell::new(None) };
 }
 
 /// Lazily initializes and shares one [`GpuRuntime`] across all gizmos on the page.
+#[cfg(feature = "gpu")]
 pub async fn get_or_init_runtime() -> Result<Arc<GpuRuntime>, String> {
     if let Some(rt) = SHARED_RUNTIME.with(|cell| cell.borrow().clone()) {
         return Ok(rt);
@@ -41,12 +47,14 @@ struct ViewKeyframes {
 /// and zero or more named SVG [`Keyframes`] views.
 #[wasm_bindgen]
 pub struct GizmoHandle {
+    #[cfg(feature = "gpu")]
     canvases: Vec<(String, GpuContext)>,
     gizmo: Box<dyn Gizmo>,
     svg_views: HashMap<String, ViewKeyframes>,
 }
 
 /// Construct a WebGPU-backed [`GizmoHandle`] with an initial named canvas view.
+#[cfg(feature = "gpu")]
 pub async fn create_gizmo_with<F>(
     view_id: String,
     canvas: web_sys::HtmlCanvasElement,
@@ -84,6 +92,7 @@ where
 {
     let gizmo = factory().map_err(|e| JsValue::from_str(&e))?;
     Ok(GizmoHandle {
+        #[cfg(feature = "gpu")]
         canvases: Vec::new(),
         gizmo,
         svg_views: HashMap::new(),
@@ -98,7 +107,7 @@ impl GizmoHandle {
         view_id: String,
         canvas: web_sys::HtmlCanvasElement,
     ) -> Result<(), JsValue> {
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(feature = "gpu", target_arch = "wasm32"))]
         {
             let runtime = get_or_init_runtime()
                 .await
@@ -110,10 +119,12 @@ impl GizmoHandle {
             self.canvases.push((view_id, gpu));
             Ok(())
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(all(feature = "gpu", target_arch = "wasm32")))]
         {
             let _ = (view_id, canvas);
-            Err(JsValue::from_str("add_canvas is only supported on wasm32"))
+            Err(JsValue::from_str(
+                "add_canvas requires the `gpu` feature on wasm32",
+            ))
         }
     }
 
@@ -182,18 +193,28 @@ impl GizmoHandle {
     }
 
     pub fn resize_view(&mut self, view_id: &str, width: u32, height: u32) {
+        #[cfg(feature = "gpu")]
         if let Some((_, gpu)) = self.canvases.iter_mut().find(|(id, _)| id == view_id)
             && gpu.resize(width, height)
         {
             self.gizmo.view_resize(view_id, gpu, gpu.width, gpu.height);
         }
+        #[cfg(not(feature = "gpu"))]
+        let _ = (view_id, width, height);
     }
 
     pub fn max_texture_dimension(&self) -> u32 {
-        self.canvases
-            .first()
-            .map(|(_, g)| g.max_texture_dimension_2d())
-            .unwrap_or(4096)
+        #[cfg(feature = "gpu")]
+        {
+            self.canvases
+                .first()
+                .map(|(_, g)| g.max_texture_dimension_2d())
+                .unwrap_or(4096)
+        }
+        #[cfg(not(feature = "gpu"))]
+        {
+            4096
+        }
     }
 
     pub fn view_bounds(&self, view_id: &str) -> JsValue {
@@ -231,12 +252,15 @@ impl GizmoHandle {
     pub fn frame(&mut self, dt: f32) -> Result<(), JsValue> {
         let gizmo = &mut self.gizmo;
         gizmo.step(dt);
-        if let Some((_, first_gpu)) = self.canvases.first() {
-            gizmo.step_gpu(first_gpu, dt);
-        }
-        for (view_id, gpu) in &mut self.canvases {
-            gpu.render_frame(|gpu, target| gizmo.render_view(view_id, gpu, target))
-                .map_err(|e| JsValue::from_str(&e))?;
+        #[cfg(feature = "gpu")]
+        {
+            if let Some((_, first_gpu)) = self.canvases.first() {
+                gizmo.step_gpu(first_gpu, dt);
+            }
+            for (view_id, gpu) in &mut self.canvases {
+                gpu.render_frame(|gpu, target| gizmo.render_view(view_id, gpu, target))
+                    .map_err(|e| JsValue::from_str(&e))?;
+            }
         }
         Ok(())
     }

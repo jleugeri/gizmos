@@ -9,6 +9,7 @@ crates/
   gizmo-core/         Core engine: Gizmo trait, shared WebGPU runtime/context,
                       FullscreenPass, ComputePass, DoubleBuffer,
                       Rust Keyframes/Key/Frame/State/Value engine, and wasm-bindgen bridge.
+  gizmo-cli/          Native-only `gizmo` CLI + localhost visual editor server (never baked into WASM)
   gizmo-plot/         Optional GPU plotting crate: InstancedPlotPass (Scatter / Segments), PlotPoint.
   gizmo-dpc/          Example: DPC event simulator (WebGPU and pure-SVG JSON-configured versions)
   gizmo-arm2d/        Example: 2-DOF PID robot arm (SVG keyframes + GPU segment plot)
@@ -19,7 +20,8 @@ crates/
 web/
   gizmo.css           Engine stylesheet (responsive layout, light/dark, print)
   gizmo-host.js       Engine host runtime (manifest loader, DOM bindings, SVG applier, axes, export)
-  keyframe-preview.html Interactive SVG keyframe scrubber (no Rust compile required)
+  editor.html         Interactive browser editor served by `gizmo editor`
+  keyframe-preview.html Standalone SVG keyframe scrubber (no Rust compile required)
   assets/             Example SVGs, *.keyframes.json, and network JSON configs
   index.html          Gallery of all examples
   dpc.html            Multi-embed article example (4 instances sharing one WASM module)
@@ -29,7 +31,39 @@ tools/
 scripts/
   build-gallery.sh    Build full gallery WASM into `web/pkg/`
   build-dpc.sh        Build standalone DPC-only bundle into `dist/dpc/`
+skills/
+  create-gizmo/       Cross-agent skill (`SKILL.md`) for Antigravity, Claude Code, etc.
 ```
+
+---
+
+## Quickstart: `gizmo` CLI & Visual Editor
+
+`crates/gizmo-cli` installs a standalone native `gizmo` binary (never linked into WASM gizmos) for scaffolding, inspecting SVGs, evaluating keyframes headlessly, launching the browser editor, and exporting drop-in `.zip` bundles:
+
+```bash
+# Install once onto PATH
+cargo install --path crates/gizmo-cli
+
+# From any folder, scaffold a new standalone gizmo (depends on gizmo-core via Git URL)
+gizmo init my-widget --mode svg --svg artwork.svg
+cd my-widget
+
+# Launch the interactive browser editor backed by the Rust CLI engine
+gizmo editor . --port 4173
+
+# Headless checks (for CI or AI agents, no browser required)
+gizmo inspect assets/my-widget.svg
+gizmo eval assets/my-widget.keyframes.json --set active=0.5
+gizmo render-svg assets/my-widget.svg assets/my-widget.keyframes.json --set active=1.0 -o out.svg
+gizmo probe --ui speed=2.0 --step 0.5 --keyframes assets/my-widget.keyframes.json
+gizmo validate --test
+
+# Build WASM + assets + embed.html into a drop-in .zip bundle
+gizmo bundle --zip dist/my-widget.zip --base-url /gizmos/my-widget
+```
+
+For AI agents (Antigravity, Claude Code, etc.), see `AGENTS.md`, `CLAUDE.md`, and `skills/create-gizmo/SKILL.md`.
 
 ---
 

@@ -1,0 +1,59 @@
+{
+  "base": {
+    "playhead-group.transform": { "tx": 58.0, "ty": 0.0, "rot": 0.0, "sx": 1.0, "sy": 1.0, "px": 0.0, "py": 0.0 },
+    "playhead-label.text": 0.0,
+    "lane-hl-0.opacity": 0.0,
+    "lane-hl-1.opacity": 0.0,
+    "lane-hl-2.opacity": 0.0,
+    "lane-hl-3.opacity": 0.0,
+    "lane-hl-4.opacity": 0.0,
+    "lane-hl-5.opacity": 0.0
+  },
+  "format": {
+    "playhead-label.text": "{} ms"
+  },
+  "keys": {
+    "playhead": [
+      {
+        "name": "start",
+        "coord": 0.0,
+        "values": {
+          "playhead-group.transform": { "tx": 58.0 },
+          "playhead-label.text": 0.0
+        }
+      },
+      {
+        "name": "end",
+        "coord": 500.0,
+        "values": {
+          "playhead-group.transform": { "tx": 512.0 },
+          "playhead-label.text": 500.0
+        }
+      }
+    ],
+    "hl_0": [
+      { "name": "off", "coord": 0.0, "values": { "lane-hl-0.opacity": 0.0 } },
+      { "name": "on",  "coord": 1.0, "values": { "lane-hl-0.opacity": 0.16 } }
+    ],
+    "hl_1": [
+      { "name": "off", "coord": 0.0, "values": { "lane-hl-1.opacity": 0.0 } },
+      { "name": "on",  "coord": 1.0, "values": { "lane-hl-1.opacity": 0.16 } }
+    ],
+    "hl_2": [
+      { "name": "off", "coord": 0.0, "values": { "lane-hl-2.opacity": 0.0 } },
+      { "name": "on",  "coord": 1.0, "values": { "lane-hl-2.opacity": 0.14 } }
+    ],
+    "hl_3": [
+      { "name": "off", "coord": 0.0, "values": { "lane-hl-3.opacity": 0.0 } },
+      { "name": "on",  "coord": 1.0, "values": { "lane-hl-3.opacity": 0.16 } }
+    ],
+    "hl_4": [
+      { "name": "off", "coord": 0.0, "values": { "lane-hl-4.opacity": 0.0 } },
+      { "name": "on",  "coord": 1.0, "values": { "lane-hl-4.opacity": 0.16 } }
+    ],
+    "hl_5": [
+      { "name": "off", "coord": 0.0, "values": { "lane-hl-5.opacity": 0.0 } },
+      { "name": "on",  "coord": 1.0, "values": { "lane-hl-5.opacity": 0.16 } }
+    ]
+  }
+}

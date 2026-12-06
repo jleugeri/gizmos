@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 182" role="img" aria-label="Point neuron coincidence detector schematic">
+  <defs>
+    <filter id="dpc-glow-c1" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5.5" result="blur"/>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="220" height="182" fill="#ffffff"/>
+
+  <g filter="url(#dpc-glow-c1)">
+    <circle id="soma-glow" cx="136" cy="94" r="28" fill="#f59e0b" opacity="0"/>
+  </g>
+
+  <path
+    id="axon-path"
+    d="M 136,120 C 136,140 150,152 188,157"
+    fill="none"
+    stroke="#999999"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+  <polygon id="axon-tip" points="196,158 184,152 186,162" fill="#999999"/>
+  <text x="166" y="146" fill="#64748b" font-family="system-ui, -apple-system, sans-serif" font-size="9.5" font-style="italic">axon</text>
+
+  <g fill="none" stroke-linecap="round">
+    <path id="syn-a1-wire" d="M 32,56.5 C 70,56.5 80,82 106,82" stroke="#94a3b8" stroke-width="2"/>
+    <path id="syn-a2-wire" d="M 32,89.5 C 70,89.5 80,106 106,106" stroke="#94a3b8" stroke-width="2"/>
+  </g>
+
+  <g stroke="#ffffff" stroke-width="1">
+    <circle id="syn-a1-dot" cx="106" cy="82" r="3.8" fill="#94a3b8"/>
+    <circle id="syn-a2-dot" cx="106" cy="106" r="3.8" fill="#94a3b8"/>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" text-anchor="end">
+    <text id="syn-a1-label" x="26" y="60.5" fill="#64748b">a₁</text>
+    <text id="syn-a2-label" x="26" y="93.5" fill="#64748b">a₂</text>
+  </g>
+
+  <circle
+    id="soma-body"
+    cx="136"
+    cy="94"
+    r="26"
+    fill="#d3d7cf"
+    stroke="#1e293b"
+    stroke-width="1.8"
+  />
+
+  <text id="soma-label" x="136" y="98" text-anchor="middle" fill="#1e293b" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700">Soma</text>
+
+  <text x="110" y="176" text-anchor="middle" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Click neuron to restart</text>
+</svg>

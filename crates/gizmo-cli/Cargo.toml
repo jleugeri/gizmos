@@ -1,0 +1,15 @@
+[package]
+name = "gizmo-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Authoring CLI, validator, bundler, and local visual editor for gizmos"
+
+[[bin]]
+name = "gizmo"
+path = "src/main.rs"
+
+[dependencies]
+gizmo-core = { path = "../gizmo-core", default-features = false }
+serde.workspace = true
+serde_json.workspace = true

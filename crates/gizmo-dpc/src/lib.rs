@@ -3,11 +3,16 @@ mod svg_gizmo;
 
 pub use svg_gizmo::DpcSvgGizmo;
 
+#[cfg(feature = "gpu")]
+pub use gpu_impl::DpcGizmo;
+
+#[cfg(feature = "gpu")]
+mod gpu_impl {
 use std::fmt::Write as _;
 
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{FullscreenPass, Gizmo, GpuContext};
-use sim::{DpcNetwork, DpcPreset, PulseKind, SimResult, SynSource, build_preset, simulate};
+use crate::sim::{DpcNetwork, DpcPreset, PulseKind, SimResult, SynSource, build_preset, simulate};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
 
@@ -755,4 +760,5 @@ impl Gizmo for DpcGizmo {
             .draw_with_bind_group(&mut encoder, view, Some(&self.data_bg));
         gpu.queue().submit(std::iter::once(encoder.finish()));
     }
+}
 }
