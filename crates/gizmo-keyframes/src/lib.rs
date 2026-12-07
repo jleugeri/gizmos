@@ -186,7 +186,9 @@ impl Value {
         const EPS: f32 = 1e-4;
         match (self, other) {
             (Self::Scalar(a), Self::Scalar(b)) => (a - b).abs() <= EPS,
-            (Self::Vec2(a), Self::Vec2(b)) => (a[0] - b[0]).abs() <= EPS && (a[1] - b[1]).abs() <= EPS,
+            (Self::Vec2(a), Self::Vec2(b)) => {
+                (a[0] - b[0]).abs() <= EPS && (a[1] - b[1]).abs() <= EPS
+            }
             (Self::Color(a), Self::Color(b)) => {
                 a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() <= EPS)
             }
@@ -682,6 +684,56 @@ impl Keyframes {
     }
 }
 
+/// Stateful controller for a keyframed SVG view, implementing the `configure_view` / `poll_view`
+/// side of the open `Gizmo` View Protocol.
+#[derive(Clone, Debug, Default)]
+pub struct KeyframeView {
+    keyframes: Option<Keyframes>,
+    frame: Frame,
+    last_state: Option<State>,
+    initialized: bool,
+}
+
+impl KeyframeView {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Parse `keyframes.json`, reset internal dirty state, and return `format` JSON for the viewer.
+    pub fn configure(&mut self, json: &str) -> Result<Option<String>, String> {
+        let keyframes = Keyframes::from_json(json)?;
+        let fmt = keyframes.format_json();
+        let mut frame = keyframes.base.clone();
+        frame.mark_all_dirty();
+        self.keyframes = Some(keyframes);
+        self.frame = frame;
+        self.last_state = None;
+        self.initialized = false;
+        Ok(Some(fmt))
+    }
+
+    /// Evaluate `state` against the configured [`Keyframes`] and emit `{"attrs":{...}}` if dirty.
+    pub fn poll(&mut self, state: &State, force: bool) -> Option<String> {
+        let kf = self.keyframes.as_ref()?;
+        if !force && self.initialized && self.last_state.as_ref() == Some(state) {
+            return None;
+        }
+        kf.eval_into(state, &mut self.frame);
+        self.last_state = Some(state.clone());
+        self.initialized = true;
+        if force {
+            self.frame.mark_all_dirty();
+        }
+        self.frame
+            .flush_dirty_json()
+            .map(|attrs| format!(r#"{{"attrs":{attrs}}}"#))
+    }
+
+    pub fn keyframes(&self) -> Option<&Keyframes> {
+        self.keyframes.as_ref()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,5 +826,21 @@ mod tests {
         let diff2 = frame.flush_dirty_json().unwrap();
         assert!(diff2.contains("\"arm1.color\""));
         assert_eq!(frame.color("arm1.color"), Some([0.0, 0.5, 0.5, 1.0]));
+    }
+
+    #[test]
+    fn keyframe_view_configure_and_poll_lifecycle() {
+        let mut view = KeyframeView::new();
+        assert!(view.poll(&State::new(), false).is_none());
+
+        let fmt = view.configure(SAMPLE_JSON).unwrap().unwrap();
+        assert!(fmt.contains("label.text"));
+
+        let mut st = State::new();
+        st.set("elbow", 60.0);
+        let first = view.poll(&st, false).unwrap();
+        assert!(first.starts_with(r#"{"attrs":"#));
+        assert!(view.poll(&st, false).is_none());
+        assert!(view.poll(&st, true).is_some());
     }
 }

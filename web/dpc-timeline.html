@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DPC Timeline PoC — All 4 Blog Scenarios</title>
+  <link rel="stylesheet" href="gizmo.css">
+  <style>
+    body {
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+      max-width: 820px;
+      font-family: Georgia, "Times New Roman", serif;
+      line-height: 1.65;
+      background: var(--gizmo-surface);
+      color: var(--gizmo-text);
+    }
+    h1, h2 { font-family: system-ui, -apple-system, sans-serif; }
+    h1 { margin-top: 0; letter-spacing: -0.02em; }
+    h2 { margin-top: 2.25rem; font-size: 1.2rem; }
+    .back { font-family: system-ui, sans-serif; font-size: 0.9rem; color: var(--gizmo-accent); }
+  </style>
+  <script type="module" src="gizmo-host.js"></script>
+</head>
+<body>
+  <p class="back"><a href="index.html">← Back to gallery</a></p>
+  <h1>Dendritic Plateau Computation — Timeline View PoC</h1>
+  <p>
+    All four DPC scenarios reproduced using the keyframed SVG <code>neuron</code> view alongside
+    the data-driven <code>kind: "timeline"</code> viewer (zero bespoke timeline SVGs or timeline keyframes).
+  </p>
+
+  <h2>1. Coincidence 1 (Point Neuron)</h2>
+  <script type="application/json" data-gizmo="dpc-svg#coincidence1">
+  {
+    "config": "assets/dpc-coincidence1.network.json",
+    "export": true,
+    "views": {
+      "neuron":   { "kind": "svg", "svg": "assets/dpc-coincidence1-neuron.svg", "keyframes": "assets/dpc-coincidence1-neuron.keyframes.json" },
+      "timeline": { "kind": "timeline" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels" style="grid-template-columns: minmax(175px, 220fr) minmax(280px, 540fr);">
+      <div class="gizmo-panel" style="aspect-ratio: 220 / 182; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#coincidence1" data-view="neuron"></div>
+      <div class="gizmo-panel" style="aspect-ratio: 540 / 182; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#coincidence1" data-view="timeline"></div>
+    </div>
+    <div class="gizmo-metrics" data-gizmo="dpc-svg#coincidence1"></div>
+    <div class="gizmo-controls" data-gizmo="dpc-svg#coincidence1">
+      <label>PSP <input type="range" data-ui-value="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
+      <label><input type="checkbox" data-ui-value="rolling"> Rolling</label>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>Point-neuron coincidence detector: the soma fires only when <em>a</em><sub>1</sub> and <em>a</em><sub>2</sub> arrive within one PSP window. Drag an input lane to shift its spikes.</figcaption>
+  </figure>
+
+  <h2>2. Coincidence 2 (Apical Plateau)</h2>
+  <script type="application/json" data-gizmo="dpc-svg#coincidence2">
+  {
+    "config": "assets/dpc-coincidence2.network.json",
+    "export": true,
+    "views": {
+      "neuron":   { "kind": "svg", "svg": "assets/dpc-coincidence2-neuron.svg", "keyframes": "assets/dpc-coincidence2-neuron.keyframes.json" },
+      "timeline": { "kind": "timeline" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels" style="grid-template-columns: minmax(175px, 220fr) minmax(280px, 540fr);">
+      <div class="gizmo-panel" style="aspect-ratio: 220 / 215; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#coincidence2" data-view="neuron"></div>
+      <div class="gizmo-panel" style="aspect-ratio: 540 / 215; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#coincidence2" data-view="timeline"></div>
+    </div>
+    <div class="gizmo-metrics" data-gizmo="dpc-svg#coincidence2"></div>
+    <div class="gizmo-controls" data-gizmo="dpc-svg#coincidence2">
+      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
+      <label><input type="checkbox" data-ui-value="rolling"> Rolling</label>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>Apical plateau potential: coincident inputs on segment A trigger a long-lasting plateau that primes the soma without causing a somatic spike on its own.</figcaption>
+  </figure>
+
+  <h2>3. Sequence 1 (Two-Stage Gating A → B)</h2>
+  <script type="application/json" data-gizmo="dpc-svg#sequence1">
+  {
+    "config": "assets/dpc-sequence1.network.json",
+    "export": true,
+    "views": {
+      "neuron":   { "kind": "svg", "svg": "assets/dpc-sequence1-neuron.svg", "keyframes": "assets/dpc-sequence1-neuron.keyframes.json" },
+      "timeline": { "kind": "timeline" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels" style="grid-template-columns: minmax(175px, 220fr) minmax(280px, 540fr);">
+      <div class="gizmo-panel" style="aspect-ratio: 220 / 281; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#sequence1" data-view="neuron"></div>
+      <div class="gizmo-panel" style="aspect-ratio: 540 / 281; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#sequence1" data-view="timeline"></div>
+    </div>
+    <div class="gizmo-metrics" data-gizmo="dpc-svg#sequence1"></div>
+    <div class="gizmo-controls" data-gizmo="dpc-svg#sequence1">
+      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
+      <label><input type="checkbox" data-ui-value="rolling"> Rolling</label>
+      <button type="button" data-action="reverse">Reverse</button>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>Two-stage gating (A → B): the soma fires only when (<em>b</em><sub>1</sub>, <em>b</em><sub>2</sub>) coincide while segment A is in a plateau state. Reversing the order silences the output.</figcaption>
+  </figure>
+
+  <h2>4. Sequence 2 (Three-Stage A → B → C)</h2>
+  <script type="application/json" data-gizmo="dpc-svg#sequence2">
+  {
+    "config": "assets/dpc-sequence2.network.json",
+    "export": true,
+    "views": {
+      "neuron":   { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
+      "timeline": { "kind": "timeline" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels" style="grid-template-columns: minmax(175px, 220fr) minmax(280px, 540fr);">
+      <div class="gizmo-panel" style="aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#sequence2" data-view="neuron"></div>
+      <div class="gizmo-panel" style="aspect-ratio: 540 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);" data-gizmo="dpc-svg#sequence2" data-view="timeline"></div>
+    </div>
+    <div class="gizmo-metrics" data-gizmo="dpc-svg#sequence2"></div>
+    <div class="gizmo-controls" data-gizmo="dpc-svg#sequence2">
+      <label>Time warp <input type="range" data-ui-value="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
+      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
+      <label><input type="checkbox" data-ui-value="rolling"> Rolling</label>
+      <label><input type="checkbox" data-ui-value="stop_at_markers"> Stop at spikes</label>
+      <button type="button" data-action="next_marker">Next Spike</button>
+      <button type="button" data-action="reverse">Reverse</button>
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <figcaption>Three-stage sequence detector (A → B → C): recognizes the sequence across time warps, rejects reversed input, and supports rolling axis &amp; marker stopping.</figcaption>
+  </figure>
+</body>
+</html>

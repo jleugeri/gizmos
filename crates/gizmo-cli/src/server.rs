@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
-use gizmo_core::Keyframes;
+use gizmo_keyframes::Keyframes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -304,6 +304,8 @@ struct ValidateReq {
 struct SaveReq {
     #[serde(default)]
     project: Option<String>,
+    #[serde(default)]
+    scenario: Option<String>,
     view: String,
     svg: String,
     keyframes: JsonValue,
@@ -372,12 +374,14 @@ fn handle_connection(mut stream: TcpStream, root: &Path) -> Result<(), String> {
         ),
         ("GET", "/api/project") => {
             let requested = req.query.get("project").map(String::as_str);
-            let payload = load_project_state(root, requested);
+            let scenario = req.query.get("scenario").map(String::as_str);
+            let payload = load_project_state(root, requested, scenario);
             send_json(&mut stream, 200, &payload)
         }
         ("GET", "/preview") | ("GET", "/preview/index.html") => {
             let requested = req.query.get("project").map(String::as_str);
-            match render_live_preview_page(root, requested) {
+            let scenario = req.query.get("scenario").map(String::as_str);
+            match render_live_preview_page(root, requested, scenario) {
                 Ok(html) => write_response(
                     &mut stream,
                     200,
@@ -582,7 +586,11 @@ fn handle_connection(mut stream: TcpStream, root: &Path) -> Result<(), String> {
     }
 }
 
-fn render_live_preview_page(root: &Path, requested_project: Option<&str>) -> Result<String, String> {
+fn render_live_preview_page(
+    root: &Path,
+    requested_project: Option<&str>,
+    requested_scenario: Option<&str>,
+) -> Result<String, String> {
     let projects = discover_projects(root);
     let active_id = if let Some(req) = requested_project {
         req.to_string()
@@ -596,12 +604,16 @@ fn render_live_preview_page(root: &Path, requested_project: Option<&str>) -> Res
     let manifest_path = proj_dir.join("gizmo.json");
     let manifest_str = std::fs::read_to_string(&manifest_path)
         .map_err(|_| format!("No `gizmo.json` found in `{}`.", proj_dir.display()))?;
-    let manifest: GizmoManifest = serde_json::from_str(&manifest_str)
+    let raw_manifest: GizmoManifest = serde_json::from_str(&manifest_str)
         .map_err(|e| format!("Invalid gizmo.json: {e}"))?;
+    let (_, manifest) = raw_manifest.resolve_scenario(requested_scenario);
 
     let prefix = project_url_prefix(&proj_id);
     let wasm_js = find_wasm_js_in_dir(&proj_dir.join(".gizmo-preview-pkg"))
-        .map(|f| format!("{prefix}/.gizmo-preview-pkg/{f}"));
+        .map(|f| format!("{prefix}/.gizmo-preview-pkg/{f}"))
+        .or_else(|| {
+            find_wasm_js_in_dir(&proj_dir.join("pkg")).map(|f| format!("{prefix}/pkg/{f}"))
+        });
 
     if wasm_js.is_none() {
         return Ok(format!(
@@ -627,7 +639,11 @@ code {{ background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-size: 12
     ))
 }
 
-fn load_project_state(root: &Path, requested_project: Option<&str>) -> JsonValue {
+fn load_project_state(
+    root: &Path,
+    requested_project: Option<&str>,
+    requested_scenario: Option<&str>,
+) -> JsonValue {
     let projects = discover_projects(root);
 
     if !projects.is_empty() {
@@ -640,11 +656,26 @@ fn load_project_state(root: &Path, requested_project: Option<&str>) -> JsonValue
         let has_cargo = proj_dir.join("Cargo.toml").is_file();
         let prefix = project_url_prefix(&active_id);
         let wasm_js = find_wasm_js_in_dir(&proj_dir.join(".gizmo-preview-pkg"))
-            .map(|f| format!("{prefix}/.gizmo-preview-pkg/{f}"));
+            .map(|f| format!("{prefix}/.gizmo-preview-pkg/{f}"))
+            .or_else(|| {
+                find_wasm_js_in_dir(&proj_dir.join("pkg")).map(|f| format!("{prefix}/pkg/{f}"))
+            });
 
         if let Ok(s) = std::fs::read_to_string(proj_dir.join("gizmo.json"))
-            && let Ok(manifest) = serde_json::from_str::<GizmoManifest>(&s)
+            && let Ok(raw_manifest) = serde_json::from_str::<GizmoManifest>(&s)
         {
+            let scenarios: Vec<JsonValue> = raw_manifest
+                .scenarios
+                .iter()
+                .map(|(id, sc)| {
+                    serde_json::json!({
+                        "id": id,
+                        "name": if sc.name.is_empty() { id.as_str() } else { sc.name.as_str() },
+                    })
+                })
+                .collect();
+            let (active_scenario, manifest) = raw_manifest.resolve_scenario(requested_scenario);
+
             let mut loaded_views = serde_json::Map::new();
             for (vname, v) in &manifest.views {
                 let svg = v
@@ -670,6 +701,8 @@ fn load_project_state(root: &Path, requested_project: Option<&str>) -> JsonValue
                 "root": root.display().to_string(),
                 "projects": projects,
                 "active_project": active_id,
+                "scenarios": scenarios,
+                "active_scenario": active_scenario,
                 "wasm_js": wasm_js,
                 "manifest": manifest,
                 "views_data": JsonValue::Object(loaded_views),
@@ -718,22 +751,39 @@ fn load_project_state(root: &Path, requested_project: Option<&str>) -> JsonValue
 fn save_project_view(proj_dir: &Path, req: &SaveReq) -> Result<Vec<String>, String> {
     let mut saved = Vec::new();
     let manifest_path = proj_dir.join("gizmo.json");
-    let manifest = if let Some(m) = &req.manifest {
-        std::fs::write(
-            &manifest_path,
-            serde_json::to_string_pretty(m).unwrap() + "\n",
-        )
-        .map_err(|e| format!("Write gizmo.json: {e}"))?;
-        saved.push("gizmo.json".to_string());
-        Some(m.clone())
-    } else if manifest_path.exists() {
-        let s = std::fs::read_to_string(&manifest_path).map_err(|e| e.to_string())?;
-        serde_json::from_str::<GizmoManifest>(&s).ok()
+    let existing: Option<GizmoManifest> = std::fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+
+    let effective_manifest = if let Some(incoming) = &req.manifest {
+        if let Some(sc_id) = &req.scenario
+            && let Some(mut parent) = existing.clone()
+            && let Some(sc) = parent.scenarios.get_mut(sc_id)
+        {
+            sc.caption = incoming.caption.clone();
+            sc.controls = incoming.controls.clone();
+            sc.actions = incoming.actions.clone();
+            std::fs::write(
+                &manifest_path,
+                serde_json::to_string_pretty(&parent).unwrap() + "\n",
+            )
+            .map_err(|e| format!("Write gizmo.json: {e}"))?;
+            saved.push("gizmo.json".to_string());
+            Some(parent.resolve_scenario(Some(sc_id)).1)
+        } else {
+            std::fs::write(
+                &manifest_path,
+                serde_json::to_string_pretty(incoming).unwrap() + "\n",
+            )
+            .map_err(|e| format!("Write gizmo.json: {e}"))?;
+            saved.push("gizmo.json".to_string());
+            Some(incoming.clone())
+        }
     } else {
-        None
+        existing.map(|m| m.resolve_scenario(req.scenario.as_deref()).1)
     };
 
-    let (svg_rel, kf_rel) = if let Some(m) = manifest
+    let (svg_rel, kf_rel) = if let Some(m) = effective_manifest
         && let Some(v) = m.views.get(&req.view)
     {
         (

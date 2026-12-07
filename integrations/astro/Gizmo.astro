@@ -1,0 +1,21 @@
+---
+import { renderGizmoEmbed } from '../lib/gizmo-embed.mjs';
+
+interface Props {
+  instance?: string;
+  src?: string;
+  scenario?: string;
+  baseUrl?: string;
+  caption?: string;
+}
+
+const { instance, src, scenario, baseUrl = '/gizmos', caption } = Astro.props;
+const html = renderGizmoEmbed({
+  instance: instance ?? src,
+  scenario,
+  baseUrl,
+  caption,
+});
+---
+
+<Fragment set:html={html} />

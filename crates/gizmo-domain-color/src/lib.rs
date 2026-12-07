@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use gizmo_core::{FullscreenPass, Gizmo, GpuContext, ViewBounds, metrics_json};
+use gizmo_core::{BasicInput, FullscreenPass, Gizmo, GpuContext, GpuOverlay, ViewBounds, metrics_json};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
 
@@ -22,6 +22,7 @@ pub struct DomainColorGizmo {
     uniforms: DomainUniforms,
     bounds: ViewBounds,
     aspect: f32,
+    overlay: GpuOverlay,
 }
 
 impl DomainColorGizmo {
@@ -43,6 +44,7 @@ impl DomainColorGizmo {
             uniforms,
             bounds,
             aspect,
+            overlay: GpuOverlay::new(),
         }
     }
 
@@ -84,24 +86,34 @@ impl Gizmo for DomainColorGizmo {
         }
     }
 
-    fn pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
-        if pressed {
-            let (wx, wy) = self.bounds.norm_to_world(norm_x, norm_y);
-            self.uniforms.pole = [wx, wy];
+    fn view_input(&mut self, _view_id: &str, input_json: &str) {
+        match BasicInput::parse(input_json) {
+            Some(BasicInput::Pointer { nx, ny, pressed }) => {
+                if pressed {
+                    let (wx, wy) = self.bounds.norm_to_world(nx, ny);
+                    self.uniforms.pole = [wx, wy];
+                }
+            }
+            Some(BasicInput::Wheel { nx, ny, delta_y }) => {
+                let factor = (1.0 + delta_y.clamp(-120.0, 120.0) * 0.0018).clamp(0.75, 1.35);
+                let new_h = self.bounds.height() * factor;
+                if (0.15..=40.0).contains(&new_h) {
+                    self.bounds.zoom_at(nx, ny, factor);
+                    self.sync_bounds_uniform();
+                }
+            }
+            Some(BasicInput::Resize { width, height }) => {
+                self.overlay.set_viewport(width, height);
+            }
+            None => {}
         }
     }
 
-    fn wheel(&mut self, norm_x: f32, norm_y: f32, delta_y: f32) {
-        let factor = (1.0 + delta_y.clamp(-120.0, 120.0) * 0.0018).clamp(0.75, 1.35);
-        // Clamp zoom range so precision stays healthy
-        let new_h = self.bounds.height() * factor;
-        if (0.15..=40.0).contains(&new_h) {
-            self.bounds.zoom_at(norm_x, norm_y, factor);
-            self.sync_bounds_uniform();
-        }
+    fn poll_view(&mut self, _view_id: &str, force: bool) -> Option<String> {
+        self.overlay.poll(Some(self.bounds), None, force)
     }
 
-    fn resize(&mut self, _gpu: &GpuContext, width: u32, height: u32) {
+    fn resize_view_gpu(&mut self, _view_id: &str, _gpu: &GpuContext, width: u32, height: u32) {
         let new_aspect = width as f32 / height.max(1) as f32;
         if (new_aspect - self.aspect).abs() > 1e-4 {
             let cx = 0.5 * (self.bounds.x_min + self.bounds.x_max);
@@ -112,10 +124,6 @@ impl Gizmo for DomainColorGizmo {
             self.aspect = new_aspect;
             self.sync_bounds_uniform();
         }
-    }
-
-    fn bounds(&self) -> Option<ViewBounds> {
-        Some(self.bounds)
     }
 
     fn metrics(&self) -> Option<String> {
@@ -130,7 +138,7 @@ impl Gizmo for DomainColorGizmo {
         self.uniforms.time += dt;
     }
 
-    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
+    fn render_view_gpu(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         self.pass.write_uniforms(gpu, &self.uniforms);
         let mut encoder = gpu
             .device()

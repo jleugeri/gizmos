@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
-    ComputePass, DoubleBuffer, FullscreenPass, Gizmo, GpuContext, ViewBounds,
-    create_uniform_buffer, metrics_json, workgroups_for,
+    BasicInput, ComputePass, DoubleBuffer, FullscreenPass, Gizmo, GpuContext, GpuOverlay,
+    ViewBounds, create_uniform_buffer, metrics_json, workgroups_for,
 };
 
 const STEP_WGSL: &str = include_str!("step.wgsl");
@@ -50,6 +50,7 @@ pub struct Wave2dGizmo {
     pending_reset: bool,
     pending_pulse: bool,
     steps_run: u64,
+    overlay: GpuOverlay,
 }
 
 impl Wave2dGizmo {
@@ -219,6 +220,7 @@ impl Wave2dGizmo {
             pending_reset: false,
             pending_pulse: false,
             steps_run: 0,
+            overlay: GpuOverlay::new(),
         }
     }
 }
@@ -256,13 +258,19 @@ impl Gizmo for Wave2dGizmo {
         }
     }
 
-    fn pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
-        self.step_uniforms.pointer = [norm_x, norm_y];
-        self.pointer_down = pressed;
+    fn view_input(&mut self, _view_id: &str, input_json: &str) {
+        if let Some(BasicInput::Pointer { nx, ny, pressed }) = BasicInput::parse(input_json) {
+            self.step_uniforms.pointer = [nx, ny];
+            self.pointer_down = pressed;
+        }
     }
 
-    fn bounds(&self) -> Option<ViewBounds> {
-        Some(ViewBounds::new(0.0, GRID_W as f32, 0.0, GRID_H as f32))
+    fn poll_view(&mut self, _view_id: &str, force: bool) -> Option<String> {
+        self.overlay.poll(
+            Some(ViewBounds::new(0.0, GRID_W as f32, 0.0, GRID_H as f32)),
+            None,
+            force,
+        )
     }
 
     fn metrics(&self) -> Option<String> {
@@ -318,7 +326,7 @@ impl Gizmo for Wave2dGizmo {
         }
     }
 
-    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
+    fn render_view_gpu(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         self.render_pass.write_uniforms(gpu, &self.render_uniforms);
         let mut encoder = gpu
             .device()

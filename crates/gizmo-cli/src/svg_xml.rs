@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gizmo_core::Frame;
+use gizmo_keyframes::Frame;
 use serde::Serialize;
 use serde_json::{Map, Value as JsonValue};
 
@@ -1275,7 +1275,7 @@ pub fn apply_frame_to_svg(
 
 #[cfg(test)]
 mod tests {
-    use gizmo_core::{Keyframes, State};
+    use gizmo_keyframes::{Keyframes, State};
 
     use super::*;
 

@@ -11,7 +11,7 @@ mod gpu_impl {
 use std::fmt::Write as _;
 
 use bytemuck::{Pod, Zeroable};
-use gizmo_core::{FullscreenPass, Gizmo, GpuContext};
+use gizmo_core::{BasicInput, FullscreenPass, Gizmo, GpuContext, GpuOverlay};
 use crate::sim::{DpcNetwork, DpcPreset, PulseKind, SimResult, SynSource, build_preset, simulate};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
@@ -93,6 +93,7 @@ pub struct DpcGizmo {
     hover_lane: i32,
     drag_input: Option<(usize, f32, f32)>, // (input_idx, start_t_ms, start_offset_ms)
     scrubbing_playhead: bool,
+    overlay: GpuOverlay,
 }
 
 impl DpcGizmo {
@@ -356,105 +357,15 @@ impl DpcGizmo {
             hover_lane: -1,
             drag_input: None,
             scrubbing_playhead: false,
+            overlay: GpuOverlay::new(),
         };
         this.rebuild_sim();
         this
     }
 }
 
-impl Gizmo for DpcGizmo {
-    fn set_ui_value(&mut self, name: &str, value: f32) {
-        let mut changed = false;
-        match name {
-            "preset" => {
-                let next = DpcPreset::from_index(value.round().max(0.0) as u32);
-                if next != self.preset {
-                    self.preset = next;
-                    self.input_offsets.clear();
-                    self.reversed = false;
-                    self.t_min = 0.0;
-                    self.t_max = 500.0;
-                    changed = true;
-                }
-            }
-            "plateau_ms" => {
-                self.plateau_ms = value.clamp(5.0, 300.0);
-                changed = true;
-            }
-            "psp_ms" => {
-                self.psp_ms = value.clamp(0.5, 30.0);
-                changed = true;
-            }
-            "time_warp" => {
-                self.time_warp = value.clamp(0.25, 2.5);
-                changed = true;
-            }
-            "jitter_b" => {
-                self.jitter_b_ms = value.clamp(-140.0, 140.0);
-                changed = true;
-            }
-            "play_speed" => {
-                self.play_speed = value.clamp(0.0, 300.0);
-            }
-            "reversed" => {
-                self.reversed = value >= 0.5;
-                changed = true;
-            }
-            _ => {}
-        }
-        if changed {
-            self.rebuild_sim();
-        }
-    }
-
-    fn load_config(&mut self, json: &str) -> Result<(), String> {
-        if let Some(p) = extract_json_str(json, "preset").and_then(DpcPreset::from_name) {
-            self.preset = p;
-            self.input_offsets.clear();
-        }
-        if let Some(v) =
-            extract_json_f32(json, "plateau_ms").or_else(|| extract_json_f32(json, "PlateauDuration"))
-        {
-            self.plateau_ms = v.clamp(5.0, 300.0);
-        }
-        if let Some(v) =
-            extract_json_f32(json, "psp_ms").or_else(|| extract_json_f32(json, "PSPDuration"))
-        {
-            self.psp_ms = v.clamp(0.5, 30.0);
-        }
-        if let Some(v) = extract_json_f32(json, "time_warp") {
-            self.time_warp = v.clamp(0.25, 2.5);
-        }
-        if let Some(v) = extract_json_f32(json, "jitter_b") {
-            self.jitter_b_ms = v.clamp(-140.0, 140.0);
-        }
-        if let Some(v) = extract_json_f32(json, "SimulationDuration") {
-            self.t_min = 0.0;
-            self.t_max = v.clamp(50.0, 2000.0);
-        }
-        self.rebuild_sim();
-        Ok(())
-    }
-
-    fn action(&mut self, name: &str) {
-        match name {
-            "reset" => {
-                self.input_offsets.clear();
-                self.reversed = false;
-                self.t_min = 0.0;
-                self.t_max = self.net.sim_duration_ms;
-                self.playhead_t = 0.0;
-                self.rebuild_sim();
-            }
-            "reverse" => {
-                self.reversed = !self.reversed;
-                self.rebuild_sim();
-            }
-            _ => {}
-        }
-    }
-
-    fn pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
+impl DpcGizmo {
+    fn handle_pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
         let lane_opt = self.uv_y_to_lane(norm_y);
         self.hover_lane = if norm_x >= SPLIT_X {
             lane_opt.map(|l| l as i32).unwrap_or(-1)
@@ -506,7 +417,7 @@ impl Gizmo for DpcGizmo {
         self.refresh_lane_states();
     }
 
-    fn wheel(&mut self, norm_x: f32, _norm_y: f32, delta_y: f32) {
+    fn handle_wheel(&mut self, norm_x: f32, _norm_y: f32, delta_y: f32) {
         if norm_x < SPLIT_X {
             return;
         }
@@ -529,23 +440,7 @@ impl Gizmo for DpcGizmo {
         self.t_max = new_max;
     }
 
-    fn resize(&mut self, _gpu: &GpuContext, width: u32, height: u32) {
-        self.uniforms.aspect = width as f32 / height.max(1) as f32;
-    }
-
-    fn metrics(&self) -> Option<String> {
-        let order_tag = if self.reversed { " (Reversed)" } else { "" };
-        Some(format!(
-            r#"[{{"label":"Scenario","value":"{}{}"}},{{"label":"Plateaus","value":"{}"}},{{"label":"Output Spikes","value":"{}"}},{{"label":"Playhead","value":"{:.0} ms"}}]"#,
-            self.net.name,
-            order_tag,
-            self.sim_result.plateau_count,
-            self.sim_result.soma_spike_count,
-            self.playhead_t
-        ))
-    }
-
-    fn overlay_svg(&self, width: f32, height: f32) -> Option<String> {
+    fn build_overlay_svg(&self, width: f32, height: f32) -> Option<String> {
         if width < 80.0 || height < 60.0 {
             return None;
         }
@@ -721,6 +616,130 @@ impl Gizmo for DpcGizmo {
 
         Some(s)
     }
+}
+
+impl Gizmo for DpcGizmo {
+    fn set_ui_value(&mut self, name: &str, value: f32) {
+        let mut changed = false;
+        match name {
+            "preset" => {
+                let next = DpcPreset::from_index(value.round().max(0.0) as u32);
+                if next != self.preset {
+                    self.preset = next;
+                    self.input_offsets.clear();
+                    self.reversed = false;
+                    self.t_min = 0.0;
+                    self.t_max = 500.0;
+                    changed = true;
+                }
+            }
+            "plateau_ms" => {
+                self.plateau_ms = value.clamp(5.0, 300.0);
+                changed = true;
+            }
+            "psp_ms" => {
+                self.psp_ms = value.clamp(0.5, 30.0);
+                changed = true;
+            }
+            "time_warp" => {
+                self.time_warp = value.clamp(0.25, 2.5);
+                changed = true;
+            }
+            "jitter_b" => {
+                self.jitter_b_ms = value.clamp(-140.0, 140.0);
+                changed = true;
+            }
+            "play_speed" => {
+                self.play_speed = value.clamp(0.0, 300.0);
+            }
+            "reversed" => {
+                self.reversed = value >= 0.5;
+                changed = true;
+            }
+            _ => {}
+        }
+        if changed {
+            self.rebuild_sim();
+        }
+    }
+
+    fn load_config(&mut self, json: &str) -> Result<(), String> {
+        if let Some(p) = extract_json_str(json, "preset").and_then(DpcPreset::from_name) {
+            self.preset = p;
+            self.input_offsets.clear();
+        }
+        if let Some(v) =
+            extract_json_f32(json, "plateau_ms").or_else(|| extract_json_f32(json, "PlateauDuration"))
+        {
+            self.plateau_ms = v.clamp(5.0, 300.0);
+        }
+        if let Some(v) =
+            extract_json_f32(json, "psp_ms").or_else(|| extract_json_f32(json, "PSPDuration"))
+        {
+            self.psp_ms = v.clamp(0.5, 30.0);
+        }
+        if let Some(v) = extract_json_f32(json, "time_warp") {
+            self.time_warp = v.clamp(0.25, 2.5);
+        }
+        if let Some(v) = extract_json_f32(json, "jitter_b") {
+            self.jitter_b_ms = v.clamp(-140.0, 140.0);
+        }
+        if let Some(v) = extract_json_f32(json, "SimulationDuration") {
+            self.t_min = 0.0;
+            self.t_max = v.clamp(50.0, 2000.0);
+        }
+        self.rebuild_sim();
+        Ok(())
+    }
+
+    fn action(&mut self, name: &str) {
+        match name {
+            "reset" => {
+                self.input_offsets.clear();
+                self.reversed = false;
+                self.t_min = 0.0;
+                self.t_max = self.net.sim_duration_ms;
+                self.playhead_t = 0.0;
+                self.rebuild_sim();
+            }
+            "reverse" => {
+                self.reversed = !self.reversed;
+                self.rebuild_sim();
+            }
+            _ => {}
+        }
+    }
+
+    fn view_input(&mut self, _view_id: &str, input_json: &str) {
+        match BasicInput::parse(input_json) {
+            Some(BasicInput::Pointer { nx, ny, pressed }) => self.handle_pointer(nx, ny, pressed),
+            Some(BasicInput::Wheel { nx, ny, delta_y }) => self.handle_wheel(nx, ny, delta_y),
+            Some(BasicInput::Resize { width, height }) => self.overlay.set_viewport(width, height),
+            None => {}
+        }
+    }
+
+    fn poll_view(&mut self, _view_id: &str, force: bool) -> Option<String> {
+        let (w, h) = self.overlay.viewport();
+        let svg = self.build_overlay_svg(w, h);
+        self.overlay.poll(None, svg, force)
+    }
+
+    fn resize_view_gpu(&mut self, _view_id: &str, _gpu: &GpuContext, width: u32, height: u32) {
+        self.uniforms.aspect = width as f32 / height.max(1) as f32;
+    }
+
+    fn metrics(&self) -> Option<String> {
+        let order_tag = if self.reversed { " (Reversed)" } else { "" };
+        Some(format!(
+            r#"[{{"label":"Scenario","value":"{}{}"}},{{"label":"Plateaus","value":"{}"}},{{"label":"Output Spikes","value":"{}"}},{{"label":"Playhead","value":"{:.0} ms"}}]"#,
+            self.net.name,
+            order_tag,
+            self.sim_result.plateau_count,
+            self.sim_result.soma_spike_count,
+            self.playhead_t
+        ))
+    }
 
     fn step(&mut self, dt: f32) {
         if dt > 0.0 && !self.scrubbing_playhead && self.drag_input.is_none() {
@@ -732,7 +751,7 @@ impl Gizmo for DpcGizmo {
         self.refresh_lane_states();
     }
 
-    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
+    fn render_view_gpu(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         if self.pulses_dirty {
             if !self.gpu_pulses.is_empty() {
                 gpu.queue().write_buffer(

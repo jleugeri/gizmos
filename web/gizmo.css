@@ -166,6 +166,51 @@ figure.gizmo {
   stroke-dasharray: 3 3;
 }
 
+.gizmo-svg-wrap {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  line-height: 0;
+}
+
+.gizmo-svg-wrap > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gizmo-text-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.gizmo-html-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  line-height: 1.2;
+  font-size: 13px;
+  color: var(--gizmo-text, #0f172a);
+  pointer-events: none;
+}
+
+.gizmo-html-label-val {
+  font-family: var(--gizmo-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--gizmo-muted, #475569);
+}
+
+.gizmo-html-label.gizmo-axis-title-html {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gizmo-tick, #cbd5e1);
+  text-shadow: 0 0 4px var(--gizmo-label-halo, rgba(15, 23, 42, 0.85));
+}
+
 .gizmo-readout {
   position: absolute;
   top: 8px;

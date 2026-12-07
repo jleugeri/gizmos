@@ -1,20 +1,30 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 let wasmModuleUrl = null;
-let wasmModulePromise = null;
+const wasmModulePromises = new Map();
 let gpuSupportPromise = null;
 const activeInstances = new Set();
 const registeredManifests = new Map();
+const viewerRegistry = new Map();
 let printHooksInstalled = false;
 
-/** Override the WASM JS glue URL (defaults to `./pkg/site_wasm.js` or `<meta name="gizmo-wasm">`). */
+/** Override the default WASM JS glue URL (defaults to `./pkg/site_wasm.js` or `<meta name="gizmo-wasm">`). */
 export function setWasmUrl(url) {
   wasmModuleUrl = new URL(url, document.baseURI).href;
 }
 
 /**
+ * Register a viewer plugin for a `view.kind` (e.g. `'svg'`, `'timeline'`, `'gpu'`, or custom).
+ * `factory` receives `{ el, viewId, vCfg, handle, sendInput, requestSync, manifest, group }`
+ * and returns `{ apply(patch), exportSvg?(), destroy?() }`.
+ */
+export function registerViewer(kind, factory) {
+  viewerRegistry.set(String(kind).trim(), factory);
+}
+
+/**
  * Register a central manifest for a gizmo instance (e.g. `'dpc-svg#seq'`).
- * `manifest` can be `{ config, export, zoom, poster, views: { [viewId]: { svg, keyframes, ... } } }`
+ * `manifest` can be `{ config, wasm, export, zoom, poster, views: { [viewId]: { kind, ... } } }`
  * or a URL string pointing to a JSON manifest file.
  */
 export function defineGizmo(id, manifest) {
@@ -86,6 +96,15 @@ function svgEl(tag, attrs = {}, text = '') {
   return el;
 }
 
+function rgbaCss(c, fallback = '#334155') {
+  if (!Array.isArray(c) || c.length < 3) return fallback;
+  const r = Math.round(Math.min(1, Math.max(0, c[0])) * 255);
+  const g = Math.round(Math.min(1, Math.max(0, c[1])) * 255);
+  const b = Math.round(Math.min(1, Math.max(0, c[2])) * 255);
+  const a = c.length >= 4 ? Math.min(1, Math.max(0, c[3])) : 1;
+  return a >= 0.999 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${a.toFixed(3)})`;
+}
+
 // ---------------------------------------------------------------------------
 // Thin SVG Applier (applies Rust-evaluated Frame diffs to SVG DOM attributes)
 // ---------------------------------------------------------------------------
@@ -118,11 +137,7 @@ function formatSvgAttr(attr, val, template) {
     Array.isArray(val) &&
     (val.length === 3 || val.length === 4)
   ) {
-    const r = Math.round(Math.min(1, Math.max(0, val[0])) * 255);
-    const g = Math.round(Math.min(1, Math.max(0, val[1])) * 255);
-    const b = Math.round(Math.min(1, Math.max(0, val[2])) * 255);
-    const a = val.length === 4 ? Math.min(1, Math.max(0, val[3])) : 1;
-    return `rgba(${r},${g},${b},${a.toFixed(3)})`;
+    return rgbaCss(val);
   }
   if (template && Array.isArray(val)) {
     let i = 0;
@@ -188,19 +203,25 @@ async function checkWebGpuSupport() {
   return gpuSupportPromise;
 }
 
-function loadWasmModule() {
-  if (!wasmModulePromise) {
-    wasmModulePromise = (async () => {
-      const metaUrl = document.querySelector('meta[name="gizmo-wasm"]')?.getAttribute('content');
-      const url =
-        wasmModuleUrl ||
-        (metaUrl ? new URL(metaUrl, document.baseURI).href : new URL('./pkg/site_wasm.js', import.meta.url).href);
-      const mod = await import(url);
-      await mod.default();
-      return mod;
-    })();
+function loadWasmModule(explicitUrl = null) {
+  const metaUrl = document.querySelector('meta[name="gizmo-wasm"]')?.getAttribute('content');
+  const rawUrl =
+    explicitUrl ||
+    wasmModuleUrl ||
+    (metaUrl ? new URL(metaUrl, document.baseURI).href : new URL('./pkg/site_wasm.js', import.meta.url).href);
+  const url = new URL(rawUrl, document.baseURI).href;
+
+  if (!wasmModulePromises.has(url)) {
+    wasmModulePromises.set(
+      url,
+      (async () => {
+        const mod = await import(url);
+        await mod.default();
+        return mod;
+      })()
+    );
   }
-  return wasmModulePromise;
+  return wasmModulePromises.get(url);
 }
 
 function renderFallback(stage, poster, reason) {
@@ -362,12 +383,1024 @@ function renderOverlayAxes(axesLayer, crosshairLayer, width, height, bounds, opt
 }
 
 // ---------------------------------------------------------------------------
+// Built-in Viewer 1: Keyframed SVG ('svg')
+// ---------------------------------------------------------------------------
+
+registerViewer('svg', async ({ el, viewId, vCfg, handle, sendInput, requestSync }) => {
+  const svgUrl = el.dataset.svg || vCfg.svg;
+  const keyframesUrl = el.dataset.keyframes || vCfg.keyframes || null;
+  if (!svgUrl) return null;
+
+  const [svgResp, kfResp] = await Promise.all([
+    fetch(svgUrl),
+    keyframesUrl ? fetch(keyframesUrl) : Promise.resolve(null),
+  ]);
+  if (!svgResp.ok) return null;
+  el.innerHTML = await svgResp.text();
+
+  const svgRoot = el.querySelector('svg');
+  let applier = null;
+  if (svgRoot && kfResp && kfResp.ok) {
+    const fmtJson = handle.configure_view(viewId, await kfResp.text());
+    applier = createSvgApplier(svgRoot, JSON.parse(fmtJson || '{}'));
+  }
+
+  let panelDown = false;
+  const panelNorm = (ev) => {
+    const target = svgRoot || el;
+    const r = target.getBoundingClientRect();
+    return {
+      nx: Math.min(1, Math.max(0, (ev.clientX - r.left) / Math.max(1, r.width))),
+      ny: Math.min(1, Math.max(0, 1 - (ev.clientY - r.top) / Math.max(1, r.height))),
+    };
+  };
+
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    panelDown = true;
+    el.setPointerCapture(ev.pointerId);
+    const { nx, ny } = panelNorm(ev);
+    sendInput({ type: 'pointer', nx, ny, pressed: true });
+    requestSync(true);
+  });
+  el.addEventListener('pointermove', (ev) => {
+    const { nx, ny } = panelNorm(ev);
+    sendInput({ type: 'pointer', nx, ny, pressed: panelDown });
+    requestSync(panelDown);
+  });
+  const endPanel = (ev) => {
+    if (!panelDown) return;
+    panelDown = false;
+    const { nx, ny } = panelNorm(ev);
+    sendInput({ type: 'pointer', nx, ny, pressed: false });
+    requestSync(false);
+  };
+  el.addEventListener('pointerup', endPanel);
+  el.addEventListener('pointercancel', endPanel);
+  el.addEventListener('pointerleave', () => {
+    sendInput({ type: 'pointer', nx: -1, ny: -1, pressed: false });
+    requestSync(false);
+  });
+  if (el.dataset.zoom === 'true' || vCfg.zoom === true) {
+    el.addEventListener(
+      'wheel',
+      (ev) => {
+        ev.preventDefault();
+        const { nx, ny } = panelNorm(ev);
+        sendInput({ type: 'wheel', nx, ny, delta_y: ev.deltaY });
+        requestSync(false);
+      },
+      { passive: false }
+    );
+  }
+
+  return {
+    apply(patch) {
+      if (applier && patch && patch.attrs) {
+        applier.apply(patch.attrs);
+      }
+    },
+    exportSvg() {
+      return svgRoot;
+    },
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Built-in Viewer 2: Data-Driven SVG Timeline ('timeline')
+//   - Retained DOM layers: lane bands, clipped grid + marks, pooled/recycled
+//     x-axis ticks, draggable playhead, draggable lanes & marks.
+//   - Finite mode: moves playhead marker; optional zoom & horizontal pan.
+//   - Rolling mode: freezes playhead at anchor_x (default 0.5) & slides/recycles ticks.
+// ---------------------------------------------------------------------------
+
+function decimateMinMaxSeries(times, values, tMin, tMax, maxBuckets) {
+  const n = Math.min(times.length, values.length);
+  if (n === 0) return [];
+  let i0 = 0;
+  while (i0 < n && times[i0] < tMin) i0++;
+  if (i0 > 0) i0--;
+  let i1 = i0;
+  while (i1 < n && times[i1] <= tMax) i1++;
+  if (i1 < n) i1++;
+
+  const count = i1 - i0;
+  if (count <= maxBuckets * 2) {
+    const pts = [];
+    for (let i = i0; i < i1; i++) pts.push([times[i], values[i]]);
+    return pts;
+  }
+
+  const pts = [];
+  const span = Math.max(1e-9, tMax - tMin);
+  for (let b = 0; b < maxBuckets; b++) {
+    const b0 = tMin + (b / maxBuckets) * span;
+    const b1 = tMin + ((b + 1) / maxBuckets) * span;
+    let loT = b0;
+    let loV = Infinity;
+    let hiT = b0;
+    let hiV = -Infinity;
+    let first = true;
+    while (i0 < i1 && times[i0] <= b1) {
+      const t = times[i0];
+      const v = values[i0];
+      if (first) {
+        loT = t;
+        loV = v;
+        hiT = t;
+        hiV = v;
+        first = false;
+      } else {
+        if (v < loV) {
+          loV = v;
+          loT = t;
+        }
+        if (v > hiV) {
+          hiV = v;
+          hiT = t;
+        }
+      }
+      i0++;
+    }
+    if (!first) {
+      if (loT <= hiT) {
+        pts.push([loT, loV]);
+        if (hiT !== loT || hiV !== loV) pts.push([hiT, hiV]);
+      } else {
+        pts.push([hiT, hiV]);
+        pts.push([loT, loV]);
+      }
+    }
+  }
+  return pts;
+}
+
+registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }) => {
+  const SVG_W = 540;
+  const PLOT_X0 = 58;
+  const PLOT_X1 = 512;
+  const PLOT_W = PLOT_X1 - PLOT_X0;
+  const PLOT_Y0 = 40;
+  const LANE_H = 33;
+  const AXIS_BOTTOM_H = 43;
+  const CLIP_ID = `tl-clip-${Math.random().toString(36).slice(2, 10)}`;
+
+  const svg = svgEl('svg', {
+    xmlns: SVG_NS,
+    viewBox: `0 0 ${SVG_W} 200`,
+    role: 'img',
+    'aria-label': 'Interactive timeline',
+    class: 'gizmo-timeline-svg',
+  });
+
+  const defs = svgEl('defs');
+  const clipRect = svgEl('rect', { x: PLOT_X0, y: 0, width: PLOT_W, height: 200 });
+  const clipPath = svgEl('clipPath', { id: CLIP_ID });
+  clipPath.appendChild(clipRect);
+  defs.appendChild(clipPath);
+  svg.appendChild(defs);
+
+  const bgRect = svgEl('rect', { x: 0, y: 0, width: SVG_W, height: 200, fill: '#ffffff' });
+  const hintText = svgEl('text', {
+    x: PLOT_X1,
+    y: 19,
+    'text-anchor': 'end',
+    fill: '#94a3b8',
+    'font-family': 'system-ui, -apple-system, sans-serif',
+    'font-size': '9.5',
+  });
+
+  const lanesBgLayer = svgEl('g');
+  const lanesHlLayer = svgEl('g', { 'pointer-events': 'none' });
+  const laneLinesLayer = svgEl('g', { 'pointer-events': 'none' });
+  const laneLabelsLayer = svgEl('g', {
+    'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    'font-size': '11',
+    'text-anchor': 'end',
+  });
+
+  const plotClipped = svgEl('g', { 'clip-path': `url(#${CLIP_ID})` });
+  const gridLayer = svgEl('g');
+  const marksLayer = svgEl('g');
+  plotClipped.append(gridLayer, marksLayer);
+
+  const axisTickLabelsLayer = svgEl('g', {
+    'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    'font-size': '10.5',
+    fill: '#475569',
+    'text-anchor': 'middle',
+  });
+  const axisTitle = svgEl('text', {
+    x: (PLOT_X0 + PLOT_X1) * 0.5,
+    y: 190,
+    'font-family': 'system-ui, -apple-system, sans-serif',
+    'font-size': '11',
+    'font-weight': '600',
+    fill: '#64748b',
+    'text-anchor': 'middle',
+  });
+
+  const playheadGroup = svgEl('g', {
+    transform: `translate(${PLOT_X0},0)`,
+    'pointer-events': 'none',
+  });
+  const phLine = svgEl('line', {
+    x1: 0,
+    y1: PLOT_Y0,
+    x2: 0,
+    y2: 150,
+    stroke: '#dc2626',
+    'stroke-width': '1.6',
+    'stroke-opacity': '0.88',
+  });
+  const phTri = svgEl('polygon', { points: '-3.5,39 3.5,39 0,44', fill: '#dc2626' });
+  const phBadge = svgEl('rect', {
+    x: -26,
+    y: 25.5,
+    width: 52,
+    height: 14,
+    rx: 3.5,
+    fill: '#dc2626',
+  });
+  const phLabel = svgEl(
+    'text',
+    {
+      x: 0,
+      y: 35.5,
+      'text-anchor': 'middle',
+      fill: '#ffffff',
+      'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      'font-size': '9.5',
+      'font-weight': '700',
+    },
+    '0'
+  );
+  playheadGroup.append(phLine, phTri, phBadge, phLabel);
+
+  svg.append(
+    bgRect,
+    hintText,
+    lanesBgLayer,
+    lanesHlLayer,
+    laneLinesLayer,
+    laneLabelsLayer,
+    plotClipped,
+    axisTickLabelsLayer,
+    axisTitle,
+    playheadGroup
+  );
+  el.replaceChildren(svg);
+
+  // Retained state
+  let scene = null;
+  let lastFrame = null;
+  let svgH = 200;
+  let plotY1 = 150;
+  const hlRects = [];
+  const tickPool = []; // { k: number | null, line, label }
+  let markNodes = []; // { mark, el, extras }
+  let lastMarksViewKey = '';
+
+  const mapT = (t, vMin, vMax) => PLOT_X0 + ((t - vMin) / Math.max(1e-9, vMax - vMin)) * PLOT_W;
+  const xToT = (x, vMin, vMax) => vMin + ((x - PLOT_X0) / PLOT_W) * (vMax - vMin);
+
+  const laneYRange = (laneIdx, override) => {
+    if (override) return override;
+    const lane = scene?.lanes?.[laneIdx];
+    return lane?.y_range || [0, 1];
+  };
+
+  const mapYInLane = (laneIdx, val, override) => {
+    const [yMin, yMax] = laneYRange(laneIdx, override);
+    const yTop = PLOT_Y0 + laneIdx * LANE_H + 4;
+    const yBot = PLOT_Y0 + (laneIdx + 1) * LANE_H - 4;
+    const frac = (val - yMin) / Math.max(1e-9, yMax - yMin);
+    return yBot - Math.min(1, Math.max(0, frac)) * (yBot - yTop);
+  };
+
+  function spanToYBounds(span) {
+    const n = Math.max(1, scene?.lanes?.length || 1);
+    if (!span || span.scope === 'all_lanes') return [PLOT_Y0, PLOT_Y0 + n * LANE_H];
+    if (span.scope === 'single_lane') {
+      const l = Math.min(n - 1, Math.max(0, span.lane || 0));
+      return [PLOT_Y0 + l * LANE_H, PLOT_Y0 + (l + 1) * LANE_H];
+    }
+    if (span.scope === 'lane_range') {
+      const a = Math.min(n - 1, Math.max(0, span.from || 0));
+      const b = Math.min(n - 1, Math.max(a, span.to || a));
+      return [PLOT_Y0 + a * LANE_H, PLOT_Y0 + (b + 1) * LANE_H];
+    }
+    return [PLOT_Y0, PLOT_Y0 + n * LANE_H];
+  }
+
+  function rebuildSceneStructure(newScene) {
+    scene = newScene;
+    const n = Math.max(1, scene.lanes.length);
+    plotY1 = PLOT_Y0 + n * LANE_H;
+    svgH = plotY1 + AXIS_BOTTOM_H;
+
+    svg.setAttribute('viewBox', `0 0 ${SVG_W} ${svgH}`);
+    bgRect.setAttribute('height', svgH);
+    clipRect.setAttribute('height', svgH);
+    phLine.setAttribute('y2', plotY1);
+    const phCol = rgbaCss(scene.playhead_color, '#dc2626');
+    phLine.setAttribute('stroke', phCol);
+    phTri.setAttribute('fill', phCol);
+    phBadge.setAttribute('fill', phCol);
+
+    axisTitle.setAttribute('y', svgH - 8);
+    axisTitle.textContent = scene.axis?.label || '';
+    hintText.textContent = scene.hint || '';
+
+    // Rebuild lanes
+    lanesBgLayer.replaceChildren();
+    lanesHlLayer.replaceChildren();
+    laneLinesLayer.replaceChildren();
+    laneLabelsLayer.replaceChildren();
+    hlRects.length = 0;
+
+    scene.lanes.forEach((lane, i) => {
+      const y = PLOT_Y0 + i * LANE_H;
+      const bgFill = lane.bg_tint ? rgbaCss(lane.bg_tint) : i % 2 === 0 ? '#f8fafc' : '#ffffff';
+      lanesBgLayer.appendChild(
+        svgEl('rect', { x: PLOT_X0, y, width: PLOT_W, height: LANE_H, fill: bgFill })
+      );
+      const hl = svgEl('rect', {
+        x: PLOT_X0,
+        y,
+        width: PLOT_W,
+        height: LANE_H,
+        fill: rgbaCss(lane.color),
+        opacity: 0,
+      });
+      lanesHlLayer.appendChild(hl);
+      hlRects.push(hl);
+
+      laneLinesLayer.appendChild(
+        svgEl('line', {
+          x1: PLOT_X0,
+          y1: y,
+          x2: PLOT_X1,
+          y2: y,
+          stroke: lane.separator_before ? '#cbd5e1' : '#e2e8f0',
+          'stroke-width': lane.separator_before ? '1.2' : '0.9',
+        })
+      );
+      laneLabelsLayer.appendChild(
+        svgEl(
+          'text',
+          {
+            x: PLOT_X0 - 8,
+            y: y + 20.5,
+            fill: rgbaCss(lane.color),
+            'font-weight': lane.draggable ? '600' : '700',
+          },
+          lane.label
+        )
+      );
+    });
+    laneLinesLayer.appendChild(
+      svgEl('line', {
+        x1: PLOT_X0,
+        y1: plotY1,
+        x2: PLOT_X1,
+        y2: plotY1,
+        stroke: '#94a3b8',
+        'stroke-width': '1.2',
+      })
+    );
+
+    // Clear tick pool on scene structure change so labels match new height
+    gridLayer.replaceChildren();
+    axisTickLabelsLayer.replaceChildren();
+    tickPool.length = 0;
+
+    // Rebuild mark nodes
+    marksLayer.replaceChildren();
+    markNodes = (scene.marks || []).map((mark) => {
+      let node;
+      if (mark.kind === 'pulse') {
+        const h = LANE_H * (mark.height_frac || 0.66);
+        const y = PLOT_Y0 + mark.lane * LANE_H + (LANE_H - h) * 0.5;
+        node = svgEl('rect', {
+          x: PLOT_X0,
+          y: y.toFixed(1),
+          width: 4,
+          height: h.toFixed(1),
+          rx: mark.rx ?? 3,
+          fill: rgbaCss(mark.fill),
+          stroke: mark.stroke ? rgbaCss(mark.stroke) : 'none',
+          'stroke-width': mark.stroke ? mark.stroke_width ?? 1.2 : 0,
+        });
+      } else if (mark.kind === 'vline') {
+        const [y0, y1] = spanToYBounds(mark.span);
+        const g = svgEl('g');
+        const line = svgEl('line', {
+          x1: PLOT_X0,
+          y1,
+          x2: PLOT_X0,
+          y2: y1,
+          stroke: rgbaCss(mark.color),
+          'stroke-width': mark.width ?? 2,
+          'stroke-linecap': 'round',
+        });
+        if (mark.dash) line.setAttribute('stroke-dasharray', mark.dash);
+        g.appendChild(line);
+        let badge = null;
+        if (mark.badge) {
+          badge = svgEl(
+            'text',
+            {
+              x: PLOT_X0 + 3,
+              y: y0 + 10,
+              fill: rgbaCss(mark.color),
+              'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+              'font-size': '9',
+              'font-weight': '600',
+            },
+            mark.badge
+          );
+          g.appendChild(badge);
+        }
+        node = { group: g, line, badge, y0, y1 };
+      } else if (mark.kind === 'series') {
+        let times = mark.times || [];
+        let values = mark.values || [];
+        if (mark.buffer_channel && handle.view_buffer_f32) {
+          const bt = handle.view_buffer_f32(viewId, `${mark.buffer_channel}.t`);
+          const bv = handle.view_buffer_f32(viewId, `${mark.buffer_channel}.y`);
+          if (bt && bv) {
+            times = bt;
+            values = bv;
+          }
+        }
+        node = {
+          el: svgEl('path', {
+            fill: 'none',
+            stroke: rgbaCss(mark.color),
+            'stroke-width': mark.width ?? 1.75,
+            'stroke-linejoin': 'round',
+            'stroke-linecap': 'round',
+          }),
+          times,
+          values,
+        };
+      } else if (mark.kind === 'span') {
+        const [y0, y1] = spanToYBounds(mark.span);
+        node = svgEl('rect', {
+          x: PLOT_X0,
+          y: y0,
+          width: 4,
+          height: y1 - y0,
+          fill: rgbaCss(mark.fill),
+        });
+      } else if (mark.kind === 'point') {
+        const cy = mapYInLane(mark.lane, mark.y, mark.y_range);
+        node = svgEl('circle', {
+          cx: PLOT_X0,
+          cy: cy.toFixed(1),
+          r: mark.radius ?? 3,
+          fill: rgbaCss(mark.fill),
+        });
+      }
+      if (node) {
+        marksLayer.appendChild(node.group || node.el || node);
+      }
+      return { mark, node };
+    });
+    lastMarksViewKey = '';
+  }
+
+  // Recycled / pooled axis ticks (supports sliding Rolling mode without DOM churn)
+  function updateTicks(vMin, vMax) {
+    const span = Math.max(1e-6, vMax - vMin);
+    const step = niceStep(span, 5);
+    const kMin = Math.ceil(vMin / step - 1e-6);
+    const kMax = Math.floor(vMax / step + 1e-6);
+
+    const active = new Map();
+    const free = [];
+    for (const item of tickPool) {
+      if (item.k !== null && item.k >= kMin && item.k <= kMax && !active.has(item.k)) {
+        active.set(item.k, item);
+      } else {
+        item.k = null;
+        free.push(item);
+      }
+    }
+
+    const labelY = plotY1 + 16;
+    for (let k = kMin; k <= kMax; k++) {
+      let item = active.get(k);
+      if (!item) {
+        if (free.length > 0) {
+          item = free.pop();
+        } else {
+          const line = svgEl('line', {
+            x1: 0,
+            y1: PLOT_Y0,
+            x2: 0,
+            y2: plotY1,
+            stroke: '#e2e8f0',
+            'stroke-width': '0.9',
+            'stroke-dasharray': '3 3',
+          });
+          const label = svgEl('text', { x: 0, y: labelY });
+          gridLayer.appendChild(line);
+          axisTickLabelsLayer.appendChild(label);
+          item = { k: null, line, label };
+          tickPool.push(item);
+        }
+        item.k = k;
+        const val = Math.abs(k * step) < step * 1e-9 ? 0 : k * step;
+        item.label.textContent = formatSI(val);
+      }
+      const px = mapT(k * step, vMin, vMax);
+      const pxStr = px.toFixed(1);
+      item.line.setAttribute('x1', pxStr);
+      item.line.setAttribute('x2', pxStr);
+      item.line.setAttribute('y2', plotY1);
+      item.line.setAttribute('visibility', 'visible');
+      item.label.setAttribute('x', pxStr);
+      item.label.setAttribute('y', labelY);
+      item.label.setAttribute('visibility', px >= PLOT_X0 - 4 && px <= PLOT_X1 + 4 ? 'visible' : 'hidden');
+    }
+
+    for (const item of free) {
+      item.line.setAttribute('visibility', 'hidden');
+      item.label.setAttribute('visibility', 'hidden');
+    }
+  }
+
+  function layoutMarks(vMin, vMax) {
+    const viewKey = `${vMin.toFixed(4)}:${vMax.toFixed(4)}`;
+    if (viewKey === lastMarksViewKey) return;
+    lastMarksViewKey = viewKey;
+
+    updateTicks(vMin, vMax);
+
+    for (const { mark, node } of markNodes) {
+      if (!node) continue;
+      if (mark.kind === 'pulse') {
+        const x0 = mapT(mark.t_start, vMin, vMax);
+        const x1 = mapT(mark.t_end, vMin, vMax);
+        const w = Math.max(2.5, x1 - x0);
+        node.setAttribute('x', x0.toFixed(1));
+        node.setAttribute('width', w.toFixed(1));
+      } else if (mark.kind === 'vline') {
+        const x = mapT(mark.t, vMin, vMax).toFixed(1);
+        node.line.setAttribute('x1', x);
+        node.line.setAttribute('x2', x);
+        if (node.badge) node.badge.setAttribute('x', (Number(x) + 3).toFixed(1));
+      } else if (mark.kind === 'span') {
+        const x0 = mapT(mark.t_start, vMin, vMax);
+        const x1 = mapT(mark.t_end, vMin, vMax);
+        node.setAttribute('x', x0.toFixed(1));
+        node.setAttribute('width', Math.max(1.0, x1 - x0).toFixed(1));
+      } else if (mark.kind === 'point') {
+        node.setAttribute('cx', mapT(mark.t, vMin, vMax).toFixed(1));
+      } else if (mark.kind === 'series') {
+        const pts = decimateMinMaxSeries(node.times, node.values, vMin, vMax, Math.round(PLOT_W));
+        if (pts.length === 0) {
+          node.el.setAttribute('d', '');
+          continue;
+        }
+        let d = '';
+        let prevX = 0;
+        let prevY = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const px = mapT(pts[i][0], vMin, vMax);
+          const py = mapYInLane(mark.lane, pts[i][1], mark.y_range);
+          if (i === 0) {
+            d += `M${px.toFixed(1)},${py.toFixed(1)}`;
+          } else if (mark.step) {
+            d += `H${px.toFixed(1)}V${py.toFixed(1)}`;
+          } else {
+            d += `L${px.toFixed(1)},${py.toFixed(1)}`;
+          }
+          prevX = px;
+          prevY = py;
+        }
+        void prevX;
+        void prevY;
+        node.el.setAttribute('d', d);
+      }
+    }
+  }
+
+  // Pointer & wheel interaction
+  let dragState = null; // { kind: 'scrub'|'lane'|'mark'|'pan', ... }
+
+  const svgPoint = (ev) => {
+    const r = svg.getBoundingClientRect();
+    return {
+      x: ((ev.clientX - r.left) / Math.max(1, r.width)) * SVG_W,
+      y: ((ev.clientY - r.top) / Math.max(1, r.height)) * svgH,
+    };
+  };
+
+  const hitTest = (x, y) => {
+    if (!scene || !lastFrame) return { lane: null, mark: null, onPlayhead: false, inPlot: false };
+    const { view_min, view_max, t_now } = lastFrame;
+    const n = scene.lanes.length;
+    const inPlot = x >= PLOT_X0 && x <= PLOT_X1 && y >= PLOT_Y0 && y <= plotY1;
+    const lane =
+      inPlot && n > 0 ? Math.min(n - 1, Math.max(0, Math.floor((y - PLOT_Y0) / LANE_H))) : null;
+
+    const phX = mapT(t_now, view_min, view_max);
+    const onPlayhead =
+      scene.playhead_draggable &&
+      Math.abs(x - phX) <= 7 &&
+      y >= 24 &&
+      y <= plotY1;
+
+    let hitMark = null;
+    for (let i = (scene.marks || []).length - 1; i >= 0; i--) {
+      const m = scene.marks[i];
+      if (!m.draggable || !m.id) continue;
+      if (m.kind === 'vline') {
+        const [y0, y1] = spanToYBounds(m.span);
+        if (y >= y0 && y <= y1 && Math.abs(x - mapT(m.t, view_min, view_max)) <= 6) {
+          hitMark = m;
+          break;
+        }
+      } else if (m.kind === 'pulse') {
+        const y0 = PLOT_Y0 + m.lane * LANE_H;
+        if (y >= y0 && y <= y0 + LANE_H) {
+          const x0 = mapT(m.t_start, view_min, view_max);
+          const x1 = mapT(m.t_end, view_min, view_max);
+          if (x >= x0 - 4 && x <= x1 + 4) {
+            hitMark = m;
+            break;
+          }
+        }
+      } else if (m.kind === 'point') {
+        const mx = mapT(m.t, view_min, view_max);
+        const my = mapYInLane(m.lane, m.y, m.y_range);
+        if (Math.hypot(x - mx, y - my) <= 8) {
+          hitMark = m;
+          break;
+        }
+      }
+    }
+    return { lane, mark: hitMark, onPlayhead, inPlot };
+  };
+
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || !scene || !lastFrame) return;
+    const { x, y } = svgPoint(ev);
+    const { lane, mark, onPlayhead } = hitTest(x, y);
+    const { view_min, view_max } = lastFrame;
+    const t = xToT(Math.min(PLOT_X1, Math.max(PLOT_X0, x)), view_min, view_max);
+
+    el.setPointerCapture(ev.pointerId);
+    if (mark) {
+      dragState = { kind: 'mark', id: mark.id, startT: t };
+      sendInput({ type: 'drag_mark', id: mark.id, t, dt: 0, phase: 'start' });
+    } else if (onPlayhead) {
+      dragState = { kind: 'scrub' };
+      sendInput({ type: 'scrub', t, phase: 'start' });
+    } else if (lane !== null && scene.lanes[lane]?.draggable) {
+      dragState = { kind: 'lane', lane, startT: t };
+      sendInput({ type: 'drag_lane', lane, t, dt: 0, phase: 'start' });
+    } else if (
+      scene.axis?.mode?.mode === 'finite' &&
+      scene.axis.mode.pannable &&
+      x >= PLOT_X0 &&
+      x <= PLOT_X1 &&
+      y >= PLOT_Y0 &&
+      (view_max - view_min) < (scene.axis.mode.t_max - scene.axis.mode.t_min) - 1e-4
+    ) {
+      dragState = { kind: 'pan', startX: x, origMin: view_min, origMax: view_max };
+    } else if (scene.playhead_draggable && x >= PLOT_X0 && x <= PLOT_X1 && y >= 24) {
+      dragState = { kind: 'scrub' };
+      sendInput({ type: 'scrub', t, phase: 'start' });
+    }
+    if (dragState) {
+      el.style.cursor = dragState.kind === 'pan' ? 'grabbing' : 'ew-resize';
+      requestSync(false);
+    }
+  });
+
+  el.addEventListener('pointermove', (ev) => {
+    if (!scene || !lastFrame) return;
+    const { x, y } = svgPoint(ev);
+    const { view_min, view_max } = lastFrame;
+    const clampedX = Math.min(PLOT_X1, Math.max(PLOT_X0, x));
+
+    if (dragState) {
+      if (dragState.kind === 'pan') {
+        const dt = ((dragState.startX - x) / PLOT_W) * (dragState.origMax - dragState.origMin);
+        sendInput({
+          type: 'viewport',
+          view_min: dragState.origMin + dt,
+          view_max: dragState.origMax + dt,
+        });
+      } else {
+        const t = xToT(clampedX, view_min, view_max);
+        if (dragState.kind === 'scrub') {
+          sendInput({ type: 'scrub', t, phase: 'move' });
+        } else if (dragState.kind === 'lane') {
+          sendInput({ type: 'drag_lane', lane: dragState.lane, t, dt: t - dragState.startT, phase: 'move' });
+        } else if (dragState.kind === 'mark') {
+          sendInput({ type: 'drag_mark', id: dragState.id, t, dt: t - dragState.startT, phase: 'move' });
+        }
+      }
+      requestSync(false);
+      return;
+    }
+
+    const { lane, mark, onPlayhead, inPlot } = hitTest(x, y);
+    const t = xToT(clampedX, view_min, view_max);
+    if (mark || onPlayhead) el.style.cursor = 'ew-resize';
+    else if (lane !== null && scene.lanes[lane]?.draggable) el.style.cursor = 'grab';
+    else if (inPlot && scene.playhead_draggable) el.style.cursor = 'crosshair';
+    else el.style.cursor = 'default';
+
+    sendInput({
+      type: 'hover',
+      lane: inPlot ? lane : null,
+      mark_id: mark ? mark.id : null,
+      t,
+    });
+    requestSync(false);
+  });
+
+  const endDrag = (ev) => {
+    if (!dragState || !lastFrame) return;
+    const { x } = svgPoint(ev);
+    const t = xToT(Math.min(PLOT_X1, Math.max(PLOT_X0, x)), lastFrame.view_min, lastFrame.view_max);
+    if (dragState.kind === 'scrub') {
+      sendInput({ type: 'scrub', t, phase: 'end' });
+    } else if (dragState.kind === 'lane') {
+      sendInput({ type: 'drag_lane', lane: dragState.lane, t, dt: t - dragState.startT, phase: 'end' });
+    } else if (dragState.kind === 'mark') {
+      sendInput({ type: 'drag_mark', id: dragState.id, t, dt: t - dragState.startT, phase: 'end' });
+    }
+    dragState = null;
+    el.style.cursor = 'default';
+    requestSync(false);
+  };
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', endDrag);
+  el.addEventListener('pointerleave', () => {
+    if (!dragState) {
+      el.style.cursor = 'default';
+      sendInput({ type: 'leave' });
+      requestSync(false);
+    }
+  });
+
+  el.addEventListener(
+    'wheel',
+    (ev) => {
+      if (!scene || !lastFrame) return;
+      const mode = scene.axis?.mode;
+      if (!mode || mode.mode !== 'finite' || !mode.zoomable) return;
+      ev.preventDefault();
+      const { x } = svgPoint(ev);
+      const frac = Math.min(1, Math.max(0, (x - PLOT_X0) / PLOT_W));
+      const { view_min, view_max } = lastFrame;
+      const span = view_max - view_min;
+      const anchor = view_min + frac * span;
+      const factor = Math.min(1.35, Math.max(0.75, 1 + Math.max(-120, Math.min(120, ev.deltaY)) * 0.0018));
+      const newSpan = span * factor;
+      const newMin = anchor - frac * newSpan;
+      sendInput({ type: 'viewport', view_min: newMin, view_max: newMin + newSpan });
+      requestSync(false);
+    },
+    { passive: false }
+  );
+
+  return {
+    apply(patch) {
+      if (!patch) return;
+      if (patch.scene) rebuildSceneStructure(patch.scene);
+      if (patch.frame && scene) {
+        lastFrame = patch.frame;
+        const { t_now, view_min, view_max, hover_lane, active_lane } = patch.frame;
+        layoutMarks(view_min, view_max);
+
+        const phX = mapT(t_now, view_min, view_max);
+        playheadGroup.setAttribute('transform', `translate(${phX.toFixed(2)},0)`);
+        const phVisible = phX >= PLOT_X0 - 1 && phX <= PLOT_X1 + 1;
+        playheadGroup.setAttribute('visibility', phVisible ? 'visible' : 'hidden');
+        const unit = scene.axis?.unit ? ` ${scene.axis.unit}` : '';
+        phLabel.textContent = `${formatSI(t_now)}${unit}`;
+
+        const hl = active_lane ?? hover_lane;
+        for (let i = 0; i < hlRects.length; i++) {
+          const op = hl === i ? scene.lanes[i]?.highlight_opacity ?? 0.16 : 0;
+          hlRects[i].setAttribute('opacity', op);
+        }
+      }
+    },
+    exportSvg() {
+      return svg;
+    },
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Built-in Viewer 3: WebGPU Canvas + Synchronized SVG Axes/Overlay ('gpu')
+// ---------------------------------------------------------------------------
+
+registerViewer('gpu', async ({ el, viewId, vCfg, handle, sendInput, requestSync, ownerDs }) => {
+  const canvas = el.querySelector('.gizmo-canvas');
+  if (!canvas) return null;
+
+  const overlay = el.querySelector('.gizmo-overlay');
+  const axisOpts = {
+    xLabel: el.dataset.xLabel || vCfg.xLabel || ownerDs.xLabel || '',
+    yLabel: el.dataset.yLabel || vCfg.yLabel || ownerDs.yLabel || '',
+    xUnit: el.dataset.xUnit || vCfg.xUnit || ownerDs.xUnit || '',
+    yUnit: el.dataset.yUnit || vCfg.yUnit || ownerDs.yUnit || '',
+    xLog: (el.dataset.xLog || ownerDs.xLog) === 'true' || vCfg.xLog === true,
+    yLog: (el.dataset.yLog || ownerDs.yLog) === 'true' || vCfg.yLog === true,
+  };
+
+  const readoutEl = document.createElement('div');
+  readoutEl.className = 'gizmo-readout';
+  el.appendChild(readoutEl);
+
+  const printImg = document.createElement('img');
+  printImg.className = 'gizmo-print-snapshot';
+  printImg.alt = '';
+  el.appendChild(printImg);
+
+  let axesLayer = null;
+  let customLayer = null;
+  let crosshairLayer = null;
+  if (overlay) {
+    overlay.replaceChildren();
+    axesLayer = svgEl('g', { class: 'gizmo-axes-layer' });
+    customLayer = svgEl('g', { class: 'gizmo-custom-layer' });
+    crosshairLayer = svgEl('g', { class: 'gizmo-crosshair-layer' });
+    overlay.append(axesLayer, customLayer, crosshairLayer);
+  }
+
+  const gv = {
+    viewId,
+    stage: el,
+    canvas,
+    overlay,
+    axesLayer,
+    customLayer,
+    crosshairLayer,
+    readoutEl,
+    printImg,
+    axisOpts,
+    stageW: Math.max(1, el.clientWidth),
+    stageH: Math.max(1, el.clientHeight),
+    bounds: null,
+    lastBoundsKey: '',
+    lastCustomSvg: '',
+    crosshair: null,
+  };
+
+  function syncOverlayLayout(force = false) {
+    if (!gv.overlay || !gv.axesLayer || !gv.customLayer || !gv.crosshairLayer) return;
+    gv.overlay.setAttribute('viewBox', `0 0 ${gv.stageW} ${gv.stageH}`);
+    if (!gv.bounds) {
+      if (gv.lastBoundsKey !== '') {
+        gv.axesLayer.replaceChildren();
+        gv.crosshairLayer.replaceChildren();
+        gv.lastBoundsKey = '';
+        gv.crosshair = null;
+      }
+    } else {
+      const b = gv.bounds;
+      const key = `${gv.stageW}x${gv.stageH}|${b.x_min.toFixed(4)},${b.x_max.toFixed(4)},${b.y_min.toFixed(4)},${b.y_max.toFixed(4)}`;
+      if (force || key !== gv.lastBoundsKey) {
+        gv.lastBoundsKey = key;
+        gv.crosshair = renderOverlayAxes(
+          gv.axesLayer,
+          gv.crosshairLayer,
+          gv.stageW,
+          gv.stageH,
+          b,
+          gv.axisOpts
+        );
+      }
+    }
+  }
+
+  const maxTex = handle.max_texture_dimension();
+  const resizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const { width, height } = entry.contentRect;
+      if (width <= 0 || height <= 0) continue;
+      gv.stageW = width;
+      gv.stageH = height;
+      const curDpr = window.devicePixelRatio || 1;
+      const pw = Math.min(maxTex, Math.max(1, Math.round(width * curDpr)));
+      const ph = Math.min(maxTex, Math.max(1, Math.round(height * curDpr)));
+      if (gv.canvas.width !== pw || gv.canvas.height !== ph) {
+        gv.canvas.width = pw;
+        gv.canvas.height = ph;
+      }
+      handle.resize_view(gv.viewId, pw, ph);
+      sendInput({ type: 'resize', width, height });
+      syncOverlayLayout(true);
+      requestSync(true);
+    }
+  });
+  resizeObserver.observe(el);
+
+  let pointerDown = false;
+  const normCoords = (ev) => {
+    const rect = el.getBoundingClientRect();
+    const nx = Math.min(1, Math.max(0, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.min(1, Math.max(0, 1 - (ev.clientY - rect.top) / Math.max(1, rect.height)));
+    return { nx, ny, px: ev.clientX - rect.left, py: ev.clientY - rect.top };
+  };
+  const updateCrosshair = (ev) => {
+    const b = gv.bounds;
+    if (!b) {
+      readoutEl.classList.remove('visible');
+      return;
+    }
+    const { nx, ny, px, py } = normCoords(ev);
+    const wx = b.x_min + nx * (b.x_max - b.x_min);
+    const wy = b.y_min + ny * (b.y_max - b.y_min);
+    readoutEl.textContent = `${axisOpts.xLabel || 'x'}=${formatSI(wx, axisOpts.xUnit)}  ${axisOpts.yLabel || 'y'}=${formatSI(wy, axisOpts.yUnit)}`;
+    readoutEl.classList.add('visible');
+    if (gv.crosshair) {
+      gv.crosshair.crossV.setAttribute('x1', px.toFixed(1));
+      gv.crosshair.crossV.setAttribute('x2', px.toFixed(1));
+      gv.crosshair.crossV.setAttribute('visibility', 'visible');
+      gv.crosshair.crossH.setAttribute('y1', py.toFixed(1));
+      gv.crosshair.crossH.setAttribute('y2', py.toFixed(1));
+      gv.crosshair.crossH.setAttribute('visibility', 'visible');
+    }
+  };
+
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    pointerDown = true;
+    el.setPointerCapture(ev.pointerId);
+    const { nx, ny } = normCoords(ev);
+    sendInput({ type: 'pointer', nx, ny, pressed: true });
+    requestSync(true);
+    updateCrosshair(ev);
+  });
+  el.addEventListener('pointermove', (ev) => {
+    const { nx, ny } = normCoords(ev);
+    sendInput({ type: 'pointer', nx, ny, pressed: pointerDown });
+    if (pointerDown) requestSync(false);
+    updateCrosshair(ev);
+  });
+  const endPointer = (ev) => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    const { nx, ny } = normCoords(ev);
+    sendInput({ type: 'pointer', nx, ny, pressed: false });
+  };
+  el.addEventListener('pointerup', endPointer);
+  el.addEventListener('pointercancel', endPointer);
+  el.addEventListener('pointerleave', () => {
+    readoutEl.classList.remove('visible');
+    if (gv.crosshair) {
+      gv.crosshair.crossV.setAttribute('visibility', 'hidden');
+      gv.crosshair.crossH.setAttribute('visibility', 'hidden');
+    }
+  });
+  el.addEventListener(
+    'wheel',
+    (ev) => {
+      if (!(el.dataset.zoom === 'true' || vCfg.zoom === true || ownerDs.zoom === 'true')) return;
+      ev.preventDefault();
+      const { nx, ny } = normCoords(ev);
+      sendInput({ type: 'wheel', nx, ny, delta_y: ev.deltaY });
+      requestSync(false);
+    },
+    { passive: false }
+  );
+
+  // Send initial logical viewport size
+  sendInput({ type: 'resize', width: gv.stageW, height: gv.stageH });
+
+  return {
+    gpuView: gv,
+    apply(patch) {
+      if (!patch) return;
+      if ('bounds' in patch) {
+        gv.bounds = patch.bounds;
+        syncOverlayLayout(false);
+      }
+      if ('overlay_svg' in patch && gv.customLayer) {
+        const custom = patch.overlay_svg || '';
+        if (custom !== gv.lastCustomSvg) {
+          gv.lastCustomSvg = custom;
+          gv.customLayer.innerHTML = custom;
+        }
+      }
+    },
+  };
+});
+
+// ---------------------------------------------------------------------------
 // Instance Discovery & Multi-View Mounting
-//
-// `data-gizmo="type#id"` links arbitrary elements across the page to one
-// shared Rust GizmoHandle; `data-gizmo="type"` (without `#id`) scopes an
-// instance to that element and its descendants. Both SVG panels and WebGPU
-// canvas stages attach uniformly via `data-view="<id>"`.
 // ---------------------------------------------------------------------------
 
 function collectGizmoGroups(root) {
@@ -457,58 +1490,50 @@ async function mountGizmoGroup(group) {
   const name = group.type;
   const manifest = await resolveManifest(group);
   const viewsManifest = manifest.views || {};
+  const ownerDs = group.roots.find((r) => r.dataset)?.dataset || {};
+  const wasmUrlOverride = manifest.wasm || group.roots.find((r) => r.dataset.wasm)?.dataset.wasm || null;
 
   const candidateViewEls = queryInGroup(group, '.gizmo-stage, [data-view]').filter(
     (el) => el.tagName !== 'SCRIPT'
   );
-  const gpuViewEls = [];
-  const svgSpecs = [];
-  for (const el of candidateViewEls) {
+  const specs = candidateViewEls.map((el) => {
     const viewId = el.dataset.view || 'main';
     const vCfg = viewsManifest[viewId] || {};
-    if (el.querySelector('.gizmo-canvas') !== null) {
-      gpuViewEls.push({ el, viewId, vCfg });
-    } else {
-      const svgUrl = el.dataset.svg || vCfg.svg;
-      if (svgUrl) {
-        svgSpecs.push({
-          el,
-          viewId,
-          svgUrl,
-          keyframesUrl: el.dataset.keyframes || vCfg.keyframes || null,
-          vCfg,
-        });
-      }
-    }
-  }
+    const hasCanvas = el.querySelector('.gizmo-canvas') !== null;
+    const kind =
+      el.dataset.viewKind ||
+      vCfg.kind ||
+      (hasCanvas ? 'gpu' : el.dataset.svg || vCfg.svg ? 'svg' : 'timeline');
+    return { el, viewId, vCfg, kind, hasCanvas };
+  });
 
-  if (gpuViewEls.length === 0 && svgSpecs.length === 0) return;
+  if (specs.length === 0) return;
 
+  const gpuSpecs = specs.filter((s) => s.kind === 'gpu' && s.hasCanvas);
   const poster =
     manifest.poster || group.roots.find((r) => r.dataset.poster)?.dataset.poster || '';
-  if (gpuViewEls.length > 0) {
+  if (gpuSpecs.length > 0) {
     const support = await checkWebGpuSupport();
     if (!support.ok) {
-      for (const { el } of gpuViewEls) {
+      for (const { el } of gpuSpecs) {
         renderFallback(el, el.dataset.poster || poster, support.reason);
       }
       return;
     }
   }
 
-  // Prepare canvas dimensions before creating WebGPU surfaces
   const dpr = window.devicePixelRatio || 1;
-  const gpuSpecs = gpuViewEls.map(({ el, viewId, vCfg }) => {
-    const canvas = el.querySelector('.gizmo-canvas');
-    const rect = el.getBoundingClientRect();
+  for (const s of gpuSpecs) {
+    const canvas = s.el.querySelector('.gizmo-canvas');
+    const rect = s.el.getBoundingClientRect();
     canvas.width = Math.max(1, Math.round(rect.width * dpr));
     canvas.height = Math.max(1, Math.round(rect.height * dpr));
-    return { el, canvas, viewId, vCfg };
-  });
+    s.canvas = canvas;
+  }
 
   let handle;
   try {
-    const wasm = await loadWasmModule();
+    const wasm = await loadWasmModule(wasmUrlOverride);
     if (gpuSpecs.length > 0) {
       const first = gpuSpecs[0];
       handle = await wasm.create_gizmo(name, first.viewId, first.canvas);
@@ -520,14 +1545,12 @@ async function mountGizmoGroup(group) {
     }
   } catch (err) {
     const msg = err?.message || String(err);
-    const target = gpuViewEls[0]?.el || svgSpecs[0]?.el || group.roots[0];
+    const target = specs[0]?.el || group.roots[0];
     renderFallback(target, poster, msg);
     return;
   }
 
   const metricsEls = queryInGroup(group, '.gizmo-metrics');
-  const zoomGlobal =
-    manifest.zoom === true || group.roots.some((r) => r.dataset.zoom === 'true');
   const exportEnabled =
     manifest.export === true ||
     group.roots.some((r) => r.dataset.export === 'true') ||
@@ -540,299 +1563,52 @@ async function mountGizmoGroup(group) {
   let recordingFixedDt = 0;
   const visibleViews = new Set();
 
-  // Mount SVG views whose Keyframes are evaluated in Rust
-  const svgViews = [];
-  for (const spec of svgSpecs) {
-    const { el: panelEl, viewId, svgUrl, keyframesUrl, vCfg } = spec;
+  const mountedViews = [];
+  function syncViews(force = false) {
+    for (const mv of mountedViews) {
+      const patchJson = handle.poll_view(mv.viewId, force);
+      if (patchJson) {
+        try {
+          mv.instance.apply(JSON.parse(patchJson));
+        } catch (err) {
+          console.warn(`[gizmo:${name}] Failed to apply patch for '${mv.viewId}':`, err);
+        }
+      }
+    }
+  }
+
+  function requestSync(fromInteraction = false) {
+    if (fromInteraction) syncUiValues(true);
+    syncViews(false);
+    if (fromInteraction) syncMetrics(performance.now());
+    if (paused && gpuSpecs.length > 0) renderOnce(0);
+  }
+
+  // Mount all views uniformly through the viewer registry
+  for (const spec of specs) {
+    const factory = viewerRegistry.get(spec.kind);
+    if (!factory) {
+      console.warn(`[gizmo:${name}] No viewer registered for kind '${spec.kind}'`);
+      continue;
+    }
     try {
-      const [svgResp, kfResp] = await Promise.all([
-        fetch(svgUrl),
-        keyframesUrl ? fetch(keyframesUrl) : Promise.resolve(null),
-      ]);
-      if (!svgResp.ok) continue;
-      panelEl.innerHTML = await svgResp.text();
-      const svgRoot = panelEl.querySelector('svg');
-      const dynamicLayer = svgRoot ? svgRoot.querySelector('[data-dynamic-layer]') : null;
-      let applier = null;
-      if (svgRoot && kfResp && kfResp.ok) {
-        const fmtJson = handle.load_keyframes(viewId, await kfResp.text());
-        applier = createSvgApplier(svgRoot, JSON.parse(fmtJson || '{}'));
+      const instance = await factory({
+        el: spec.el,
+        viewId: spec.viewId,
+        vCfg: spec.vCfg,
+        handle,
+        manifest,
+        group,
+        ownerDs,
+        sendInput: (ev) => handle.view_input(spec.viewId, JSON.stringify(ev)),
+        requestSync,
+      });
+      if (instance) {
+        mountedViews.push({ ...spec, instance });
       }
-      let panelDown = false;
-      const panelNorm = (ev) => {
-        const target = svgRoot || panelEl;
-        const r = target.getBoundingClientRect();
-        return {
-          nx: Math.min(1, Math.max(0, (ev.clientX - r.left) / Math.max(1, r.width))),
-          ny: Math.min(1, Math.max(0, 1 - (ev.clientY - r.top) / Math.max(1, r.height))),
-        };
-      };
-      panelEl.addEventListener('pointerdown', (ev) => {
-        if (ev.button !== 0) return;
-        panelDown = true;
-        panelEl.setPointerCapture(ev.pointerId);
-        const { nx, ny } = panelNorm(ev);
-        handle.view_pointer(viewId, nx, ny, true);
-        syncUiValues(true);
-        syncSvgViews();
-        syncMetrics(performance.now());
-      });
-      panelEl.addEventListener('pointermove', (ev) => {
-        const { nx, ny } = panelNorm(ev);
-        handle.view_pointer(viewId, nx, ny, panelDown);
-        if (panelDown) syncUiValues(true);
-        syncSvgViews();
-        if (panelDown) syncMetrics(performance.now());
-      });
-      const endPanel = (ev) => {
-        if (!panelDown) return;
-        panelDown = false;
-        const { nx, ny } = panelNorm(ev);
-        handle.view_pointer(viewId, nx, ny, false);
-        syncSvgViews();
-      };
-      panelEl.addEventListener('pointerup', endPanel);
-      panelEl.addEventListener('pointercancel', endPanel);
-      panelEl.addEventListener('pointerleave', () => {
-        handle.view_pointer(viewId, -1, -1, false);
-        syncSvgViews();
-      });
-      if (panelEl.dataset.zoom === 'true' || vCfg.zoom === true || zoomGlobal) {
-        panelEl.addEventListener(
-          'wheel',
-          (ev) => {
-            ev.preventDefault();
-            const { nx, ny } = panelNorm(ev);
-            handle.view_wheel(viewId, nx, ny, ev.deltaY);
-            syncSvgViews();
-          },
-          { passive: false }
-        );
-      }
-      svgViews.push({ viewId, panelEl, svgRoot, dynamicLayer, applier, lastDynamicSvg: '' });
     } catch (err) {
-      console.warn(`[gizmo:${name}] Failed to mount SVG view '${viewId}':`, err);
+      console.warn(`[gizmo:${name}] Failed to mount '${spec.kind}' view '${spec.viewId}':`, err);
     }
-  }
-
-  function syncSvgViews(force = false) {
-    for (const sv of svgViews) {
-      if (sv.dynamicLayer) {
-        const w = sv.panelEl.clientWidth || 540;
-        const h = sv.panelEl.clientHeight || 380;
-        const markup = handle.view_overlay_svg(sv.viewId, w, h) || '';
-        if (force || markup !== sv.lastDynamicSvg) {
-          sv.lastDynamicSvg = markup;
-          sv.dynamicLayer.innerHTML = markup;
-        }
-      }
-      if (sv.applier) {
-        const diffJson = handle.eval_keyframes(sv.viewId, force);
-        if (diffJson) {
-          try {
-            sv.applier.apply(JSON.parse(diffJson));
-          } catch {
-            // Ignore malformed frame diff
-          }
-        }
-      }
-    }
-  }
-
-  // Mount WebGPU views ([data-view] / .gizmo-stage with .gizmo-canvas)
-  const gpuViews = [];
-  const maxTex = handle.max_texture_dimension();
-  const resizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      const gv = gpuViews.find((v) => v.stage === entry.target);
-      if (!gv) continue;
-      const { width, height } = entry.contentRect;
-      if (width <= 0 || height <= 0) continue;
-      gv.stageW = width;
-      gv.stageH = height;
-      const curDpr = window.devicePixelRatio || 1;
-      const pw = Math.min(maxTex, Math.max(1, Math.round(width * curDpr)));
-      const ph = Math.min(maxTex, Math.max(1, Math.round(height * curDpr)));
-      if (gv.canvas.width !== pw || gv.canvas.height !== ph) {
-        gv.canvas.width = pw;
-        gv.canvas.height = ph;
-      }
-      handle.resize_view(gv.viewId, pw, ph);
-      syncGpuViewOverlay(gv, true);
-      if (paused) renderOnce(0);
-    }
-  });
-
-  function syncGpuViewOverlay(gv, force = false) {
-    if (!gv.overlay || !gv.axesLayer || !gv.customLayer || !gv.crosshairLayer) return;
-    gv.overlay.setAttribute('viewBox', `0 0 ${gv.stageW} ${gv.stageH}`);
-
-    const b = handle.view_bounds(gv.viewId);
-    if (!b) {
-      if (gv.lastBoundsKey !== '') {
-        gv.axesLayer.replaceChildren();
-        gv.crosshairLayer.replaceChildren();
-        gv.lastBoundsKey = '';
-        gv.crosshair = null;
-      }
-    } else {
-      const key = `${gv.stageW}x${gv.stageH}|${b.x_min.toFixed(4)},${b.x_max.toFixed(4)},${b.y_min.toFixed(4)},${b.y_max.toFixed(4)}`;
-      if (force || key !== gv.lastBoundsKey) {
-        gv.lastBoundsKey = key;
-        gv.crosshair = renderOverlayAxes(
-          gv.axesLayer,
-          gv.crosshairLayer,
-          gv.stageW,
-          gv.stageH,
-          b,
-          gv.axisOpts
-        );
-      }
-    }
-
-    const custom = handle.view_overlay_svg(gv.viewId, gv.stageW, gv.stageH) || '';
-    if (force || custom !== gv.lastCustomSvg) {
-      gv.lastCustomSvg = custom;
-      gv.customLayer.innerHTML = custom;
-    }
-  }
-
-  function syncOverlays(force = false) {
-    for (const gv of gpuViews) syncGpuViewOverlay(gv, force);
-  }
-
-  for (const spec of gpuSpecs) {
-    const stage = spec.el;
-    const canvas = spec.canvas;
-    const viewId = spec.viewId;
-    const vCfg = spec.vCfg || {};
-    const overlay = stage.querySelector('.gizmo-overlay');
-    const ownerDs = stage.closest('[data-gizmo]')?.dataset || {};
-    const axisOpts = {
-      xLabel: stage.dataset.xLabel || vCfg.xLabel || ownerDs.xLabel || '',
-      yLabel: stage.dataset.yLabel || vCfg.yLabel || ownerDs.yLabel || '',
-      xUnit: stage.dataset.xUnit || vCfg.xUnit || ownerDs.xUnit || '',
-      yUnit: stage.dataset.yUnit || vCfg.yUnit || ownerDs.yUnit || '',
-      xLog: (stage.dataset.xLog || ownerDs.xLog) === 'true' || vCfg.xLog === true,
-      yLog: (stage.dataset.yLog || ownerDs.yLog) === 'true' || vCfg.yLog === true,
-    };
-
-    const readoutEl = document.createElement('div');
-    readoutEl.className = 'gizmo-readout';
-    stage.appendChild(readoutEl);
-
-    const printImg = document.createElement('img');
-    printImg.className = 'gizmo-print-snapshot';
-    printImg.alt = '';
-    stage.appendChild(printImg);
-
-    let axesLayer = null;
-    let customLayer = null;
-    let crosshairLayer = null;
-    if (overlay) {
-      overlay.replaceChildren();
-      axesLayer = svgEl('g', { class: 'gizmo-axes-layer' });
-      customLayer = svgEl('g', { class: 'gizmo-custom-layer' });
-      crosshairLayer = svgEl('g', { class: 'gizmo-crosshair-layer' });
-      overlay.append(axesLayer, customLayer, crosshairLayer);
-    }
-
-    const gv = {
-      viewId,
-      stage,
-      canvas,
-      overlay,
-      axesLayer,
-      customLayer,
-      crosshairLayer,
-      readoutEl,
-      printImg,
-      axisOpts,
-      stageW: Math.max(1, stage.clientWidth),
-      stageH: Math.max(1, stage.clientHeight),
-      lastBoundsKey: '',
-      lastCustomSvg: '',
-      crosshair: null,
-    };
-    gpuViews.push(gv);
-
-    let pointerDown = false;
-    const normCoords = (ev) => {
-      const rect = stage.getBoundingClientRect();
-      const nx = Math.min(1, Math.max(0, (ev.clientX - rect.left) / Math.max(1, rect.width)));
-      const ny = Math.min(1, Math.max(0, 1 - (ev.clientY - rect.top) / Math.max(1, rect.height)));
-      return { nx, ny, px: ev.clientX - rect.left, py: ev.clientY - rect.top };
-    };
-    const updateCrosshair = (ev) => {
-      const b = handle.view_bounds(viewId);
-      if (!b) {
-        readoutEl.classList.remove('visible');
-        return;
-      }
-      const { nx, ny, px, py } = normCoords(ev);
-      const wx = b.x_min + nx * (b.x_max - b.x_min);
-      const wy = b.y_min + ny * (b.y_max - b.y_min);
-      readoutEl.textContent = `${axisOpts.xLabel || 'x'}=${formatSI(wx, axisOpts.xUnit)}  ${axisOpts.yLabel || 'y'}=${formatSI(wy, axisOpts.yUnit)}`;
-      readoutEl.classList.add('visible');
-      if (gv.crosshair) {
-        gv.crosshair.crossV.setAttribute('x1', px.toFixed(1));
-        gv.crosshair.crossV.setAttribute('x2', px.toFixed(1));
-        gv.crosshair.crossV.setAttribute('visibility', 'visible');
-        gv.crosshair.crossH.setAttribute('y1', py.toFixed(1));
-        gv.crosshair.crossH.setAttribute('y2', py.toFixed(1));
-        gv.crosshair.crossH.setAttribute('visibility', 'visible');
-      }
-    };
-
-    stage.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
-      pointerDown = true;
-      stage.setPointerCapture(ev.pointerId);
-      const { nx, ny } = normCoords(ev);
-      handle.view_pointer(viewId, nx, ny, true);
-      syncUiValues(true);
-      updateCrosshair(ev);
-      if (paused) renderOnce(0);
-    });
-    stage.addEventListener('pointermove', (ev) => {
-      const { nx, ny } = normCoords(ev);
-      handle.view_pointer(viewId, nx, ny, pointerDown);
-      if (pointerDown) {
-        syncUiValues(true);
-        syncGpuViewOverlay(gv, false);
-      }
-      if (paused) renderOnce(0);
-      updateCrosshair(ev);
-    });
-    const endPointer = (ev) => {
-      if (!pointerDown) return;
-      pointerDown = false;
-      const { nx, ny } = normCoords(ev);
-      handle.view_pointer(viewId, nx, ny, false);
-    };
-    stage.addEventListener('pointerup', endPointer);
-    stage.addEventListener('pointercancel', endPointer);
-    stage.addEventListener('pointerleave', () => {
-      readoutEl.classList.remove('visible');
-      if (gv.crosshair) {
-        gv.crosshair.crossV.setAttribute('visibility', 'hidden');
-        gv.crosshair.crossH.setAttribute('visibility', 'hidden');
-      }
-    });
-    stage.addEventListener(
-      'wheel',
-      (ev) => {
-        if (!(stage.dataset.zoom === 'true' || vCfg.zoom === true || zoomGlobal)) return;
-        ev.preventDefault();
-        const { nx, ny } = normCoords(ev);
-        handle.view_wheel(viewId, nx, ny, ev.deltaY);
-        syncGpuViewOverlay(gv, false);
-        if (paused) renderOnce(0);
-      },
-      { passive: false }
-    );
-
-    resizeObserver.observe(stage);
   }
 
   // Optional per-instance JSON config (manifest.config, data-config URL, or script.gizmo-config)
@@ -885,7 +1661,6 @@ async function mountGizmoGroup(group) {
     return parseFloat(el.value);
   }
 
-  // Bind [data-ui-value] controls & sync initial DOM values into Rust
   const uiControls = [];
   for (const el of queryInGroup(group, '[data-ui-value]')) {
     const uiName = el.dataset.uiValue;
@@ -922,6 +1697,7 @@ async function mountGizmoGroup(group) {
     apply();
   }
 
+  const pauseBtns = [];
   function syncUiValues(force = false) {
     for (const uc of uiControls) {
       if (!force && document.activeElement === uc.el) continue;
@@ -930,13 +1706,22 @@ async function mountGizmoGroup(group) {
       const cur = readUiValue(uc.el);
       if (Math.abs(v - cur) > 1e-4) uc.setFromRust(v);
     }
+    if (pauseBtns.length > 0) {
+      const rustPlaying = handle.get_ui_value('playing');
+      if (rustPlaying !== undefined) {
+        const label = rustPlaying >= 0.5 ? 'Pause' : 'Play';
+        for (const btn of pauseBtns) {
+          if (btn.textContent !== label) btn.textContent = label;
+        }
+      }
+    }
   }
 
-  // Bind [data-action] buttons
   for (const btn of queryInGroup(group, '[data-action]')) {
     const act = btn.dataset.action;
+    if (act === 'pause') pauseBtns.push(btn);
     btn.addEventListener('click', () => {
-      if (act === 'pause') {
+      if (act === 'pause' && handle.get_ui_value('playing') === undefined) {
         paused = !paused;
         btn.textContent = paused ? 'Play' : 'Pause';
         if (!paused && visibleViews.size > 0) scheduleLoop();
@@ -950,40 +1735,42 @@ async function mountGizmoGroup(group) {
         }
         handle.action(act);
         syncUiValues(true);
-        syncOverlays(true);
-        syncSvgViews();
+        syncViews(false);
+        syncMetrics(performance.now());
         if (paused) renderOnce(0);
       }
     });
   }
 
-  // Optional presentation export controls (data-export="true")
+  const mountedGpuViews = mountedViews.map((v) => v.instance.gpuView).filter(Boolean);
+  const svgExportable = () => mountedViews.map((v) => v.instance.exportSvg?.()).filter(Boolean);
+
   if (exportEnabled) {
     let controls = queryInGroup(group, '.gizmo-controls')[0];
     if (!controls) {
       controls = document.createElement('div');
       controls.className = 'gizmo-controls';
-      const anchor = gpuViews[0]?.stage || svgViews[0]?.panelEl || group.roots[0];
+      const anchor = mountedViews[0]?.el || group.roots[0];
       anchor.after(controls);
     }
     const bar = document.createElement('div');
     bar.className = 'gizmo-export-bar';
 
-    if (gpuViews.length > 0) {
+    if (mountedGpuViews.length > 0) {
       const pngBtn = document.createElement('button');
       pngBtn.type = 'button';
       pngBtn.textContent = 'PNG';
       pngBtn.title = 'Save snapshot as PNG (includes SVG axes)';
-      pngBtn.addEventListener('click', () => exportPng(gpuViews[0]));
+      pngBtn.addEventListener('click', () => exportPng(mountedGpuViews[0]));
 
       const webmBtn = document.createElement('button');
       webmBtn.type = 'button';
       webmBtn.textContent = '5s WebM';
       webmBtn.title = 'Record a 5-second fixed-dt WebM loop for slides';
-      webmBtn.addEventListener('click', () => exportWebm(gpuViews[0].canvas, webmBtn));
+      webmBtn.addEventListener('click', () => exportWebm(mountedGpuViews[0].canvas, webmBtn));
 
       bar.append(pngBtn, webmBtn);
-    } else if (svgViews.length > 0) {
+    } else if (svgExportable().length > 0) {
       const svgBtn = document.createElement('button');
       svgBtn.type = 'button';
       svgBtn.textContent = 'SVG';
@@ -996,7 +1783,7 @@ async function mountGizmoGroup(group) {
 
   function exportSvg() {
     renderOnce(0);
-    const svgs = svgViews.map((sv) => sv.svgRoot).filter(Boolean);
+    const svgs = svgExportable();
     if (svgs.length === 0) return;
     let markup;
     if (svgs.length === 1) {
@@ -1043,8 +1830,7 @@ async function mountGizmoGroup(group) {
     try {
       handle.frame(dt);
       syncUiValues(false);
-      syncOverlays(false);
-      syncSvgViews();
+      syncViews(false);
       syncMetrics(performance.now());
     } catch (err) {
       console.error(`[gizmo:${name}] Frame error:`, err);
@@ -1147,8 +1933,7 @@ async function mountGizmoGroup(group) {
     }, 5000);
   }
 
-  // Power-saving IntersectionObserver across all views in this gizmo instance
-  const allViewEls = [...gpuViews.map((v) => v.stage), ...svgViews.map((v) => v.panelEl)];
+  const allViewEls = mountedViews.map((v) => v.el);
   for (const el of allViewEls) visibleViews.add(el);
   const intersectionObserver = new IntersectionObserver(
     (entries) => {
@@ -1184,11 +1969,11 @@ async function mountGizmoGroup(group) {
     }
   }
 
-  if (gpuViews.length > 0) {
+  if (mountedGpuViews.length > 0) {
     installPrintHooks();
     activeInstances.add({
       capturePrintSnapshot() {
-        for (const gv of gpuViews) {
+        for (const gv of mountedGpuViews) {
           try {
             gv.printImg.src = canvasDataUrl(gv.canvas);
             gv.printImg.classList.add('ready');
@@ -1199,7 +1984,7 @@ async function mountGizmoGroup(group) {
         }
       },
       clearPrintSnapshot() {
-        for (const gv of gpuViews) {
+        for (const gv of mountedGpuViews) {
           gv.printImg.classList.remove('ready');
           gv.canvas.classList.remove('has-print-snapshot');
         }

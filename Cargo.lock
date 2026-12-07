@@ -141,6 +141,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "gizmo-core",
+ "gizmo-keyframes",
  "gizmo-plot",
  "wgpu",
 ]
@@ -150,6 +151,8 @@ name = "gizmo-cli"
 version = "0.1.0"
 dependencies = [
  "gizmo-core",
+ "gizmo-keyframes",
+ "gizmo-timeline",
  "serde",
  "serde_json",
 ]
@@ -183,9 +186,19 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "gizmo-core",
+ "gizmo-keyframes",
+ "gizmo-timeline",
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "gizmo-keyframes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -205,6 +218,14 @@ dependencies = [
  "gizmo-core",
  "gizmo-plot",
  "wgpu",
+]
+
+[[package]]
+name = "gizmo-timeline"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

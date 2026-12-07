@@ -13,6 +13,28 @@ use crate::zip::ZipWriter;
 pub const DEFAULT_GIT_URL: &str = "https://github.com/jleugeri/gizmos";
 pub const EMBEDDED_GIZMO_CSS: &str = include_str!("../../../web/gizmo.css");
 pub const EMBEDDED_GIZMO_HOST_JS: &str = include_str!("../../../web/gizmo-host.js");
+pub const EMBEDDED_ASTRO_EMBED_MJS: &str =
+    include_str!("../../../integrations/astro/gizmo-embed.mjs");
+pub const EMBEDDED_ASTRO_COMPONENT: &str =
+    include_str!("../../../integrations/astro/Gizmo.astro");
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScenarioManifest {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub caption: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_columns: Option<String>,
+    #[serde(default)]
+    pub views: BTreeMap<String, ViewManifest>,
+    #[serde(default)]
+    pub controls: Vec<ControlManifest>,
+    #[serde(default)]
+    pub actions: Vec<ActionManifest>,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GizmoManifest {
@@ -20,16 +42,58 @@ pub struct GizmoManifest {
     pub slug: String,
     #[serde(default = "default_mode")]
     pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wasm: Option<String>,
     #[serde(default)]
     pub caption: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_columns: Option<String>,
     #[serde(default)]
     pub views: BTreeMap<String, ViewManifest>,
     #[serde(default)]
     pub controls: Vec<ControlManifest>,
     #[serde(default)]
     pub actions: Vec<ActionManifest>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scenarios: BTreeMap<String, ScenarioManifest>,
+}
+
+impl GizmoManifest {
+    /// Resolve a specific scenario (or the first scenario if `scenarios` is non-empty)
+    /// into a concrete single-scenario manifest for preview, embed, or editing.
+    pub fn resolve_scenario(&self, requested: Option<&str>) -> (Option<String>, GizmoManifest) {
+        if self.scenarios.is_empty() {
+            return (None, self.clone());
+        }
+        let chosen_id = requested
+            .filter(|id| self.scenarios.contains_key(*id))
+            .map(str::to_string)
+            .unwrap_or_else(|| self.scenarios.keys().next().cloned().unwrap());
+        let sc = &self.scenarios[&chosen_id];
+        let resolved = GizmoManifest {
+            name: if sc.name.is_empty() {
+                format!("{} ({chosen_id})", self.name)
+            } else {
+                sc.name.clone()
+            },
+            slug: self.slug.clone(),
+            mode: self.mode.clone(),
+            engine: self.engine.clone(),
+            wasm: self.wasm.clone(),
+            caption: sc.caption.clone(),
+            config: sc.config.clone(),
+            panel_columns: sc.panel_columns.clone().or_else(|| self.panel_columns.clone()),
+            views: sc.views.clone(),
+            controls: sc.controls.clone(),
+            actions: sc.actions.clone(),
+            scenarios: BTreeMap::new(),
+        };
+        (Some(chosen_id), resolved)
+    }
 }
 
 fn default_mode() -> String {
@@ -245,6 +309,12 @@ pub fn init_project(opts: &InitOptions<'_>) -> Result<Vec<PathBuf>, String> {
     } else {
         format!("git = \"{}\"", opts.git_url)
     };
+    let kf_dep = if let Some(cp) = opts.core_path {
+        let kf_path = cp.parent().map(|p| p.join("gizmo-keyframes")).unwrap_or_else(|| cp.to_path_buf());
+        format!("path = \"{}\"", kf_path.display())
+    } else {
+        format!("git = \"{}\"", opts.git_url)
+    };
     let core_features = if use_gpu {
         r#"default-features = false, features = ["gpu"]"#
     } else {
@@ -267,6 +337,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 gizmo-core = {{ {core_dep_common}, {core_features} }}
+gizmo-keyframes = {{ {kf_dep} }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 
@@ -286,6 +357,7 @@ panic = "abort"
 wasm-opt = false
 "#,
         slug = opts.slug,
+        kf_dep = kf_dep,
     );
     let cargo_path = opts.dir.join("Cargo.toml");
     std::fs::write(&cargo_path, cargo_toml).map_err(|e| e.to_string())?;
@@ -297,12 +369,14 @@ wasm-opt = false
         .cloned()
         .unwrap_or_else(|| "active".to_string());
     let gizmo_rs = format!(
-        r#"use gizmo_core::{{Gizmo, State, metrics_json}};
+        r#"use gizmo_core::{{Gizmo, metrics_json}};
+use gizmo_keyframes::{{KeyframeView, State}};
 
 pub struct {struct_name} {{
     time: f32,
     speed: f32,
     amplitude: f32,
+    main_view: KeyframeView,
 }}
 
 impl Default for {struct_name} {{
@@ -317,6 +391,7 @@ impl {struct_name} {{
             time: 0.0,
             speed: 1.0,
             amplitude: 1.0,
+            main_view: KeyframeView::new(),
         }}
     }}
 
@@ -352,13 +427,21 @@ impl Gizmo for {struct_name} {{
         self.time += dt;
     }}
 
-    fn state(&self, view_id: &str) -> Option<State> {{
+    fn configure_view(&mut self, view_id: &str, config: &str) -> Result<Option<String>, String> {{
+        if view_id == "main" {{
+            self.main_view.configure(config)
+        }} else {{
+            Ok(None)
+        }}
+    }}
+
+    fn poll_view(&mut self, view_id: &str, force: bool) -> Option<String> {{
         if view_id != "main" {{
             return None;
         }}
         let mut st = State::new();
         st.set("{primary_key}", self.level());
-        Some(st)
+        self.main_view.poll(&st, force)
     }}
 
     fn metrics(&self) -> Option<String> {{
@@ -448,7 +531,7 @@ mod wasm_entry {{
 use std::env;
 use std::fs;
 
-use gizmo_core::{{Gizmo, Keyframes, KeyQuery}};
+use gizmo_core::Gizmo;
 use gizmo_{snake}::{struct_name};
 
 fn main() {{
@@ -497,41 +580,21 @@ fn main() {{
         }}
     }}
 
+    if let Some(path) = kf_path {{
+        let kf_str = fs::read_to_string(&path).expect("read keyframes");
+        gizmo.configure_view(&view_id, &kf_str).expect("configure_view");
+    }}
+
     if step_dt > 0.0 {{
         for _ in 0..steps {{
             gizmo.step(step_dt);
         }}
     }}
 
-    let state = gizmo.state(&view_id);
-    let state_json: Vec<serde_json::Value> = state
-        .as_ref()
-        .map(|s| {{
-            s.entries
-                .iter()
-                .map(|e| match &e.query {{
-                    KeyQuery::At(c) => serde_json::json!({{ "key": e.key, "coord": c, "weight": e.weight }}),
-                    KeyQuery::Between {{ from, to, t }} => serde_json::json!({{ "key": e.key, "from": from, "to": to, "t": t, "weight": e.weight }}),
-                }})
-                .collect()
-        }})
-        .unwrap_or_default();
-
-    let frame_json = if let Some(path) = kf_path {{
-        let kf_str = fs::read_to_string(&path).expect("read keyframes");
-        let kf = Keyframes::from_json(&kf_str).expect("parse keyframes");
-        let mut frame = kf.base.clone();
-        if let Some(st) = state.as_ref() {{
-            kf.eval_into(st, &mut frame);
-        }}
-        let mut map = serde_json::Map::new();
-        for (k, v) in frame.iter() {{
-            map.insert(k.to_string(), v.to_json());
-        }}
-        serde_json::Value::Object(map)
-    }} else {{
-        serde_json::Value::Null
-    }};
+    let view_patch: serde_json::Value = gizmo
+        .poll_view(&view_id, true)
+        .and_then(|p| serde_json::from_str(&p).ok())
+        .unwrap_or(serde_json::Value::Null);
 
     let metrics: serde_json::Value = gizmo
         .metrics()
@@ -540,8 +603,7 @@ fn main() {{
 
     let out = serde_json::json!({{
         "view": view_id,
-        "state": state_json,
-        "frame": frame_json,
+        "patch": view_patch,
         "metrics": metrics,
     }});
     println!("{{}}", serde_json::to_string_pretty(&out).unwrap());
@@ -557,8 +619,11 @@ fn main() {{
         name: pascal.clone(),
         slug: opts.slug.to_string(),
         mode: opts.mode.to_string(),
+        engine: None,
+        wasm: None,
         caption: format!("{pascal} interactive figure."),
         config: None,
+        panel_columns: None,
         views,
         controls: vec![
             ControlManifest {
@@ -592,6 +657,7 @@ fn main() {{
                 label: "Reset".into(),
             },
         ],
+        scenarios: BTreeMap::new(),
     };
     let manifest_path = opts.dir.join("gizmo.json");
     std::fs::write(
@@ -613,18 +679,37 @@ fn main() {{
 
 /// Generate a clean, ready-to-paste blog embed HTML snippet for `manifest`.
 pub fn render_embed_html(manifest: &GizmoManifest, base_url: &str) -> String {
+    if !manifest.scenarios.is_empty() {
+        let mut out = String::new();
+        for sc_id in manifest.scenarios.keys() {
+            let (_, resolved) = manifest.resolve_scenario(Some(sc_id));
+            out.push_str(&format!("<!-- Scenario: {sc_id} -->\n"));
+            out.push_str(&render_embed_html_with_id(&resolved, base_url, sc_id));
+            out.push('\n');
+        }
+        return out;
+    }
+    render_embed_html_with_id(manifest, base_url, "fig1")
+}
+
+pub fn render_embed_html_with_id(
+    manifest: &GizmoManifest,
+    base_url: &str,
+    instance_id: &str,
+) -> String {
     let base = base_url.trim_end_matches('/');
     let prefix = if base.is_empty() {
         String::new()
     } else {
         format!("{base}/")
     };
-    let gid = format!("{}#fig1", manifest.slug);
+    let gid = format!("{}#{instance_id}", manifest.slug);
 
     let mut views_json = serde_json::Map::new();
     for (vname, v) in &manifest.views {
         if v.kind == "svg" {
             let mut obj = serde_json::Map::new();
+            obj.insert("kind".into(), serde_json::json!("svg"));
             if let Some(svg) = &v.svg {
                 obj.insert("svg".into(), serde_json::json!(format!("{prefix}{svg}")));
             }
@@ -632,6 +717,8 @@ pub fn render_embed_html(manifest: &GizmoManifest, base_url: &str) -> String {
                 obj.insert("keyframes".into(), serde_json::json!(format!("{prefix}{kf}")));
             }
             views_json.insert(vname.clone(), serde_json::Value::Object(obj));
+        } else if v.kind == "timeline" {
+            views_json.insert(vname.clone(), serde_json::json!({ "kind": "timeline" }));
         }
     }
 
@@ -653,12 +740,22 @@ pub fn render_embed_html(manifest: &GizmoManifest, base_url: &str) -> String {
             panels.push_str(&format!(
                 "    <div class=\"gizmo-stage\"{ratio} data-gizmo=\"{gid}\" data-view=\"{vname}\"><canvas class=\"gizmo-canvas\"></canvas></div>\n"
             ));
+        } else if v.kind == "timeline" {
+            panels.push_str(&format!(
+                "    <div class=\"gizmo-panel\"{ratio} data-gizmo=\"{gid}\" data-view=\"{vname}\" data-view-kind=\"timeline\"></div>\n"
+            ));
         } else {
             panels.push_str(&format!(
                 "    <div class=\"gizmo-panel\"{ratio} data-gizmo=\"{gid}\" data-view=\"{vname}\"></div>\n"
             ));
         }
     }
+
+    let panels_style = manifest
+        .panel_columns
+        .as_deref()
+        .map(|cols| format!(" style=\"grid-template-columns: {cols};\""))
+        .unwrap_or_default();
 
     let mut controls = String::new();
     for c in &manifest.controls {
@@ -704,7 +801,7 @@ pub fn render_embed_html(manifest: &GizmoManifest, base_url: &str) -> String {
     };
 
     format!(
-        "<script type=\"application/json\" data-gizmo=\"{gid}\">\n{manifest_json}\n</script>\n<figure class=\"gizmo\">\n  <div class=\"gizmo-panels\">\n{panels}  </div>\n  <div class=\"gizmo-metrics\" data-gizmo=\"{gid}\"></div>\n{controls_block}{noscript}{caption_block}</figure>\n"
+        "<script type=\"application/json\" data-gizmo=\"{gid}\">\n{manifest_json}\n</script>\n<figure class=\"gizmo\">\n  <div class=\"gizmo-panels\"{panels_style}>\n{panels}  </div>\n  <div class=\"gizmo-metrics\" data-gizmo=\"{gid}\"></div>\n{controls_block}{noscript}{caption_block}</figure>\n"
     )
 }
 
@@ -820,7 +917,15 @@ pub fn bundle_project(
     if !skip_wasm && dir.join("Cargo.toml").exists() {
         let pkg_dir = staging.join("pkg");
         let status = Command::new("wasm-pack")
-            .args(["build", "--target", "web", "--release", "--out-dir"])
+            .args([
+                "build",
+                "--target",
+                "web",
+                "--release",
+                "--out-name",
+                "site_wasm",
+                "--out-dir",
+            ])
             .arg(&pkg_dir)
             .current_dir(dir)
             .status()
@@ -959,6 +1064,201 @@ fn add_dir_to_zip(
     Ok(())
 }
 
+/// Options for [`bundle_tar`], producing a mergeable `runtime/` + `engines/` + `instances/` archive.
+#[derive(Clone, Debug, Default)]
+pub struct TarBundleOptions<'a> {
+    pub instance: Option<&'a str>,
+    pub engine: Option<&'a str>,
+    pub no_runtime: bool,
+    pub skip_wasm: bool,
+    pub include_astro: bool,
+}
+
+/// Build a mergeable POSIX `.tar` archive containing:
+/// - `runtime/{gizmo-host.js, gizmo.css}` (unless `no_runtime`)
+/// - `engines/<engine>/pkg/...` (when `Cargo.toml` is present and `!skip_wasm`)
+/// - `instances/<instance>/{gizmo.json, assets/...}`
+///
+/// Unpacking via `tar -xf bundle.tar -C public/gizmos/` merges cleanly into an existing site tree.
+pub fn bundle_tar(
+    dir: &Path,
+    tar_path: &Path,
+    opts: &TarBundleOptions<'_>,
+) -> Result<Vec<u8>, String> {
+    let manifest_path = dir.join("gizmo.json");
+    let mut manifest: GizmoManifest = if manifest_path.exists() {
+        let s = std::fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("Failed to read gizmo.json: {e}"))?;
+        serde_json::from_str(&s).map_err(|e| format!("Invalid gizmo.json: {e}"))?
+    } else {
+        return Err(format!(
+            "No `gizmo.json` found in `{}`. Run `gizmo init` first.",
+            dir.display()
+        ));
+    };
+
+    let engine_name = opts
+        .engine
+        .or(manifest.engine.as_deref())
+        .unwrap_or(&manifest.slug)
+        .to_string();
+    let instance_name = opts.instance.unwrap_or(&manifest.slug).to_string();
+    let wasm_out_name = engine_name.replace('-', "_");
+
+    let staging = std::env::temp_dir().join(format!(
+        "gizmo-tar-staging-{}-{}",
+        instance_name,
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+
+    let mut top_dirs: Vec<&str> = Vec::new();
+    let gizmo_root = if opts.include_astro {
+        staging.join("public").join("gizmos")
+    } else {
+        staging.clone()
+    };
+
+    if !opts.no_runtime {
+        let rt_dir = gizmo_root.join("runtime");
+        std::fs::create_dir_all(&rt_dir).map_err(|e| e.to_string())?;
+        std::fs::write(rt_dir.join("gizmo-host.js"), EMBEDDED_GIZMO_HOST_JS)
+            .map_err(|e| e.to_string())?;
+        std::fs::write(rt_dir.join("gizmo.css"), EMBEDDED_GIZMO_CSS).map_err(|e| e.to_string())?;
+        if !opts.include_astro {
+            top_dirs.push("runtime");
+        }
+    }
+
+    let mut wasm_js_name: Option<String> = None;
+    if !opts.skip_wasm && dir.join("Cargo.toml").exists() {
+        let pkg_dir = gizmo_root.join("engines").join(&engine_name).join("pkg");
+        std::fs::create_dir_all(&pkg_dir).map_err(|e| e.to_string())?;
+
+        let status = Command::new("wasm-pack")
+            .args([
+                "build",
+                "--target",
+                "web",
+                "--release",
+                "--out-name",
+                &wasm_out_name,
+                "--out-dir",
+            ])
+            .arg(&pkg_dir)
+            .current_dir(dir)
+            .status()
+            .map_err(|e| format!("Failed to invoke `wasm-pack`: {e}"))?;
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err("`wasm-pack build` failed".to_string());
+        }
+
+        for junk in [".gitignore", "package.json", "README.md"] {
+            let _ = std::fs::remove_file(pkg_dir.join(junk));
+        }
+
+        if let Ok(entries) = std::fs::read_dir(&pkg_dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if let Some(fname) = p.file_name().and_then(|n| n.to_str()) {
+                    if fname.ends_with(".js") && !fname.ends_with("_bg.js") {
+                        wasm_js_name = Some(fname.to_string());
+                    }
+                    if fname.ends_with(".wasm") {
+                        let _ = Command::new("wasm-opt")
+                            .args([
+                                "-Oz",
+                                "--enable-bulk-memory",
+                                "--enable-nontrapping-float-to-int",
+                                "--enable-sign-ext",
+                                "--enable-mutable-globals",
+                                "--enable-reference-types",
+                                "--enable-multivalue",
+                                "-o",
+                            ])
+                            .arg(&p)
+                            .arg(&p)
+                            .status();
+                    }
+                }
+            }
+        }
+        if !opts.include_astro {
+            top_dirs.push("engines");
+        }
+    }
+
+    let inst_dir = gizmo_root.join("instances").join(&instance_name);
+    std::fs::create_dir_all(inst_dir.join("assets")).map_err(|e| e.to_string())?;
+    manifest.engine = Some(engine_name.clone());
+    if let Some(js_name) = wasm_js_name {
+        manifest.wasm = Some(format!("engines/{engine_name}/pkg/{js_name}"));
+    }
+    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(inst_dir.join("gizmo.json"), manifest_json).map_err(|e| e.to_string())?;
+
+    let src_assets = dir.join("assets");
+    if src_assets.exists() {
+        for entry in std::fs::read_dir(&src_assets).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let p = entry.path();
+            if p.is_file() {
+                let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !fname.ends_with(".src.svg") {
+                    std::fs::copy(&p, inst_dir.join("assets").join(fname))
+                        .map_err(|e| format!("Copy asset {fname}: {e}"))?;
+                }
+            }
+        }
+    }
+    if opts.include_astro {
+        let lib_dir = staging.join("src").join("lib");
+        let comp_dir = staging.join("src").join("components");
+        std::fs::create_dir_all(&lib_dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&comp_dir).map_err(|e| e.to_string())?;
+        std::fs::write(lib_dir.join("gizmo-embed.mjs"), EMBEDDED_ASTRO_EMBED_MJS)
+            .map_err(|e| e.to_string())?;
+        std::fs::write(comp_dir.join("Gizmo.astro"), EMBEDDED_ASTRO_COMPONENT)
+            .map_err(|e| e.to_string())?;
+        top_dirs.push("public");
+        top_dirs.push("src");
+    } else {
+        top_dirs.push("instances");
+    }
+
+    if let Some(parent) = tar_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let abs_tar_path = if tar_path.is_absolute() {
+        tar_path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(tar_path)
+    };
+
+    let status = Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
+        .arg("-cf")
+        .arg(&abs_tar_path)
+        .arg("-C")
+        .arg(&staging)
+        .args(&top_dirs)
+        .status()
+        .map_err(|e| format!("Failed to invoke `tar`: {e}"))?;
+    let _ = std::fs::remove_dir_all(&staging);
+    if !status.success() {
+        return Err("`tar -cf` failed".to_string());
+    }
+
+    std::fs::read(&abs_tar_path)
+        .map_err(|e| format!("Read TAR `{}`: {e}", abs_tar_path.display()))
+}
+
 /// Run the project's native `examples/probe.rs` via `cargo run --quiet --example probe -- ...`.
 pub fn run_probe(dir: &Path, probe_args: &[String]) -> Result<String, String> {
     if !dir.join("examples/probe.rs").exists() {
@@ -980,4 +1280,64 @@ pub fn run_probe(dir: &Path, probe_args: &[String]) -> Result<String, String> {
         ));
     }
     String::from_utf8(output.stdout).map_err(|e| format!("Non-UTF8 probe output: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_tar_creates_runtime_and_instances_layout() {
+        let tmp = std::env::temp_dir().join(format!("gizmo-tar-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("assets")).unwrap();
+        std::fs::write(
+            tmp.join("gizmo.json"),
+            r#"{"name":"Test","slug":"test-fig","mode":"svg","views":{},"controls":[],"actions":[]}"#,
+        )
+        .unwrap();
+        std::fs::write(tmp.join("assets/fig.svg"), "<svg/>").unwrap();
+        std::fs::write(tmp.join("assets/fig.src.svg"), "<svg/>").unwrap();
+
+        let tar_out = tmp.join("out.tar");
+        let bytes = bundle_tar(
+            &tmp,
+            &tar_out,
+            &TarBundleOptions {
+                instance: Some("my-inst"),
+                engine: Some("cmos-replay"),
+                no_runtime: false,
+                skip_wasm: true,
+                include_astro: false,
+            },
+        )
+        .unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("runtime/gizmo-host.js"));
+        assert!(text.contains("runtime/gizmo.css"));
+        assert!(text.contains("instances/my-inst/gizmo.json"));
+        assert!(text.contains("instances/my-inst/assets/fig.svg"));
+        assert!(!text.contains("fig.src.svg"));
+
+        let astro_tar = tmp.join("astro.tar");
+        let astro_bytes = bundle_tar(
+            &tmp,
+            &astro_tar,
+            &TarBundleOptions {
+                instance: Some("my-inst"),
+                engine: Some("cmos-replay"),
+                no_runtime: false,
+                skip_wasm: true,
+                include_astro: true,
+            },
+        )
+        .unwrap();
+        let astro_text = String::from_utf8_lossy(&astro_bytes);
+        assert!(astro_text.contains("public/gizmos/runtime/gizmo-host.js"));
+        assert!(astro_text.contains("public/gizmos/instances/my-inst/gizmo.json"));
+        assert!(astro_text.contains("src/lib/gizmo-embed.mjs"));
+        assert!(astro_text.contains("src/components/Gizmo.astro"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

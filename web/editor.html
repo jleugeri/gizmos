@@ -572,6 +572,7 @@
         <span>gizmo editor</span>
       </div>
       <select id="projectSelect" title="Select gizmo project in workspace" style="display:none"></select>
+      <select id="scenarioSelect" title="Select scenario" style="display:none"></select>
       <select id="presetSelect" title="Select view or asset"></select>
       <div class="sep"></div>
 
@@ -844,6 +845,8 @@
       root: '',
       projects: [],
       activeProject: null,
+      scenarios: [],
+      activeScenario: null,
       wasmJs: null,
       stageMode: 'design',
       presets: [],
@@ -918,8 +921,11 @@
 
     // ---------- Stage Mode (Keyframes vs Live WASM Preview) ----------
     function previewUrlForActiveProject() {
-      const q = state.activeProject ? `?project=${encodeURIComponent(state.activeProject)}` : '';
-      return `/preview${q}`;
+      const params = new URLSearchParams();
+      if (state.activeProject) params.set('project', state.activeProject);
+      if (state.activeScenario) params.set('scenario', state.activeScenario);
+      const q = params.toString();
+      return q ? `/preview?${q}` : '/preview';
     }
 
     function refreshLiveFrame(bustCache = true) {
@@ -965,6 +971,7 @@
           readFormIntoManifest();
           await apiPost('/api/save', {
             project: state.activeProject,
+            scenario: state.activeScenario,
             view: state.currentView || 'main',
             svg: state.svgText,
             keyframes: state.keyframes,
@@ -990,9 +997,13 @@
     $('btnBuildWasm').addEventListener('click', buildAndRunWasm);
 
     // ---------- Initial Project / Preset Loading ----------
-    async function loadProject(projectId = null) {
+    async function loadProject(projectId = null, scenarioId = null) {
       try {
-        const url = projectId ? `/api/project?project=${encodeURIComponent(projectId)}` : '/api/project';
+        const params = new URLSearchParams();
+        if (projectId) params.set('project', projectId);
+        if (scenarioId) params.set('scenario', scenarioId);
+        const q = params.toString();
+        const url = q ? `/api/project?${q}` : '/api/project';
         const res = await fetch(url);
         const data = await res.json();
         state.hasProject = !!data.has_project;
@@ -1000,6 +1011,8 @@
         state.root = data.root || '';
         state.projects = data.projects || [];
         state.activeProject = data.active_project || null;
+        state.scenarios = data.scenarios || [];
+        state.activeScenario = data.active_scenario || null;
         state.wasmJs = data.wasm_js || null;
 
         const projSel = $('projectSelect');
@@ -1015,6 +1028,21 @@
           });
         } else {
           projSel.style.display = 'none';
+        }
+
+        const scSel = $('scenarioSelect');
+        if (state.scenarios.length > 0) {
+          scSel.style.display = '';
+          scSel.innerHTML = '';
+          state.scenarios.forEach((sc) => {
+            const opt = document.createElement('option');
+            opt.value = sc.id;
+            opt.textContent = sc.name || sc.id;
+            if (sc.id === state.activeScenario) opt.selected = true;
+            scSel.appendChild(opt);
+          });
+        } else {
+          scSel.style.display = 'none';
         }
 
         $('workspaceLabel').textContent = state.hasProject
@@ -1085,10 +1113,11 @@
       }
     }
 
-    $('projectSelect').addEventListener('change', (e) => loadProject(e.target.value));
+    $('projectSelect').addEventListener('change', (e) => loadProject(e.target.value, null));
+    $('scenarioSelect').addEventListener('change', (e) => loadProject(state.activeProject, e.target.value));
 
     async function init() {
-      await loadProject(null);
+      await loadProject(null, null);
     }
 
     async function selectViewOrPreset(val) {
@@ -1881,6 +1910,7 @@
       try {
         const res = await apiPost('/api/save', {
           project: state.activeProject,
+          scenario: state.activeScenario,
           view: state.currentView || 'main',
           svg: state.svgText,
           keyframes: state.keyframes,

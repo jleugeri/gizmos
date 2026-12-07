@@ -1,7 +1,9 @@
+mod dev;
 mod eval;
 mod project;
 mod server;
 mod svg_xml;
+mod trace_convert;
 mod validate;
 mod zip;
 
@@ -10,12 +12,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use gizmo_core::{Keyframes, State};
+use gizmo_keyframes::{Keyframes, State};
+use gizmo_timeline::StopMarker;
 
+use crate::dev::run_dev_server;
 use crate::eval::{evaluate_to_json, parse_between_arg, parse_set_arg};
-use crate::project::{DEFAULT_GIT_URL, InitOptions, bundle_project, init_project, run_probe};
+use crate::project::{
+    DEFAULT_GIT_URL, InitOptions, TarBundleOptions, bundle_project, bundle_tar, init_project,
+    run_probe,
+};
 use crate::server::run_editor_server;
 use crate::svg_xml::{apply_frame_to_svg, compile_multilayer_svg, inspect_svg};
+use crate::trace_convert::{ConvertOptions, EdgeDirection, EdgeMarkerSpec, convert_file};
 use crate::validate::{validate_project_dir, validate_svg_keyframes_pair};
 
 fn usage() {
@@ -33,7 +41,14 @@ Usage:
   gizmo probe [project-dir] [--ui k=v]... [--action name]... [--step dt] [--steps N]
                             [--view id] [--config file.json] [--keyframes file.json]
                             [--render-svg out.svg --base-svg base.svg]
-  gizmo bundle [project-dir] [--out <dir>] [--zip <file.zip>] [--base-url <url>] [--no-wasm]
+  gizmo bundle [project-dir] [--out <dir>] [--zip <file.zip>] [--tar <file.tar>]
+                            [--instance <name>] [--engine <name>] [--no-runtime] [--astro]
+                            [--base-url <url>] [--no-wasm]
+  gizmo dev [project-dir] [--port 4173]
+  gizmo convert-trace <input.{{raw,csv,psf}}> [-o <out.trace.json>] [--signals s1,s2]
+                      [--rename src=id]... [--time-col name] [--t-start val] [--t-end val]
+                      [--time-unit s|ms|us|ns|ps] [--max-points N]
+                      [--marker id@t[:label]]... [--edge-marker id:sig:rise|fall:thr]...
   gizmo editor [project-dir] [--port 4173]
 "#
     );
@@ -55,6 +70,8 @@ fn main() -> ExitCode {
         "validate" => cmd_validate(&args[1..]),
         "probe" => cmd_probe(&args[1..]),
         "bundle" => cmd_bundle(&args[1..]),
+        "dev" => cmd_dev(&args[1..]),
+        "convert-trace" => cmd_convert_trace(&args[1..]),
         "editor" => cmd_editor(&args[1..]),
         other => Err(format!("Unknown subcommand `{other}`. Run `gizmo --help`.")),
     };
@@ -381,9 +398,21 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_bundle(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+        println!(
+            "Usage: gizmo bundle [project-dir] [--out <dir>] [--zip <file.zip>] [--tar <file.tar>] \
+[--instance <name>] [--engine <name>] [--no-runtime] [--astro] [--base-url <url>] [--no-wasm]"
+        );
+        return Ok(());
+    }
     let mut dir = PathBuf::from(".");
     let mut out_dir: Option<PathBuf> = None;
     let mut zip_path: Option<PathBuf> = None;
+    let mut tar_path: Option<PathBuf> = None;
+    let mut instance: Option<String> = None;
+    let mut engine: Option<String> = None;
+    let mut no_runtime = false;
+    let mut include_astro = false;
     let mut base_url = String::new();
     let mut skip_wasm = false;
 
@@ -402,6 +431,26 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
                 zip_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--tar" | "-t" if i + 1 < args.len() => {
+                tar_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--instance" if i + 1 < args.len() => {
+                instance = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--engine" if i + 1 < args.len() => {
+                engine = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--no-runtime" => {
+                no_runtime = true;
+                i += 1;
+            }
+            "--astro" => {
+                include_astro = true;
+                i += 1;
+            }
             "--base-url" if i + 1 < args.len() => {
                 base_url = args[i + 1].clone();
                 i += 2;
@@ -411,6 +460,28 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
                 i += 1;
             }
             other => return Err(format!("Unknown flag `{other}` for `gizmo bundle`")),
+        }
+    }
+
+    if let Some(tp) = tar_path.as_deref() {
+        let bytes = bundle_tar(
+            &dir,
+            tp,
+            &TarBundleOptions {
+                instance: instance.as_deref(),
+                engine: engine.as_deref(),
+                no_runtime,
+                skip_wasm,
+                include_astro,
+            },
+        )?;
+        println!(
+            "Bundled TAR: {} ({:.1} KB)",
+            tp.display(),
+            bytes.len() as f64 / 1024.0
+        );
+        if out_dir.is_none() && zip_path.is_none() {
+            return Ok(());
         }
     }
 
@@ -439,6 +510,32 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_dev(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+        println!("Usage: gizmo dev [project-dir] [--port 4173]");
+        return Ok(());
+    }
+    let mut dir = PathBuf::from(".");
+    let mut port = 4173u16;
+    let mut i = 0;
+    if !args.is_empty() && !args[0].starts_with('-') {
+        dir = PathBuf::from(&args[0]);
+        i = 1;
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "--port" | "-p" if i + 1 < args.len() => {
+                port = args[i + 1]
+                    .parse()
+                    .map_err(|_| format!("Invalid port `{}`", args[i + 1]))?;
+                i += 2;
+            }
+            other => return Err(format!("Unknown flag `{other}` for `gizmo dev`")),
+        }
+    }
+    run_dev_server(dir, port)
+}
+
 fn cmd_editor(args: &[String]) -> Result<(), String> {
     let mut dir = PathBuf::from(".");
     let mut port = 4173u16;
@@ -459,4 +556,138 @@ fn cmd_editor(args: &[String]) -> Result<(), String> {
         }
     }
     run_editor_server(dir, port)
+}
+
+fn cmd_convert_trace(args: &[String]) -> Result<(), String> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        println!(
+            "Usage: gizmo convert-trace <input.{{raw,csv,psf}}> [-o <out.trace.json>] \
+[--signals s1,s2] [--rename src=id]... [--time-col name] [--t-start val] [--t-end val] \
+[--time-unit s|ms|us|ns|ps] [--max-points N] [--marker id@t[:label]]... \
+[--edge-marker id:signal:rise|fall:threshold]..."
+        );
+        return Ok(());
+    }
+    let input_path = Path::new(&args[0]);
+    let mut out_path: Option<PathBuf> = None;
+    let mut opts = ConvertOptions {
+        time_unit: "s".into(),
+        max_points: 2000,
+        ..Default::default()
+    };
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--out" if i + 1 < args.len() => {
+                out_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--signals" if i + 1 < args.len() => {
+                let list: Vec<String> = args[i + 1]
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                opts.signals = Some(list);
+                i += 2;
+            }
+            "--rename" if i + 1 < args.len() => {
+                let (src, dst) = args[i + 1]
+                    .split_once('=')
+                    .ok_or_else(|| format!("Invalid --rename `{}` (expected src=id)", args[i + 1]))?;
+                opts.renames.insert(src.trim().to_string(), dst.trim().to_string());
+                i += 2;
+            }
+            "--time-col" if i + 1 < args.len() => {
+                opts.time_col = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--t-start" if i + 1 < args.len() => {
+                opts.t_start = Some(args[i + 1].parse().map_err(|_| "Invalid --t-start float".to_string())?);
+                i += 2;
+            }
+            "--t-end" if i + 1 < args.len() => {
+                opts.t_end = Some(args[i + 1].parse().map_err(|_| "Invalid --t-end float".to_string())?);
+                i += 2;
+            }
+            "--time-unit" if i + 1 < args.len() => {
+                opts.time_unit = args[i + 1].clone();
+                i += 2;
+            }
+            "--max-points" if i + 1 < args.len() => {
+                opts.max_points = args[i + 1]
+                    .parse()
+                    .map_err(|_| "Invalid --max-points integer".to_string())?;
+                i += 2;
+            }
+            "--marker" if i + 1 < args.len() => {
+                let spec = &args[i + 1];
+                let (id, rest) = spec
+                    .split_once('@')
+                    .ok_or_else(|| format!("Invalid --marker `{spec}` (expected id@t[:label])"))?;
+                let (t_str, label) = match rest.split_once(':') {
+                    Some((t_s, lbl)) => (t_s, lbl.to_string()),
+                    None => (rest, id.to_string()),
+                };
+                let t: f32 = t_str
+                    .parse()
+                    .map_err(|_| format!("Invalid timestamp `{t_str}` in --marker"))?;
+                opts.markers.push(StopMarker::new(id, label, t));
+                i += 2;
+            }
+            "--edge-marker" if i + 1 < args.len() => {
+                let parts: Vec<&str> = args[i + 1].splitn(4, ':').collect();
+                if parts.len() != 4 {
+                    return Err(format!(
+                        "Invalid --edge-marker `{}` (expected id:signal:rise|fall:threshold)",
+                        args[i + 1]
+                    ));
+                }
+                let direction = match parts[2] {
+                    "rise" => EdgeDirection::Rise,
+                    "fall" => EdgeDirection::Fall,
+                    other => {
+                        return Err(format!(
+                            "Invalid edge direction `{other}` (expected rise or fall)"
+                        ));
+                    }
+                };
+                let threshold: f32 = parts[3]
+                    .parse()
+                    .map_err(|_| format!("Invalid threshold `{}` in --edge-marker", parts[3]))?;
+                opts.edge_markers.push(EdgeMarkerSpec {
+                    id: parts[0].to_string(),
+                    signal: parts[1].to_string(),
+                    direction,
+                    threshold,
+                });
+                i += 2;
+            }
+            other => return Err(format!("Unknown flag `{other}` for `gizmo convert-trace`")),
+        }
+    }
+
+    let trace = convert_file(input_path, &opts)?;
+    let json = trace.to_json_pretty()? + "\n";
+
+    if let Some(out) = out_path {
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(&out, json).map_err(|e| format!("Failed to write `{}`: {e}", out.display()))?;
+        println!(
+            "Converted {} -> {} ({} channels, {} samples, {} markers)",
+            input_path.display(),
+            out.display(),
+            trace.channels.len(),
+            trace.times.len(),
+            trace.markers.len()
+        );
+    } else {
+        print!("{json}");
+    }
+    Ok(())
 }

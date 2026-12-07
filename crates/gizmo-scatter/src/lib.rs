@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
-    ComputePass, Gizmo, GpuContext, ViewBounds, create_storage_buffer, create_uniform_buffer,
-    metrics_json, workgroups_for,
+    BasicInput, ComputePass, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer,
+    create_uniform_buffer, metrics_json, workgroups_for,
 };
 use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
 
@@ -37,6 +37,7 @@ pub struct ScatterGizmo {
     alpha: f32,
     drag_last: Option<(f32, f32)>,
     pending_reseed: bool,
+    overlay: GpuOverlay,
 }
 
 /// Deterministic fast hash in `[0, 1]` for reproducible particle seeding without pulling in `rand`.
@@ -201,6 +202,7 @@ impl ScatterGizmo {
             alpha: 0.42,
             drag_last: None,
             pending_reseed: false,
+            overlay: GpuOverlay::new(),
         }
     }
 }
@@ -235,27 +237,31 @@ impl Gizmo for ScatterGizmo {
         }
     }
 
-    fn pointer(&mut self, norm_x: f32, norm_y: f32, pressed: bool) {
-        if pressed {
-            if let Some((lx, ly)) = self.drag_last {
-                self.bounds.pan_norm(norm_x - lx, norm_y - ly);
+    fn view_input(&mut self, _view_id: &str, input_json: &str) {
+        match BasicInput::parse(input_json) {
+            Some(BasicInput::Pointer { nx, ny, pressed }) => {
+                if pressed {
+                    if let Some((lx, ly)) = self.drag_last {
+                        self.bounds.pan_norm(nx - lx, ny - ly);
+                    }
+                    self.drag_last = Some((nx, ny));
+                } else {
+                    self.drag_last = None;
+                }
             }
-            self.drag_last = Some((norm_x, norm_y));
-        } else {
-            self.drag_last = None;
+            Some(BasicInput::Wheel { nx, ny, delta_y }) => {
+                let factor = (1.0 + delta_y.clamp(-120.0, 120.0) * 0.0018).clamp(0.75, 1.35);
+                let ratio = self.base_bounds.height() / (self.bounds.height() * factor);
+                if (0.2..=40.0).contains(&ratio) {
+                    self.bounds.zoom_at(nx, ny, factor);
+                }
+            }
+            _ => {}
         }
     }
 
-    fn wheel(&mut self, norm_x: f32, norm_y: f32, delta_y: f32) {
-        let factor = (1.0 + delta_y.clamp(-120.0, 120.0) * 0.0018).clamp(0.75, 1.35);
-        let ratio = self.base_bounds.height() / (self.bounds.height() * factor);
-        if (0.2..=40.0).contains(&ratio) {
-            self.bounds.zoom_at(norm_x, norm_y, factor);
-        }
-    }
-
-    fn bounds(&self) -> Option<ViewBounds> {
-        Some(self.bounds)
+    fn poll_view(&mut self, _view_id: &str, force: bool) -> Option<String> {
+        self.overlay.poll(Some(self.bounds), None, force)
     }
 
     fn metrics(&self) -> Option<String> {
@@ -297,7 +303,7 @@ impl Gizmo for ScatterGizmo {
         gpu.queue().submit(std::iter::once(encoder.finish()));
     }
 
-    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
+    fn render_view_gpu(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         self.plot_pass
             .update_uniforms(gpu, self.bounds, self.point_size, self.alpha);
 

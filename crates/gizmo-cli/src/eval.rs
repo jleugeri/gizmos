@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use gizmo_core::{Frame, Keyframes, State, Value};
+use gizmo_keyframes::{Frame, Keyframes, State, Value};
 use serde_json::{Map, Value as JsonValue};
 
 /// Format a [`Value`] into the exact SVG attribute string produced by `web/gizmo-host.js`.

@@ -3,8 +3,9 @@ mod physics;
 use std::collections::VecDeque;
 
 use gizmo_core::{
-    Gizmo, GpuContext, State, ViewBounds, create_storage_buffer, metrics_json,
+    BasicInput, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer, metrics_json,
 };
+use gizmo_keyframes::{KeyframeView, State};
 use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
 use physics::Arm2dSim;
 
@@ -32,6 +33,8 @@ pub struct Arm2dGizmo {
     seg_bg: wgpu::BindGroup,
     cpu_points: Vec<PlotPoint>,
     bounds: ViewBounds,
+    arm_view: KeyframeView,
+    plot_overlay: GpuOverlay,
 }
 
 impl Arm2dGizmo {
@@ -143,6 +146,8 @@ impl Arm2dGizmo {
             seg_bg,
             cpu_points: Vec::with_capacity(MAX_POINTS),
             bounds: ViewBounds::new(-WINDOW_SECS, 0.0, -180.0, 180.0),
+            arm_view: KeyframeView::new(),
+            plot_overlay: GpuOverlay::new(),
         };
         this.push_sample(true);
         this
@@ -188,45 +193,48 @@ impl Gizmo for Arm2dGizmo {
         }
     }
 
-    fn view_pointer(&mut self, view_id: &str, norm_x: f32, norm_y: f32, pressed: bool) {
-        if view_id == "arm" && pressed {
+    fn configure_view(&mut self, view_id: &str, config: &str) -> Result<Option<String>, String> {
+        if view_id == "arm" {
+            self.arm_view.configure(config)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn view_input(&mut self, view_id: &str, input_json: &str) {
+        if view_id == "arm"
+            && let Some(BasicInput::Pointer { nx, ny, pressed: true }) =
+                BasicInput::parse(input_json)
+        {
             // Map normalized panel coordinates [0,1]^2 (y=0 bottom, y=1 top) into arm workspace
             // SVG viewBox is 400x400 centered at (200,200) with 100 px = 1.0 m.
-            let x_m = (norm_x - 0.5) * 4.0;
-            let y_m = (norm_y - 0.5) * 4.0;
+            let x_m = (nx - 0.5) * 4.0;
+            let y_m = (ny - 0.5) * 4.0;
             let (q1, q2) = self.sim.solve_ik(x_m, y_m);
             self.sim.pid1.setpoint_rad = q1;
             self.sim.pid2.setpoint_rad = q2;
         }
     }
 
-    fn bounds(&self) -> Option<ViewBounds> {
-        Some(self.bounds)
-    }
-
-    fn view_bounds(&self, view_id: &str) -> Option<ViewBounds> {
-        if view_id == "plot" || view_id == "main" {
-            Some(self.bounds)
-        } else {
-            None
+    fn poll_view(&mut self, view_id: &str, force: bool) -> Option<String> {
+        match view_id {
+            "arm" => {
+                let effort1 =
+                    (self.sim.pid1.last_torque.abs() / self.sim.params.tau_max).clamp(0.0, 1.0);
+                let effort2 =
+                    (self.sim.pid2.last_torque.abs() / self.sim.params.tau_max).clamp(0.0, 1.0);
+                let mut st = State::new();
+                st.set("shoulder", self.sim.q1.to_degrees())
+                    .set("elbow", self.sim.q2.to_degrees())
+                    .set("target_shoulder", self.sim.pid1.setpoint_rad.to_degrees())
+                    .set("target_elbow", self.sim.pid2.setpoint_rad.to_degrees())
+                    .between("effort1", "idle", "peak", effort1)
+                    .between("effort2", "idle", "peak", effort2);
+                self.arm_view.poll(&st, force)
+            }
+            "plot" | "main" => self.plot_overlay.poll(Some(self.bounds), None, force),
+            _ => None,
         }
-    }
-
-    fn state(&self, view_id: &str) -> Option<State> {
-        if view_id != "arm" {
-            return None;
-        }
-        let effort1 = (self.sim.pid1.last_torque.abs() / self.sim.params.tau_max).clamp(0.0, 1.0);
-        let effort2 = (self.sim.pid2.last_torque.abs() / self.sim.params.tau_max).clamp(0.0, 1.0);
-
-        let mut st = State::new();
-        st.set("shoulder", self.sim.q1.to_degrees())
-            .set("elbow", self.sim.q2.to_degrees())
-            .set("target_shoulder", self.sim.pid1.setpoint_rad.to_degrees())
-            .set("target_elbow", self.sim.pid2.setpoint_rad.to_degrees())
-            .between("effort1", "idle", "peak", effort1)
-            .between("effort2", "idle", "peak", effort2);
-        Some(st)
     }
 
     fn metrics(&self) -> Option<String> {
@@ -257,7 +265,7 @@ impl Gizmo for Arm2dGizmo {
         }
     }
 
-    fn render_view(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
+    fn render_view_gpu(&mut self, _view_id: &str, gpu: &GpuContext, view: &wgpu::TextureView) {
         let seg_count = self.rebuild_segments();
         if !self.cpu_points.is_empty() {
             gpu.queue()

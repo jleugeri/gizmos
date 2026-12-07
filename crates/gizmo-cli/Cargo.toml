@@ -11,5 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 gizmo-core = { path = "../gizmo-core", default-features = false }
+gizmo-keyframes = { path = "../gizmo-keyframes" }
+gizmo-timeline = { path = "../gizmo-timeline" }
 serde.workspace = true
 serde_json.workspace = true

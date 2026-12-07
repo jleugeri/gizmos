@@ -33,23 +33,15 @@ cp \
   web/assets/dpc-coincidence1.network.json \
   web/assets/dpc-coincidence1-neuron.svg \
   web/assets/dpc-coincidence1-neuron.keyframes.json \
-  web/assets/dpc-coincidence1-timeline.svg \
-  web/assets/dpc-coincidence1-timeline.keyframes.json \
   web/assets/dpc-coincidence2.network.json \
   web/assets/dpc-coincidence2-neuron.svg \
   web/assets/dpc-coincidence2-neuron.keyframes.json \
-  web/assets/dpc-coincidence2-timeline.svg \
-  web/assets/dpc-coincidence2-timeline.keyframes.json \
   web/assets/dpc-sequence1.network.json \
   web/assets/dpc-sequence1-neuron.svg \
   web/assets/dpc-sequence1-neuron.keyframes.json \
-  web/assets/dpc-sequence1-timeline.svg \
-  web/assets/dpc-sequence1-timeline.keyframes.json \
   web/assets/dpc-sequence2.network.json \
   web/assets/dpc-neuron.svg \
   web/assets/dpc-neuron.keyframes.json \
-  web/assets/dpc-timeline.svg \
-  web/assets/dpc-timeline.keyframes.json \
   "$OUT/assets/"
 
 cat > "$OUT/index.html" <<'EOF'
@@ -79,8 +71,8 @@ cat > "$OUT/index.html" <<'EOF'
     "config": "assets/dpc-sequence2.network.json",
     "export": true,
     "views": {
-      "neuron":   { "svg": "assets/dpc-neuron.svg",   "keyframes": "assets/dpc-neuron.keyframes.json" },
-      "timeline": { "svg": "assets/dpc-timeline.svg", "keyframes": "assets/dpc-timeline.keyframes.json" }
+      "neuron":   { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
+      "timeline": { "kind": "timeline" }
     }
   }
   </script>

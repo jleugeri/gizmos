@@ -1,271 +1,157 @@
 # gizmos
 
-Framework-free Rust + WGSL (`wgpu`) and SVG keyframe visualizations compiled to WebAssembly (`wasm-pack`) and embedded in static sites with plain HTML/CSS.
+Framework-free Rust + SVG/Timeline/WebGPU interactive figures compiled to WebAssembly and embedded cleanly in static sites or Astro blogs.
 
-## Repository Layout
+## Architecture
 
-```text
-crates/
-  gizmo-core/         Core engine: Gizmo trait, shared WebGPU runtime/context,
-                      FullscreenPass, ComputePass, DoubleBuffer,
-                      Rust Keyframes/Key/Frame/State/Value engine, and wasm-bindgen bridge.
-  gizmo-cli/          Native-only `gizmo` CLI + localhost visual editor server (never baked into WASM)
-  gizmo-plot/         Optional GPU plotting crate: InstancedPlotPass (Scatter / Segments), PlotPoint.
-  gizmo-dpc/          Example: DPC event simulator (WebGPU and pure-SVG JSON-configured versions)
-  gizmo-arm2d/        Example: 2-DOF PID robot arm (SVG keyframes + GPU segment plot)
-  gizmo-domain-color/ Example: complex domain coloring (fragment shader)
-  gizmo-wave2d/       Example: 2D damped wave equation (compute + fragment)
-  gizmo-scatter/      Example: 50k-particle dynamical flow (compute + SDF scatter)
-  site-wasm/          Feature-gated WASM entry crate for the gallery and standalone exports
-web/
-  gizmo.css           Engine stylesheet (responsive layout, light/dark, print)
-  gizmo-host.js       Engine host runtime (manifest loader, DOM bindings, SVG applier, axes, export)
-  editor.html         Interactive browser editor served by `gizmo editor`
-  keyframe-preview.html Standalone SVG keyframe scrubber (no Rust compile required)
-  assets/             Example SVGs, *.keyframes.json, and network JSON configs
-  index.html          Gallery of all examples
-  dpc.html            Multi-embed article example (4 instances sharing one WASM module)
-tools/
-  svg_keyframes.py    Compile multi-layer Inkscape SVGs into runtime `.svg` + `.keyframes.json`
-  new_gizmo.py        Scaffold a new gizmo crate (`svg`, `gpu`, or `hybrid`) or blog module
-scripts/
-  build-gallery.sh    Build full gallery WASM into `web/pkg/`
-  build-dpc.sh        Build standalone DPC-only bundle into `dist/dpc/`
-skills/
-  create-gizmo/       Cross-agent skill (`SKILL.md`) for Antigravity, Claude Code, etc.
-```
+`gizmos` separates **engines** (compiled Rust → WASM), **instances** (pure-data `gizmo.json` + SVG/keyframe/trace assets), and **viewers** (pluggable JS modules in `web/gizmo-host.js`):
+
+| Crate / Path | Role |
+| :--- | :--- |
+| `crates/gizmo-core` | Open View Protocol (`Gizmo` trait: `configure_view`, `poll_view`, `view_input`, `view_buffer_f32`), `ViewBounds`, `GpuOverlay`, `GizmoHandle` WASM bridge, WebGPU helpers. |
+| `crates/gizmo-keyframes` | `Keyframes`, `State`, `Frame`, and `KeyframeView` controller for authored SVGs. |
+| `crates/gizmo-timeline` | `Playhead` + `StopMarker` state machine, `TimelineScene`, `TimelineView`, and `TraceSet` for finite/rolling timelines and waveforms. |
+| `crates/gizmo-plot` | Optional instanced WebGPU scatter & segment plotting (`InstancedPlotPass`). |
+| `crates/gizmo-cli` | Native-only `gizmo` CLI (`init`, `dev`, `editor`, `compile-svg`, `convert-trace`, `validate`, `probe`, `bundle`). |
+| `integrations/astro/` | Optional Astro embed helper (`gizmo-embed.mjs`) and `<Gizmo />` component (`Gizmo.astro`). |
+| `web/` | `gizmo-host.js` (`registerViewer` with built-in `"svg"`, `"timeline"`, `"gpu"`), `gizmo.css`, gallery & PoC pages. |
 
 ---
 
-## Quickstart: `gizmo` CLI & Visual Editor
+## Tutorial: Creating, Developing, and Deploying a Gizmo
 
-`crates/gizmo-cli` installs a standalone native `gizmo` binary (never linked into WASM gizmos) for scaffolding, inspecting SVGs, evaluating keyframes headlessly, launching the browser editor, and exporting drop-in `.zip` bundles:
+### 1. Install the `gizmo` CLI
+
+Prerequisites: `rustup target add wasm32-unknown-unknown`, `wasm-pack`, and `binaryen` (`wasm-opt`).
 
 ```bash
-# Install once onto PATH
 cargo install --path crates/gizmo-cli
+```
 
-# From any folder, scaffold a new standalone gizmo (depends on gizmo-core via Git URL)
+### 2. Scaffold a Project & Prepare Assets
+
+Create a standalone gizmo project (pure SVG/timeline by default, or `--mode gpu` / `--mode hybrid` for WebGPU):
+
+```bash
 gizmo init my-widget --mode svg --svg artwork.svg
 cd my-widget
-
-# Launch the interactive browser editor backed by the Rust CLI engine
-gizmo editor . --port 4173
-
-# Headless checks (for CI or AI agents, no browser required)
-gizmo inspect assets/my-widget.svg
-gizmo eval assets/my-widget.keyframes.json --set active=0.5
-gizmo render-svg assets/my-widget.svg assets/my-widget.keyframes.json --set active=1.0 -o out.svg
-gizmo probe --ui speed=2.0 --step 0.5 --keyframes assets/my-widget.keyframes.json
-gizmo validate --test
-
-# Build WASM + assets + embed.html into a drop-in .zip bundle
-gizmo bundle --zip dist/my-widget.zip --base-url /gizmos/my-widget
 ```
 
-For AI agents (Antigravity, Claude Code, etc.), see `AGENTS.md`, `CLAUDE.md`, and `skills/create-gizmo/SKILL.md`.
+Generate runtime assets using the offline compilers (never linked into WASM):
+- **Inkscape multi-layer SVG**: `gizmo compile-svg assets/my-widget.src.svg -o assets/my-widget`
+- **Circuit simulation waveforms (`.csv`, SPICE `.raw`, PSF ASCII)**:
+  ```bash
+  gizmo convert-trace sim.raw -o assets/my-widget.trace.json \
+    --time-unit ns --max-points 2000 --edge-marker clk_rise:v(clk):rise:0.9
+  ```
+- **Schematics (`cmos-gizmos`)**: `schem` exports compatible `assets/<slug>.svg` + `assets/<slug>.keyframes.json` keyed by SPICE signal names.
 
----
+### 3. Implement the Rust Engine (`trait Gizmo`)
 
-## Using `gizmos` to Build a New Gizmo for Your Blog
+In `src/my_widget.rs`, own your simulation state plus any view controllers (`KeyframeView`, `TimelineView`, `Playhead`) and wire them to `Gizmo`:
 
-The recommended setup keeps **one** small Rust crate inside your blog repo (`gizmos-src/`) so all blog posts share a single cached `.wasm` bundle, while depending on `gizmo-core` from this repo by Git tag.
+```rust
+impl Gizmo for MyWidget {
+    fn configure_view(&mut self, view_id: &str, config: &str) -> Result<Option<String>, String> {
+        match view_id {
+            "main" => self.main_view.configure(config),
+            _ => Ok(None),
+        }
+    }
 
-### 1. One-Time Blog Setup
+    fn poll_view(&mut self, view_id: &str, force: bool) -> Option<String> {
+        match view_id {
+            "main" => self.main_view.poll(&self.build_state(), force),
+            "timeline" => self.timeline.poll(self.playhead.t, force),
+            _ => None,
+        }
+    }
 
-Create a `gizmos-src/` crate in your blog repo and copy the two engine host files (`web/gizmo.css` and `web/gizmo-host.js`) into your blog's static assets folder (e.g. `static/gizmos/`):
+    fn view_input(&mut self, view_id: &str, input_json: &str) {
+        // Forward pointer/wheel or TimelineView actions
+    }
+
+    fn step(&mut self, dt: f32) {
+        self.playhead.step(dt);
+    }
+}
+```
+
+Declare views (`"svg"`, `"timeline"`, or `"gpu"`), sliders (`controls`), and buttons (`actions`) in `gizmo.json`.
+
+### 4. Fast Live-Reload Dev Loop (`gizmo dev`)
+
+Run the live dev server inside your gizmo project:
+
+```bash
+gizmo dev --port 4173
+```
+
+`gizmo dev` does **not** hook into `cargo` itself; it runs an independent watcher around `wasm-pack build --dev` and `compile_multilayer_svg` on `Cargo.toml`, `src/**/*.rs`, `gizmo.json`, and `assets/**`, serving the live figure at `http://127.0.0.1:4173/`, showing inline compiler errors if a build fails, and reloading the browser automatically on success.
+
+You can also run headless checks at any time:
+
+```bash
+gizmo validate --test
+gizmo probe --ui speed=2.0 --step 0.1 --steps 5 --keyframes assets/my-widget.keyframes.json
+```
+
+### 5. Bundle as a Mergeable `.tar` Archive
+
+Package a release WASM build + assets into a mergeable `.tar` archive:
+
+```bash
+# Standard static site (unpack into public/gizmos/):
+gizmo bundle --tar dist/my-widget.tar
+tar -xf dist/my-widget.tar -C /path/to/site/public/gizmos/
+
+# Astro site (includes src/components/Gizmo.astro + src/lib/gizmo-embed.mjs):
+gizmo bundle --tar dist/my-widget.tar --astro
+tar -xf dist/my-widget.tar -C /path/to/astro-site/
+```
+
+This produces a shared layout where multiple instances can reuse one compiled engine:
 
 ```text
-your-blog/
-├── gizmos-src/
-│   ├── Cargo.toml
-│   └── src/
-│       └── lib.rs
-└── static/gizmos/
-    ├── gizmo.css
-    ├── gizmo-host.js
-    ├── pkg/               # compiled WASM output (shared across all posts)
-    └── assets/            # per-post SVGs, *.keyframes.json, configs
+public/gizmos/
+├── runtime/{gizmo-host.js, gizmo.css}
+├── engines/<engine>/pkg/{<engine>.js, <engine>_bg.wasm}
+└── instances/<instance>/{gizmo.json, assets/...}
 ```
 
-`gizmos-src/Cargo.toml`:
-```toml
-[package]
-name = "blog-gizmos"
-version = "0.1.0"
-edition = "2024"
-
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-gizmo-core = { git = "https://github.com/<you>/gizmos", tag = "v0.1.0", features = ["wasm"] }
-# Optional, if you use GPU scatter/line plots:
-# gizmo-plot = { git = "https://github.com/<you>/gizmos", tag = "v0.1.0" }
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
-
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-panic = "abort"
-
-[package.metadata.wasm-pack.profile.release]
-wasm-opt = false
-```
-
-`gizmos-src/src/lib.rs`:
-```rust
-mod pendulum;
-
-use gizmo_core::wasm::{GizmoHandle, create_gizmo_with, create_svg_gizmo_with};
-use wasm_bindgen::prelude::*;
-
-#[wasm_bindgen]
-pub async fn create_gizmo(
-    name: String,
-    view_id: Option<String>,
-    canvas: Option<web_sys::HtmlCanvasElement>,
-) -> Result<GizmoHandle, JsValue> {
-    match (name.as_str(), canvas) {
-        ("pendulum", None) => create_svg_gizmo_with(|| Ok(Box::new(pendulum::PendulumGizmo::new()))),
-        // WebGPU gizmos receive `Some(c)`:
-        // ("wave", Some(c)) => create_gizmo_with(view_id.unwrap_or_else(|| "main".into()), c, |gpu| Ok(Box::new(wave::WaveGizmo::new(gpu)))).await,
-        (other, _) => Err(JsValue::from_str(&format!("Unknown gizmo '{other}'"))),
-    }
-}
-```
-
-### 2. Scaffold a New Gizmo
-
-From this repo, run the scaffolder targeting your blog crate:
+To add another data-only instance using an already-deployed engine (without recompiling WASM or overwriting `runtime/`):
 
 ```bash
-uv run tools/new_gizmo.py pendulum --mode svg --standalone ../your-blog/gizmos-src
+gizmo bundle --tar dist/nand-gate.tar --engine cmos-replay --instance nand-gate --no-wasm --no-runtime
 ```
 
-(`--mode` supports `svg`, `gpu`, or `hybrid`. Omit `--standalone` to scaffold a workspace crate under `crates/gizmo-<name>`.)
+### 6. Embed in Astro or Markdown
 
-This creates `src/pendulum.rs`, a starter multi-layer Inkscape file `assets/pendulum.src.svg`, and pre-compiled `assets/pendulum.svg` + `assets/pendulum.keyframes.json`.
+Add `gizmo: true` in a post's frontmatter (so the layout loads `/gizmos/runtime/gizmo.css` and `/gizmos/runtime/gizmo-host.js`), then embed by instance name:
 
-### 3. Draw & Compile SVG Keyframes in Inkscape
-
-Open `pendulum.src.svg` in Inkscape:
-- Put resting artwork on normal layers (e.g. `base`, `labels`). Give every animated object a stable `inkscape:label` (Object Properties → Label).
-- For each animation stop, create a layer named `key:<key_name>:<stop_name>=<coord>` (e.g. `key:active:on=1` or `key:angle:pos90=90`).
-- Duplicate (`Ctrl+D`) **only** the elements that change into that layer and restyle/move/rotate them normally in Inkscape.
-- If a key has only one stop (e.g. `key:active:on=1`), a `"base"` stop at `coord = 0.0` is synthesized automatically from the `base` layer.
-
-Compile the Inkscape file into a clean runtime SVG + keyframes JSON:
-
-```bash
-uv run tools/svg_keyframes.py ../your-blog/static/gizmos/assets/pendulum.src.svg \
-  -o ../your-blog/static/gizmos/assets/pendulum
-```
-
-Preview and scrub every key interactively before compiling Rust by opening `web/keyframe-preview.html` (via local HTTP server) and loading the exported `.svg` + `.keyframes.json`.
-
-### 4. Implement the Simulation (`Gizmo` Trait)
-
-Implement only the hooks your gizmo needs in `src/pendulum.rs`:
-
-| Method | Purpose |
-| :--- | :--- |
-| `set_ui_value(&mut self, name, val)` | Receive slider/checkbox/select changes from `[data-ui-value]`. |
-| `get_ui_value(&self, name) -> Option<f32>` | Optional: sync values back to DOM sliders after canvas/SVG drags. |
-| `load_config(&mut self, json)` | Optional: load per-instance JSON from manifest `"config"`. |
-| `action(&mut self, name)` | Handle button clicks (`data-action="..."`). |
-| `step(&mut self, dt)` | Advance CPU simulation once per frame. |
-| `step_gpu(&mut self, gpu, dt)` | Optional: advance GPU compute passes once per frame. |
-| `state(&self, view_id) -> Option<State>` | Return key coordinates for an SVG view; Rust evaluates `Keyframes` and flushes only dirty parameters. |
-| `render_view(&mut self, view_id, gpu, target)` | Optional: draw a named WebGPU `<canvas>` view. |
-| `view_pointer` / `view_wheel` | Handle pointer drags (`(nx, ny) ∈ [0,1]²`, `y=0` bottom) and scroll zoom per view. |
-| `view_bounds` / `view_overlay_svg` | Optional: world bounds for SVG axes on WebGPU views, or dynamic SVG markup for `[data-dynamic-layer]`. |
-| `metrics(&self)` | Optional: KPI readout strip via `gizmo_core::metrics_json(...)`. |
-
-### 5. Build the WASM Bundle
-
-Compile your blog's `gizmos-src/` crate into `static/gizmos/pkg/` and optimize with standard browser-supported WebAssembly features (do **not** pass `--all-features` to `wasm-opt`):
-
-```bash
-wasm-pack build gizmos-src --target web --release --out-dir ../static/gizmos/pkg
-
-wasm-opt -Oz \
-  --enable-bulk-memory \
-  --enable-nontrapping-float-to-int \
-  --enable-sign-ext \
-  --enable-mutable-globals \
-  --enable-reference-types \
-  --enable-multivalue \
-  -o static/gizmos/pkg/blog_gizmos_bg.wasm \
-     static/gizmos/pkg/blog_gizmos_bg.wasm
-```
-
-If the output filename is not `site_wasm.js`, add `<meta name="gizmo-wasm" content="/gizmos/pkg/blog_gizmos.js">` to your blog post `<head>` (or call `setWasmUrl(...)`).
-
-### 6. Embed in a Blog Post
-
-Load `gizmo.css` and `gizmo-host.js` once on posts that use gizmos, declare a central manifest (`<script type="application/json" data-gizmo="type#id">` or `defineGizmo(...)`), and place views, metrics, and controls anywhere in the article:
-
-```html
-<link rel="stylesheet" href="/gizmos/gizmo.css">
-<meta name="gizmo-wasm" content="/gizmos/pkg/blog_gizmos.js">
-<script type="module" src="/gizmos/gizmo-host.js"></script>
-
-<script type="application/json" data-gizmo="pendulum#fig1">
-{
-  "export": true,
-  "views": {
-    "pendulum": {
-      "svg": "/gizmos/assets/pendulum.svg",
-      "keyframes": "/gizmos/assets/pendulum.keyframes.json"
-    }
-  }
-}
-</script>
-
-<figure class="gizmo">
-  <div class="gizmo-panel" data-gizmo="pendulum#fig1" data-view="pendulum"></div>
-  <div class="gizmo-metrics" data-gizmo="pendulum#fig1"></div>
-  <div class="gizmo-controls" data-gizmo="pendulum#fig1">
-    <label>Speed <input type="range" data-ui-value="speed" min="0" max="4" step="0.1" value="1"></label>
-    <button type="button" data-action="pause">Pause</button>
-    <button type="button" data-action="reset">Reset</button>
-  </div>
-</figure>
-```
-
-Multiple views (both SVG and WebGPU) can share the same `data-gizmo="type#id"` even when separated by paragraphs of prose; `IntersectionObserver` pauses off-screen instances automatically.
-
-### HTML Attribute Reference
-- `data-gizmo="<type>#<id>"` (or `data-gizmo="<type>"` on a single container): links views, metrics, controls, and manifest to one Rust `Gizmo` instance.
-- `data-view="<id>"`: names an SVG view or WebGPU view (containing `<canvas class="gizmo-canvas">`).
-- `data-ui-value="<name>"`: binds `<input>` / `<select>` to `set_ui_value` and `get_ui_value` (optional `data-unit="ms"` formats slider readouts).
-- `data-action="<name>"`: binds `<button>` to `action` (`pause` and `reset` also update host state).
-- `data-zoom="true"` / `data-export="true"` / `data-poster="<url>"`: enable wheel zoom, PNG/WebM/SVG export, or WebGPU fallback image (also configurable in the central manifest).
+- **In `.astro` / `.mdx`**:
+  ```astro
+  import Gizmo from '../../components/Gizmo.astro';
+  <Gizmo instance="my-widget" scenario="default" />
+  ```
+- **In `.md`** (with `remarkGizmoEmbed` wired in `astro.config.mjs`):
+  ```html
+  <gizmo-embed instance="my-widget" scenario="default" />
+  ```
 
 ---
 
 ## Developing This Repository Locally
 
-Prerequisites: `rustup target add wasm32-unknown-unknown`, `wasm-pack`, `binaryen` (`wasm-opt`), and `uv`.
-
 ```bash
-# Rust tests & clippy
+# Run all workspace tests
 cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
 
-# Python tool tests
-uv run python -m unittest discover -s tools -v
+# Check pure-SVG builds (no wgpu)
+cargo check -p gizmo-core --no-default-features
+cargo check -p gizmo-dpc --no-default-features
 
-# Build full gallery into web/pkg/
+# Build gallery & DPC WASM bundles
 ./scripts/build-gallery.sh
-
-# Build standalone DPC-only blog bundle into dist/dpc/
 ./scripts/build-dpc.sh
-
-# Serve gallery or keyframe previewer locally
-uv run python -m http.server 8080 --directory web
 ```

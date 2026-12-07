@@ -4,7 +4,6 @@ pub mod compute;
 pub mod fullscreen;
 #[cfg(feature = "gpu")]
 pub mod gpu;
-pub mod keyframes;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
@@ -16,10 +15,11 @@ pub use compute::{
 pub use fullscreen::FullscreenPass;
 #[cfg(feature = "gpu")]
 pub use gpu::{GpuContext, GpuRuntime};
-pub use keyframes::{Frame, Key, KeyQuery, Keyframes, State, StateEntry, Value};
+
+use serde::{Deserialize, Serialize};
 
 /// 2D world-space coordinate bounds shared between GPU shaders and SVG axes.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ViewBounds {
     pub x_min: f32,
     pub x_max: f32,
@@ -75,6 +75,82 @@ impl ViewBounds {
     }
 }
 
+/// Standard pointer/wheel/resize input events sent by `"svg"` and `"gpu"` viewers.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BasicInput {
+    Pointer { nx: f32, ny: f32, pressed: bool },
+    Wheel { nx: f32, ny: f32, delta_y: f32 },
+    Resize { width: f32, height: f32 },
+}
+
+impl BasicInput {
+    pub fn parse(json: &str) -> Option<Self> {
+        serde_json::from_str(json).ok()
+    }
+}
+
+/// Dirty-checked overlay state helper for WebGPU canvas views (`bounds` + custom `overlay_svg`).
+#[derive(Debug, Clone, Default)]
+pub struct GpuOverlay {
+    viewport: (f32, f32),
+    last_bounds: Option<ViewBounds>,
+    last_svg: Option<String>,
+    initialized: bool,
+}
+
+impl GpuOverlay {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_viewport(&mut self, width: f32, height: f32) {
+        self.viewport = (width, height);
+    }
+
+    pub fn viewport(&self) -> (f32, f32) {
+        self.viewport
+    }
+
+    /// Emit `{"bounds": ..., "overlay_svg": ...}` only when either field changed or `force` is true.
+    pub fn poll(
+        &mut self,
+        bounds: Option<ViewBounds>,
+        overlay_svg: Option<String>,
+        force: bool,
+    ) -> Option<String> {
+        let bounds_changed = !self.initialized || self.last_bounds != bounds;
+        let svg_changed = !self.initialized || self.last_svg != overlay_svg;
+        if !force && !bounds_changed && !svg_changed {
+            return None;
+        }
+        self.last_bounds = bounds;
+        self.last_svg = overlay_svg.clone();
+        self.initialized = true;
+
+        let mut obj = serde_json::Map::new();
+        if force || bounds_changed {
+            obj.insert(
+                "bounds".to_string(),
+                match bounds {
+                    Some(b) => serde_json::to_value(b).unwrap_or(serde_json::Value::Null),
+                    None => serde_json::Value::Null,
+                },
+            );
+        }
+        if force || svg_changed {
+            obj.insert(
+                "overlay_svg".to_string(),
+                match overlay_svg {
+                    Some(s) => serde_json::Value::String(s),
+                    None => serde_json::Value::Null,
+                },
+            );
+        }
+        serde_json::to_string(&serde_json::Value::Object(obj)).ok()
+    }
+}
+
 /// Format `(label, value)` KPI items into JSON for `Gizmo::metrics`.
 pub fn metrics_json(items: &[(&str, &str)]) -> String {
     let entries: Vec<serde_json::Value> = items
@@ -84,90 +160,61 @@ pub fn metrics_json(items: &[(&str, &str)]) -> String {
     serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string())
 }
 
-/// Core trait implemented by every interactive gizmo.
+/// Core trait implemented by every interactive gizmo using the open View Protocol.
 pub trait Gizmo {
-    /// Set a scalar UI control value (`data-ui-value="<name>"`).
-    fn set_ui_value(&mut self, name: &str, value: f32);
-
-    /// Read back a UI control value if Rust updated it internally (e.g. via canvas/SVG drag).
-    fn get_ui_value(&self, _name: &str) -> Option<f32> {
-        None
-    }
-
     /// Load a per-instance JSON config (`data-config` or `.gizmo-config`).
     fn load_config(&mut self, _json: &str) -> Result<(), String> {
         Ok(())
     }
 
-    /// Handle discrete button actions (`data-action="<name>"`).
-    fn action(&mut self, _name: &str) {}
+    /// Set a scalar UI control value (`data-ui-value="<name>"`).
+    fn set_ui_value(&mut self, _name: &str, _value: f32) {}
 
-    /// Normalized pointer coordinates in `[0, 1]²` (`y = 0` bottom, `y = 1` top).
-    fn pointer(&mut self, _norm_x: f32, _norm_y: f32, _pressed: bool) {}
-
-    /// Scroll wheel event at normalized `(norm_x, norm_y)`.
-    fn wheel(&mut self, _norm_x: f32, _norm_y: f32, _delta_y: f32) {}
-
-    /// Called after a single-canvas gizmo's surface is resized to non-zero physical pixels.
-    #[cfg(feature = "gpu")]
-    fn resize(&mut self, _gpu: &GpuContext, _width: u32, _height: u32) {}
-
-    /// Per-view resize hook (defaults to [`Gizmo::resize`]).
-    #[cfg(feature = "gpu")]
-    fn view_resize(&mut self, _view_id: &str, gpu: &GpuContext, width: u32, height: u32) {
-        self.resize(gpu, width, height);
-    }
-
-    /// Optional world-space bounds for synchronized SVG axes and crosshair.
-    fn bounds(&self) -> Option<ViewBounds> {
+    /// Read back a UI control value if Rust updated it internally (e.g. via canvas/SVG drag or playback).
+    fn get_ui_value(&self, _name: &str) -> Option<f32> {
         None
     }
+
+    /// Handle discrete button actions (`data-action="<name>"`).
+    fn action(&mut self, _name: &str) {}
 
     /// Optional JSON KPI strip produced by [`metrics_json`].
     fn metrics(&self) -> Option<String> {
         None
     }
 
-    /// Optional custom SVG inner markup for `.gizmo-overlay` or `[data-dynamic-layer]`.
-    fn overlay_svg(&self, _width: f32, _height: f32) -> Option<String> {
-        None
-    }
-
-    /// Optional keyframe [`State`] for a named view, evaluated against that view's [`Keyframes`] in Rust.
-    fn state(&self, _view_id: &str) -> Option<State> {
-        None
-    }
-
-    /// Per-view pointer hook (defaults to [`Gizmo::pointer`]).
-    fn view_pointer(&mut self, _view_id: &str, norm_x: f32, norm_y: f32, pressed: bool) {
-        self.pointer(norm_x, norm_y, pressed);
-    }
-
-    /// Per-view wheel hook (defaults to [`Gizmo::wheel`]).
-    fn view_wheel(&mut self, _view_id: &str, norm_x: f32, norm_y: f32, delta_y: f32) {
-        self.wheel(norm_x, norm_y, delta_y);
-    }
-
-    /// Per-view world bounds (defaults to [`Gizmo::bounds`]).
-    fn view_bounds(&self, _view_id: &str) -> Option<ViewBounds> {
-        self.bounds()
-    }
-
-    /// Per-view custom SVG overlay (defaults to [`Gizmo::overlay_svg`]).
-    fn view_overlay_svg(&self, _view_id: &str, width: f32, height: f32) -> Option<String> {
-        self.overlay_svg(width, height)
-    }
-
     /// Advance CPU simulation state once per frame by `dt` seconds.
     fn step(&mut self, _dt: f32) {}
 
-    /// Advance GPU compute state once per frame by `dt` seconds (called only if ≥ 1 WebGPU view is attached).
+    /// View-specific setup (e.g. keyframes JSON, timeline config); returns optional init JSON for JS.
+    fn configure_view(&mut self, _view_id: &str, _config: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    /// Deliver a JSON input event from a browser viewer to `view_id`.
+    fn view_input(&mut self, _view_id: &str, _input_json: &str) {}
+
+    /// Produce a dirty-checked JSON patch for `view_id` (or `None` if unchanged).
+    fn poll_view(&mut self, _view_id: &str, _force: bool) -> Option<String> {
+        None
+    }
+
+    /// Optional zero-copy bulk float channel (e.g. large waveform sample arrays without JSON parsing).
+    fn view_buffer_f32(&self, _view_id: &str, _channel: &str) -> Option<&[f32]> {
+        None
+    }
+
+    /// Advance GPU compute state once per frame by `dt` seconds (called only if >= 1 WebGPU view is attached).
     #[cfg(feature = "gpu")]
     fn step_gpu(&mut self, _gpu: &GpuContext, _dt: f32) {}
 
+    /// Per-view GPU surface resize hook.
+    #[cfg(feature = "gpu")]
+    fn resize_view_gpu(&mut self, _view_id: &str, _gpu: &GpuContext, _width: u32, _height: u32) {}
+
     /// Render a named WebGPU `data-view` into `target`.
     #[cfg(feature = "gpu")]
-    fn render_view(&mut self, _view_id: &str, _gpu: &GpuContext, _target: &wgpu::TextureView) {}
+    fn render_view_gpu(&mut self, _view_id: &str, _gpu: &GpuContext, _target: &wgpu::TextureView) {}
 }
 
 #[cfg(test)]
@@ -194,6 +241,45 @@ mod tests {
         assert!((b.x_max - 9.0).abs() < 1e-5);
         assert!((b.y_min - 5.0).abs() < 1e-5);
         assert!((b.y_max - 25.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn basic_input_parses_variants() {
+        assert_eq!(
+            BasicInput::parse(r#"{"type":"pointer","nx":0.25,"ny":0.75,"pressed":true}"#),
+            Some(BasicInput::Pointer {
+                nx: 0.25,
+                ny: 0.75,
+                pressed: true
+            })
+        );
+        assert_eq!(
+            BasicInput::parse(r#"{"type":"wheel","nx":0.5,"ny":0.5,"delta_y":-120.0}"#),
+            Some(BasicInput::Wheel {
+                nx: 0.5,
+                ny: 0.5,
+                delta_y: -120.0
+            })
+        );
+        assert_eq!(
+            BasicInput::parse(r#"{"type":"resize","width":640.0,"height":400.0}"#),
+            Some(BasicInput::Resize {
+                width: 640.0,
+                height: 400.0
+            })
+        );
+    }
+
+    #[test]
+    fn gpu_overlay_tracks_dirty_bounds_and_svg() {
+        let mut ov = GpuOverlay::new();
+        let b = Some(ViewBounds::new(0.0, 1.0, 0.0, 1.0));
+        assert!(ov.poll(b, None, false).is_some());
+        assert!(ov.poll(b, None, false).is_none());
+        let p = ov.poll(b, Some("<g/>".to_string()), false).unwrap();
+        assert!(p.contains("overlay_svg"));
+        assert!(!p.contains("bounds"));
+        assert!(ov.poll(b, Some("<g/>".to_string()), true).is_some());
     }
 
     #[cfg(feature = "gpu")]

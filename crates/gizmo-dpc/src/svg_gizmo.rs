@@ -1,27 +1,12 @@
-use std::fmt::Write as _;
-
-use gizmo_core::{Gizmo, State, metrics_json};
+use gizmo_core::{BasicInput, Gizmo, metrics_json};
+use gizmo_keyframes::{KeyframeView, State};
+use gizmo_timeline::{
+    AxisMode, DragPhase, MarkKind, PlaybackMode, Playhead, StopMarker, TimelineAction,
+    TimelineAxis, TimelineLane, TimelineMark, TimelineScene, TimelineView, VLineSpan,
+};
 use serde::Deserialize;
 
 use crate::sim::{DpcNetwork, PulseKind, SimResult, SynSource, simulate};
-
-const TIMELINE_W: f32 = 540.0;
-const PLOT_X0: f32 = 58.0;
-const PLOT_X1: f32 = 512.0;
-const PLOT_Y0: f32 = 40.0;
-const LANE_H: f32 = 33.0;
-const AXIS_BOTTOM_H: f32 = 43.0;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum DragMode {
-    None,
-    Input {
-        input_idx: usize,
-        start_t: f32,
-        orig_offset: f32,
-    },
-    Scrub,
-}
 
 #[derive(Deserialize)]
 struct SvgNetworkConfig {
@@ -31,7 +16,8 @@ struct SvgNetworkConfig {
     lane_keys: Vec<String>,
 }
 
-/// Pure-SVG DPC sequence detector driven by a JSON network config and Rust-evaluated [`Keyframes`].
+/// Pure-SVG DPC sequence detector driven by a JSON network config, [`KeyframeView`] for the
+/// neuron schematic, and [`TimelineView`] + [`Playhead`] for the data-driven timeline.
 pub struct DpcSvgGizmo {
     base_net: DpcNetwork,
     lane_keys: Vec<String>,
@@ -42,16 +28,16 @@ pub struct DpcSvgGizmo {
     jitter_b: f32,
     play_speed: f32,
     reversed: bool,
+    rolling: bool,
     input_offsets: Vec<f32>,
+    drag_orig_offsets: Vec<f32>,
 
     net: DpcNetwork,
     sim_res: SimResult,
-    cached_timeline_svg: String,
 
-    playhead_t: f32,
-    hover_lane: Option<usize>,
-    drag_mode: DragMode,
-    neuron_down: bool,
+    playhead: Playhead,
+    neuron: KeyframeView,
+    timeline: TimelineView,
 }
 
 impl Default for DpcSvgGizmo {
@@ -70,6 +56,8 @@ impl DpcSvgGizmo {
             synapses: Vec::new(),
             lane_count: 1,
         };
+        let mut ph = Playhead::new(0.0, 500.0, 90.0);
+        ph.mode = PlaybackMode::Loop;
         Self {
             net: base_net.clone(),
             base_net,
@@ -80,18 +68,14 @@ impl DpcSvgGizmo {
             jitter_b: 0.0,
             play_speed: 1.0,
             reversed: false,
+            rolling: false,
             input_offsets: Vec::new(),
+            drag_orig_offsets: Vec::new(),
             sim_res: SimResult::default(),
-            cached_timeline_svg: String::new(),
-            playhead_t: 0.0,
-            hover_lane: None,
-            drag_mode: DragMode::None,
-            neuron_down: false,
+            playhead: ph,
+            neuron: KeyframeView::new(),
+            timeline: TimelineView::new(),
         }
-    }
-
-    fn timeline_height(&self) -> f32 {
-        PLOT_Y0 + self.net.lane_count.max(1) as f32 * LANE_H + AXIS_BOTTOM_H
     }
 
     fn target_node_of_input(net: &DpcNetwork, input_idx: usize) -> Option<usize> {
@@ -101,13 +85,28 @@ impl DpcSvgGizmo {
             .map(|s| s.target)
     }
 
+    fn axis_mode(&self) -> AxisMode {
+        let dur = self.net.sim_duration_ms.max(1.0);
+        if self.rolling {
+            AxisMode::Rolling {
+                window: (dur * 0.5).clamp(80.0, dur),
+                anchor_x: 0.5,
+            }
+        } else {
+            AxisMode::Finite {
+                t_min: 0.0,
+                t_max: dur,
+                zoomable: true,
+                pannable: true,
+            }
+        }
+    }
+
     fn recompute(&mut self) {
         let mut net = self.base_net.clone();
         let dur = net.sim_duration_ms.max(1.0);
         let warp = self.time_warp.clamp(0.25, 2.5);
 
-        // Determine per-node arrival anchor from base_net inputs so time_warp and reverse
-        // preserve intra-group coincidence offsets (e.g. a1 at t0-1, a2 at t0).
         let n_nodes = net.nodes.len();
         let mut group_anchor = vec![f32::INFINITY; n_nodes];
         for (i, inp) in self.base_net.inputs.iter().enumerate() {
@@ -162,78 +161,168 @@ impl DpcSvgGizmo {
 
         self.sim_res = simulate(&net);
         self.net = net;
-        self.cached_timeline_svg = self.render_timeline_pulses_svg();
+        self.playhead.set_range(0.0, dur);
+        self.sync_markers();
+        self.timeline.set_scene(self.build_timeline_scene());
+    }
+
+    fn sync_markers(&mut self) {
+        let mut markers = Vec::new();
+        let mut spike_idx = 0usize;
+        for p in &self.sim_res.pulses {
+            if p.kind == PulseKind::SomaSpike {
+                spike_idx += 1;
+                markers.push(StopMarker {
+                    id: format!("spike_{spike_idx}"),
+                    label: format!("Spike {spike_idx}"),
+                    t: p.t_start,
+                    stop: true,
+                    color: Some([p.color[0], p.color[1], p.color[2], 1.0]),
+                });
+            }
+        }
+        self.playhead.set_markers(markers);
+    }
+
+    fn build_timeline_scene(&self) -> TimelineScene {
+        let lane_count = self.net.lane_count.max(1);
+        let mut lanes: Vec<TimelineLane> = (0..lane_count)
+            .map(|lane| {
+                let is_group_start = lane > 0
+                    && self
+                        .net
+                        .inputs
+                        .iter()
+                        .any(|inp| inp.lane == lane && lane % 3 == 0);
+                if let Some(inp) = self.net.inputs.iter().find(|inp| inp.lane == lane) {
+                    TimelineLane {
+                        id: format!("lane_{lane}"),
+                        label: inp.label.clone(),
+                        color: [inp.color[0], inp.color[1], inp.color[2], 1.0],
+                        bg_tint: None,
+                        y_range: None,
+                        draggable: true,
+                        separator_before: is_group_start,
+                        highlight_opacity: 0.16,
+                    }
+                } else if let Some(node) = self.net.nodes.iter().find(|nd| nd.lane == lane) {
+                    TimelineLane {
+                        id: format!("lane_{lane}"),
+                        label: node.label.clone(),
+                        color: [node.color[0], node.color[1], node.color[2], 1.0],
+                        bg_tint: Some([node.color[0], node.color[1], node.color[2], 0.08]),
+                        y_range: None,
+                        draggable: false,
+                        separator_before: false,
+                        highlight_opacity: 0.16,
+                    }
+                } else {
+                    TimelineLane {
+                        id: format!("lane_{lane}"),
+                        label: format!("L{lane}"),
+                        color: [0.4, 0.45, 0.55, 1.0],
+                        bg_tint: None,
+                        y_range: None,
+                        draggable: false,
+                        separator_before: false,
+                        highlight_opacity: 0.14,
+                    }
+                }
+            })
+            .collect();
+
+        if lanes.is_empty() {
+            lanes.push(TimelineLane {
+                id: "lane_0".into(),
+                label: "Soma".into(),
+                color: [0.96, 0.62, 0.04, 1.0],
+                bg_tint: None,
+                y_range: None,
+                draggable: false,
+                separator_before: false,
+                highlight_opacity: 0.16,
+            });
+        }
+
+        let mut marks = Vec::new();
+        for p in &self.sim_res.pulses {
+            if p.lane >= lane_count {
+                continue;
+            }
+            let fill = [p.color[0], p.color[1], p.color[2], 1.0];
+            let stroke = [p.color[0] * 0.68, p.color[1] * 0.68, p.color[2] * 0.68, 1.0];
+            match p.kind {
+                PulseKind::InputPsp => {
+                    marks.push(TimelineMark::new(MarkKind::Pulse {
+                        lane: p.lane,
+                        t_start: p.t_start,
+                        t_end: p.t_end,
+                        rx: 2.0,
+                        height_frac: 0.58,
+                        fill: [p.color[0], p.color[1], p.color[2], 0.28],
+                        stroke: None,
+                        stroke_width: 0.0,
+                    }));
+                    marks.push(TimelineMark::new(MarkKind::VLine {
+                        t: p.t_start,
+                        span: VLineSpan::SingleLane { lane: p.lane },
+                        color: stroke,
+                        width: 2.2,
+                        dash: None,
+                        badge: None,
+                    }));
+                }
+                PulseKind::Plateau => {
+                    marks.push(TimelineMark::new(MarkKind::Pulse {
+                        lane: p.lane,
+                        t_start: p.t_start,
+                        t_end: p.t_end,
+                        rx: 4.0,
+                        height_frac: 0.64,
+                        fill,
+                        stroke: Some(stroke),
+                        stroke_width: 1.2,
+                    }));
+                }
+                PulseKind::SomaSpike => {
+                    marks.push(TimelineMark::new(MarkKind::Pulse {
+                        lane: p.lane,
+                        t_start: p.t_start,
+                        t_end: p.t_end,
+                        rx: 2.0,
+                        height_frac: 0.72,
+                        fill,
+                        stroke: Some(stroke),
+                        stroke_width: 1.2,
+                    }));
+                }
+                PulseKind::Inhibition => {}
+            }
+        }
+
+        TimelineScene {
+            lanes,
+            marks,
+            axis: TimelineAxis {
+                unit: "ms".into(),
+                label: "Time (ms)".into(),
+                mode: self.axis_mode(),
+            },
+            playhead_draggable: true,
+            hint: Some("Drag input lane to shift • Drag plot to scrub • Scroll to zoom".into()),
+            playhead_color: [0.863, 0.149, 0.149, 1.0],
+        }
     }
 
     fn lane_to_input_idx(&self, lane: usize) -> Option<usize> {
         self.net.inputs.iter().position(|inp| inp.lane == lane)
     }
 
-    fn rgb_to_hex(rgb: [f32; 3], scale: f32) -> String {
-        let ch = |v: f32| (v * scale).clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8;
-        format!("#{:02x}{:02x}{:02x}", ch(rgb[0]), ch(rgb[1]), ch(rgb[2]))
-    }
-
-    fn t_to_x(&self, t: f32) -> f32 {
-        let dur = self.net.sim_duration_ms.max(1.0);
-        PLOT_X0 + (t / dur).clamp(0.0, 1.0) * (PLOT_X1 - PLOT_X0)
-    }
-
-    fn render_timeline_pulses_svg(&self) -> String {
-        let lane_count = self.net.lane_count.max(1);
-        let mut s = String::with_capacity(self.sim_res.pulses.len() * 140);
-        for p in &self.sim_res.pulses {
-            if p.lane >= lane_count {
-                continue;
-            }
-            let x0 = self.t_to_x(p.t_start);
-            let x1 = self.t_to_x(p.t_end);
-            let y_top = PLOT_Y0 + p.lane as f32 * LANE_H;
-            let fill = Self::rgb_to_hex(p.color, 1.0);
-            let stroke = Self::rgb_to_hex(p.color, 0.68);
-
-            match p.kind {
-                PulseKind::InputPsp => {
-                    let w = (x1 - x0).max(2.5);
-                    let _ = write!(
-                        s,
-                        r#"<rect x="{x0:.1}" y="{:.1}" width="{w:.1}" height="19" rx="2" fill="{fill}" fill-opacity="0.28"/>"#,
-                        y_top + 7.0
-                    );
-                    let _ = write!(
-                        s,
-                        r#"<line x1="{x0:.1}" y1="{:.1}" x2="{x0:.1}" y2="{:.1}" stroke="{stroke}" stroke-width="2.2" stroke-linecap="round"/>"#,
-                        y_top + 5.5,
-                        y_top + 27.5
-                    );
-                }
-                PulseKind::Plateau => {
-                    let w = (x1 - x0).max(4.0);
-                    let _ = write!(
-                        s,
-                        r#"<rect x="{x0:.1}" y="{:.1}" width="{w:.1}" height="21" rx="4" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>"#,
-                        y_top + 6.0
-                    );
-                }
-                PulseKind::SomaSpike => {
-                    let w = (x1 - x0).max(4.5);
-                    let _ = write!(
-                        s,
-                        r#"<rect x="{x0:.1}" y="{:.1}" width="{w:.1}" height="24" rx="2" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>"#,
-                        y_top + 4.5
-                    );
-                }
-                PulseKind::Inhibition => {}
-            }
-        }
-        s
-    }
-
-    /// Compute [0, 1] activation per lane at `self.playhead_t` with brief visual decay after short spikes.
+    /// Compute [0, 1] activation per lane at `self.playhead.t` with brief visual decay after short spikes.
     fn lane_activations(&self) -> Vec<f32> {
         let lane_count = self.net.lane_count.max(1);
         let mut act = vec![0.0_f32; lane_count];
-        let t = self.playhead_t;
+        let t = self.playhead.t;
         for p in &self.sim_res.pulses {
             if p.lane >= lane_count {
                 continue;
@@ -253,6 +342,17 @@ impl DpcSvgGizmo {
         }
         act
     }
+
+    fn neuron_state(&self) -> State {
+        let act = self.lane_activations();
+        let mut st = State::new();
+        for (lane, key_name) in self.lane_keys.iter().enumerate() {
+            if !key_name.is_empty() && lane < act.len() {
+                st.set(key_name.as_str(), act[lane]);
+            }
+        }
+        st
+    }
 }
 
 impl Gizmo for DpcSvgGizmo {
@@ -260,6 +360,7 @@ impl Gizmo for DpcSvgGizmo {
         let cfg: SvgNetworkConfig =
             serde_json::from_str(json).map_err(|e| format!("Invalid DPC network JSON: {e}"))?;
         self.input_offsets = vec![0.0; cfg.network.inputs.len()];
+        self.drag_orig_offsets = vec![0.0; cfg.network.inputs.len()];
         if let Some(d) = cfg
             .network
             .nodes
@@ -281,14 +382,17 @@ impl Gizmo for DpcSvgGizmo {
     }
 
     fn step(&mut self, dt: f32) {
-        if self.drag_mode == DragMode::None && dt > 0.0 {
-            let dur = self.net.sim_duration_ms.max(1.0);
-            let speed_ms_per_s = 90.0 * self.play_speed;
-            self.playhead_t = (self.playhead_t + dt * speed_ms_per_s) % dur;
-        }
+        self.playhead.step(dt);
     }
 
     fn set_ui_value(&mut self, name: &str, value: f32) {
+        if self.playhead.set_ui_value(name, value) {
+            if name == "play_speed" {
+                self.play_speed = value.clamp(0.0, 3.0);
+                self.playhead.speed = 90.0 * self.play_speed;
+            }
+            return;
+        }
         let mut changed = false;
         match name {
             "plateau_ms" => {
@@ -307,8 +411,12 @@ impl Gizmo for DpcSvgGizmo {
                 self.jitter_b = value.clamp(-120.0, 120.0);
                 changed = true;
             }
-            "play_speed" => {
-                self.play_speed = value.clamp(0.0, 3.0);
+            "rolling" => {
+                let next = value >= 0.5;
+                if next != self.rolling {
+                    self.rolling = next;
+                    self.timeline.set_axis_mode(self.axis_mode());
+                }
             }
             _ => {}
         }
@@ -317,135 +425,94 @@ impl Gizmo for DpcSvgGizmo {
         }
     }
 
+    fn get_ui_value(&self, name: &str) -> Option<f32> {
+        self.playhead.get_ui_value(name)
+    }
+
     fn action(&mut self, name: &str) {
         match name {
             "reset" => {
                 self.reversed = false;
                 self.input_offsets.fill(0.0);
-                self.playhead_t = 0.0;
+                self.drag_orig_offsets.fill(0.0);
+                self.playhead.reset();
+                self.timeline.reset_zoom();
                 self.recompute();
             }
             "reverse" => {
                 self.reversed = !self.reversed;
                 self.recompute();
             }
+            other => {
+                self.playhead.handle_action(other);
+            }
+        }
+    }
+
+    fn configure_view(&mut self, view_id: &str, config: &str) -> Result<Option<String>, String> {
+        if view_id == "neuron" {
+            self.neuron.configure(config)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn view_input(&mut self, view_id: &str, input_json: &str) {
+        match view_id {
+            "neuron" => {
+                if let Some(BasicInput::Pointer { pressed: true, .. }) =
+                    BasicInput::parse(input_json)
+                {
+                    self.playhead.reset();
+                }
+            }
+            "timeline" => {
+                let Some(act) = self.timeline.handle_input(input_json) else {
+                    return;
+                };
+                match act {
+                    TimelineAction::Scrub { t, phase } => match phase {
+                        DragPhase::Start => self.playhead.begin_scrub(t),
+                        DragPhase::Move => self.playhead.scrub_to(t),
+                        DragPhase::End => {
+                            self.playhead.scrub_to(t);
+                            self.playhead.end_scrub();
+                        }
+                    },
+                    TimelineAction::DragLane { lane, dt, phase, .. } => {
+                        if let Some(idx) = self.lane_to_input_idx(lane) {
+                            match phase {
+                                DragPhase::Start => {
+                                    if idx < self.input_offsets.len()
+                                        && idx < self.drag_orig_offsets.len()
+                                    {
+                                        self.drag_orig_offsets[idx] = self.input_offsets[idx];
+                                    }
+                                }
+                                DragPhase::Move | DragPhase::End => {
+                                    if idx < self.input_offsets.len()
+                                        && idx < self.drag_orig_offsets.len()
+                                    {
+                                        self.input_offsets[idx] =
+                                            (self.drag_orig_offsets[idx] + dt).clamp(-200.0, 200.0);
+                                        self.recompute();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TimelineAction::DragMark { .. } => {}
+                }
+            }
             _ => {}
         }
     }
 
-    fn view_pointer(&mut self, view_id: &str, norm_x: f32, norm_y: f32, pressed: bool) {
-        if view_id == "neuron" {
-            if pressed && !self.neuron_down {
-                self.playhead_t = 0.0;
-            }
-            self.neuron_down = pressed;
-            return;
-        }
-
-        if view_id != "timeline" {
-            return;
-        }
-
-        if norm_x < 0.0 || norm_y < 0.0 {
-            self.hover_lane = None;
-            if !pressed {
-                self.drag_mode = DragMode::None;
-            }
-            return;
-        }
-
-        let dur = self.net.sim_duration_ms.max(1.0);
-        let lane_count = self.net.lane_count.max(1);
-        let svg_x = norm_x * TIMELINE_W;
-        let svg_y = (1.0 - norm_y) * self.timeline_height();
-        let t = ((svg_x - PLOT_X0) / (PLOT_X1 - PLOT_X0) * dur).clamp(0.0, dur);
-
-        let lane_opt = if (PLOT_X0..=PLOT_X1).contains(&svg_x)
-            && svg_y >= PLOT_Y0
-            && svg_y < PLOT_Y0 + lane_count as f32 * LANE_H
-        {
-            Some((((svg_y - PLOT_Y0) / LANE_H).floor() as usize).min(lane_count - 1))
-        } else {
-            None
-        };
-
-        self.hover_lane = lane_opt;
-
-        if !pressed {
-            self.drag_mode = DragMode::None;
-            return;
-        }
-
-        match self.drag_mode {
-            DragMode::None => {
-                if let Some(lane) = lane_opt {
-                    if let Some(input_idx) = self.lane_to_input_idx(lane) {
-                        self.drag_mode = DragMode::Input {
-                            input_idx,
-                            start_t: t,
-                            orig_offset: self.input_offsets.get(input_idx).copied().unwrap_or(0.0),
-                        };
-                    } else {
-                        self.drag_mode = DragMode::Scrub;
-                        self.playhead_t = t;
-                    }
-                } else if (PLOT_X0..=PLOT_X1).contains(&svg_x) && svg_y >= PLOT_Y0 {
-                    self.drag_mode = DragMode::Scrub;
-                    self.playhead_t = t;
-                }
-            }
-            DragMode::Input {
-                input_idx,
-                start_t,
-                orig_offset,
-            } => {
-                let delta = t - start_t;
-                if let Some(slot) = self.input_offsets.get_mut(input_idx) {
-                    *slot = (orig_offset + delta).clamp(-200.0, 200.0);
-                }
-                self.recompute();
-            }
-            DragMode::Scrub => {
-                self.playhead_t = t;
-            }
-        }
-    }
-
-    fn state(&self, view_id: &str) -> Option<State> {
+    fn poll_view(&mut self, view_id: &str, force: bool) -> Option<String> {
         match view_id {
-            "neuron" => {
-                let act = self.lane_activations();
-                let mut st = State::new();
-                for (lane, key_name) in self.lane_keys.iter().enumerate() {
-                    if !key_name.is_empty() && lane < act.len() {
-                        st.set(key_name.as_str(), act[lane]);
-                    }
-                }
-                Some(st)
-            }
-            "timeline" => {
-                let mut st = State::new();
-                st.set("playhead", self.playhead_t);
-                let active_hl = match self.drag_mode {
-                    DragMode::Input { input_idx, .. } => {
-                        self.net.inputs.get(input_idx).map(|inp| inp.lane)
-                    }
-                    _ => self.hover_lane,
-                };
-                if let Some(lane) = active_hl {
-                    st.set(format!("hl_{lane}"), 1.0);
-                }
-                Some(st)
-            }
+            "neuron" => self.neuron.poll(&self.neuron_state(), force),
+            "timeline" => self.timeline.poll(self.playhead.t, force),
             _ => None,
-        }
-    }
-
-    fn view_overlay_svg(&self, view_id: &str, _width: f32, _height: f32) -> Option<String> {
-        if view_id == "timeline" {
-            Some(self.cached_timeline_svg.clone())
-        } else {
-            None
         }
     }
 
@@ -457,7 +524,7 @@ impl Gizmo for DpcSvgGizmo {
         };
         let plateaus = self.sim_res.plateau_count.to_string();
         let spikes = self.sim_res.soma_spike_count.to_string();
-        let t_now = format!("{:.0} ms", self.playhead_t);
+        let t_now = format!("{:.0} ms", self.playhead.t);
         Some(metrics_json(&[
             ("Scenario", &scenario),
             ("Plateaus", &plateaus),
@@ -469,12 +536,12 @@ impl Gizmo for DpcSvgGizmo {
 
 #[cfg(test)]
 mod tests {
-    use gizmo_core::Keyframes;
+    use gizmo_keyframes::Keyframes;
 
     use super::*;
 
     #[test]
-    fn loads_network_json_and_evaluates_neuron_keyframes() {
+    fn loads_network_json_and_polls_neuron_and_timeline_views() {
         let mut g = DpcSvgGizmo::new();
         let net_json = include_str!("../../../web/assets/dpc-sequence2.network.json");
         g.load_config(net_json).unwrap();
@@ -482,68 +549,111 @@ mod tests {
         assert_eq!(g.sim_res.plateau_count, 4);
 
         let kf_json = include_str!("../../../web/assets/dpc-neuron.keyframes.json");
-        let kf = Keyframes::from_json(kf_json).unwrap();
+        g.configure_view("neuron", kf_json).unwrap();
 
         // Advance into Seg A plateau (~50 ms) and check evaluated Frame
         g.step(0.55);
-        let st = g.state("neuron").unwrap();
-        let frame = kf.eval(&st);
+        let neuron_patch = g.poll_view("neuron", false).unwrap();
+        assert!(neuron_patch.contains("\"seg-a-glow.opacity\":0.72"));
+
+        let kf = Keyframes::from_json(kf_json).unwrap();
+        let frame = kf.eval(&g.neuron_state());
         assert_eq!(frame.scalar("seg-a-glow.opacity"), Some(0.72));
         assert_eq!(frame.scalar("seg-b-glow.opacity"), Some(0.0));
+
+        // Timeline view emits retained scene on first poll, then frame-only on step
+        let tl1 = g.poll_view("timeline", false).unwrap();
+        assert!(tl1.contains("\"scene\""));
+        assert!(tl1.contains("\"frame\""));
+        g.step(0.1);
+        let tl2 = g.poll_view("timeline", false).unwrap();
+        assert!(!tl2.contains("\"scene\""));
+        assert!(tl2.contains("\"frame\""));
     }
 
     #[test]
-    fn sequence_reverse_suppresses_soma_spikes() {
+    fn sequence_reverse_and_lane_drag_work_via_view_input() {
         let mut g = DpcSvgGizmo::new();
         let net_json = include_str!("../../../web/assets/dpc-sequence2.network.json");
         g.load_config(net_json).unwrap();
         assert_eq!(g.sim_res.soma_spike_count, 2);
+
         g.action("reverse");
+        assert_eq!(g.sim_res.soma_spike_count, 0);
+        g.action("reverse");
+        assert_eq!(g.sim_res.soma_spike_count, 2);
+
+        // Dragging input lane 0 far forward breaks coincidence and suppresses spikes
+        g.view_input(
+            "timeline",
+            r#"{"type":"drag_lane","lane":0,"t":120.0,"dt":0.0,"phase":"start"}"#,
+        );
+        g.view_input(
+            "timeline",
+            r#"{"type":"drag_lane","lane":0,"t":180.0,"dt":60.0,"phase":"move"}"#,
+        );
         assert_eq!(g.sim_res.soma_spike_count, 0);
     }
 
     #[test]
-    fn all_four_blog_scenarios_load_and_evaluate() {
-        let scenarios: [(&str, &str, &str, usize, usize); 4] = [
+    fn rolling_mode_and_stop_at_markers_work() {
+        let mut g = DpcSvgGizmo::new();
+        g.load_config(include_str!("../../../web/assets/dpc-sequence2.network.json"))
+            .unwrap();
+        g.set_ui_value("stop_at_markers", 1.0);
+        g.set_ui_value("rolling", 1.0);
+        let tl: serde_json::Value =
+            serde_json::from_str(&g.poll_view("timeline", false).unwrap()).unwrap();
+        assert_eq!(tl["scene"]["axis"]["mode"]["mode"], "rolling");
+        assert_eq!(tl["scene"]["axis"]["mode"]["anchor_x"], 0.5);
+
+        // Step through simulation until first soma spike stops playhead
+        for _ in 0..40 {
+            g.step(0.1);
+            if g.get_ui_value("playing") == Some(0.0) {
+                break;
+            }
+        }
+        assert_eq!(g.get_ui_value("playing"), Some(0.0));
+    }
+
+    #[test]
+    fn all_four_blog_scenarios_load_and_poll() {
+        let scenarios: [(&str, &str, usize, usize); 4] = [
             (
                 include_str!("../../../web/assets/dpc-coincidence1.network.json"),
                 include_str!("../../../web/assets/dpc-coincidence1-neuron.keyframes.json"),
-                include_str!("../../../web/assets/dpc-coincidence1-timeline.keyframes.json"),
                 0,
                 2,
             ),
             (
                 include_str!("../../../web/assets/dpc-coincidence2.network.json"),
                 include_str!("../../../web/assets/dpc-coincidence2-neuron.keyframes.json"),
-                include_str!("../../../web/assets/dpc-coincidence2-timeline.keyframes.json"),
                 2,
                 0,
             ),
             (
                 include_str!("../../../web/assets/dpc-sequence1.network.json"),
                 include_str!("../../../web/assets/dpc-sequence1-neuron.keyframes.json"),
-                include_str!("../../../web/assets/dpc-sequence1-timeline.keyframes.json"),
                 2,
                 2,
             ),
             (
                 include_str!("../../../web/assets/dpc-sequence2.network.json"),
                 include_str!("../../../web/assets/dpc-neuron.keyframes.json"),
-                include_str!("../../../web/assets/dpc-timeline.keyframes.json"),
                 4,
                 2,
             ),
         ];
 
-        for (net_json, neuron_kf_json, tl_kf_json, exp_plateaus, exp_spikes) in scenarios {
+        for (net_json, neuron_kf_json, exp_plateaus, exp_spikes) in scenarios {
             let mut g = DpcSvgGizmo::new();
             g.load_config(net_json).unwrap();
             assert_eq!(g.sim_res.plateau_count, exp_plateaus);
             assert_eq!(g.sim_res.soma_spike_count, exp_spikes);
-            let nkf = Keyframes::from_json(neuron_kf_json).unwrap();
-            let tkf = Keyframes::from_json(tl_kf_json).unwrap();
-            let _ = nkf.eval(&g.state("neuron").unwrap());
-            let _ = tkf.eval(&g.state("timeline").unwrap());
+            g.configure_view("neuron", neuron_kf_json).unwrap();
+            assert!(g.poll_view("neuron", false).is_some());
+            assert!(g.poll_view("timeline", false).is_some());
         }
     }
 }

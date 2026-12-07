@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
 
-use gizmo_core::Keyframes;
+use gizmo_keyframes::Keyframes;
 use serde::Serialize;
 
 use crate::project::GizmoManifest;
@@ -138,14 +138,7 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
                     .map_err(|e| format!("Invalid gizmo.json: {e}"))
             }) {
             Ok(manifest) => {
-                for (vname, vdef) in &manifest.views {
-                    if let Some(svg_rel) = &vdef.svg {
-                        let svg_path = dir.join(svg_rel);
-                        let kf_path = vdef.keyframes.as_ref().map(|k| dir.join(k));
-                        pairs.push((vname.clone(), svg_path, kf_path));
-                    }
-                }
-                if let Some(cfg_rel) = &manifest.config {
+                let mut check_cfg = |cfg_rel: &str| {
                     let cfg_path = dir.join(cfg_rel);
                     match std::fs::read_to_string(&cfg_path) {
                         Ok(s) => {
@@ -154,6 +147,37 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
                             }
                         }
                         Err(e) => errors.push(format!("Missing config file `{cfg_rel}`: {e}")),
+                    }
+                };
+
+                for (vname, vdef) in &manifest.views {
+                    if vdef.kind == "timeline" || vdef.kind == "gpu" {
+                        checked_views.push(vname.clone());
+                        continue;
+                    }
+                    if let Some(svg_rel) = &vdef.svg {
+                        let svg_path = dir.join(svg_rel);
+                        let kf_path = vdef.keyframes.as_ref().map(|k| dir.join(k));
+                        pairs.push((vname.clone(), svg_path, kf_path));
+                    }
+                }
+                if let Some(cfg_rel) = &manifest.config {
+                    check_cfg(cfg_rel);
+                }
+                for (sc_id, sc) in &manifest.scenarios {
+                    for (vname, vdef) in &sc.views {
+                        if vdef.kind == "timeline" || vdef.kind == "gpu" {
+                            checked_views.push(format!("{sc_id}/{vname}"));
+                            continue;
+                        }
+                        if let Some(svg_rel) = &vdef.svg {
+                            let svg_path = dir.join(svg_rel);
+                            let kf_path = vdef.keyframes.as_ref().map(|k| dir.join(k));
+                            pairs.push((format!("{sc_id}/{vname}"), svg_path, kf_path));
+                        }
+                    }
+                    if let Some(cfg_rel) = &sc.config {
+                        check_cfg(cfg_rel);
                     }
                 }
             }
