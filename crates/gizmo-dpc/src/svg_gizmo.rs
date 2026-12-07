@@ -1,4 +1,4 @@
-use gizmo_core::{BasicInput, Gizmo, metrics_json};
+use gizmo_core::{BasicInput, Gizmo};
 use gizmo_keyframes::{KeyframeView, State};
 use gizmo_timeline::{
     AxisMode, DragPhase, MarkKind, PlaybackMode, Playhead, StopMarker, TimelineAction,
@@ -514,23 +514,6 @@ impl Gizmo for DpcSvgGizmo {
             "timeline" => self.timeline.poll(self.playhead.t, force),
             _ => None,
         }
-    }
-
-    fn metrics(&self) -> Option<String> {
-        let scenario = if self.reversed {
-            format!("{} (rev)", self.net.name)
-        } else {
-            self.net.name.clone()
-        };
-        let plateaus = self.sim_res.plateau_count.to_string();
-        let spikes = self.sim_res.soma_spike_count.to_string();
-        let t_now = format!("{:.0} ms", self.playhead.t);
-        Some(metrics_json(&[
-            ("Scenario", &scenario),
-            ("Plateaus", &plateaus),
-            ("Output Spikes", &spikes),
-            ("Playhead", &t_now),
-        ]))
     }
 }
 

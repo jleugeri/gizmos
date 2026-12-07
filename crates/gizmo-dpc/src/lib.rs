@@ -729,18 +729,6 @@ impl Gizmo for DpcGizmo {
         self.uniforms.aspect = width as f32 / height.max(1) as f32;
     }
 
-    fn metrics(&self) -> Option<String> {
-        let order_tag = if self.reversed { " (Reversed)" } else { "" };
-        Some(format!(
-            r#"[{{"label":"Scenario","value":"{}{}"}},{{"label":"Plateaus","value":"{}"}},{{"label":"Output Spikes","value":"{}"}},{{"label":"Playhead","value":"{:.0} ms"}}]"#,
-            self.net.name,
-            order_tag,
-            self.sim_result.plateau_count,
-            self.sim_result.soma_spike_count,
-            self.playhead_t
-        ))
-    }
-
     fn step(&mut self, dt: f32) {
         if dt > 0.0 && !self.scrubbing_playhead && self.drag_input.is_none() {
             self.playhead_t += dt * self.play_speed;

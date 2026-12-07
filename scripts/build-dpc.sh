@@ -92,7 +92,6 @@ cat > "$OUT/index.html" <<'EOF'
         data-view="timeline"
       ></div>
     </div>
-    <div class="gizmo-metrics" data-gizmo="dpc-svg#seq"></div>
     <div class="gizmo-controls" data-gizmo="dpc-svg#seq">
       <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
       <label>PSP <input type="range" data-ui-value="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>

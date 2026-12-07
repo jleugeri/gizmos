@@ -182,10 +182,6 @@ impl GizmoHandle {
         }
     }
 
-    pub fn metrics(&self) -> Option<String> {
-        self.gizmo.metrics()
-    }
-
     /// Advance the simulation once (`step` + optional `step_gpu`) and render all attached WebGPU views.
     pub fn frame(&mut self, dt: f32) -> Result<(), JsValue> {
         let gizmo = &mut self.gizmo;

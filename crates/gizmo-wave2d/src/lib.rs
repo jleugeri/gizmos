@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
     BasicInput, ComputePass, DoubleBuffer, FullscreenPass, Gizmo, GpuContext, GpuOverlay,
-    ViewBounds, create_uniform_buffer, metrics_json, workgroups_for,
+    ViewBounds, create_uniform_buffer, workgroups_for,
 };
 
 const STEP_WGSL: &str = include_str!("step.wgsl");
@@ -49,7 +49,6 @@ pub struct Wave2dGizmo {
     pointer_down: bool,
     pending_reset: bool,
     pending_pulse: bool,
-    steps_run: u64,
     overlay: GpuOverlay,
 }
 
@@ -219,7 +218,6 @@ impl Wave2dGizmo {
             pointer_down: false,
             pending_reset: false,
             pending_pulse: false,
-            steps_run: 0,
             overlay: GpuOverlay::new(),
         }
     }
@@ -273,26 +271,10 @@ impl Gizmo for Wave2dGizmo {
         )
     }
 
-    fn metrics(&self) -> Option<String> {
-        let grid = format!("{GRID_W}×{GRID_H}");
-        let bc = if self.step_uniforms.absorbing != 0 {
-            "Absorbing"
-        } else {
-            "Reflecting"
-        };
-        let steps = self.steps_run.to_string();
-        Some(metrics_json(&[
-            ("Grid", &grid),
-            ("Boundary", bc),
-            ("Steps", &steps),
-        ]))
-    }
-
     fn step_gpu(&mut self, gpu: &GpuContext, dt: f32) {
         if self.pending_reset {
             let empty = vec![[0.0f32; 2]; (GRID_W * GRID_H) as usize];
             self.field.upload_all(gpu, &empty);
-            self.steps_run = 0;
             self.pending_reset = false;
         }
         if self.pending_pulse {
@@ -320,7 +302,6 @@ impl Gizmo for Wave2dGizmo {
                 self.step_pass
                     .dispatch(&mut encoder, "wave2d-step-pass", &[bg], wg);
                 self.field.swap();
-                self.steps_run += 1;
             }
             gpu.queue().submit(std::iter::once(encoder.finish()));
         }

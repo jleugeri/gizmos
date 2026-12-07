@@ -1550,7 +1550,6 @@ async function mountGizmoGroup(group) {
     return;
   }
 
-  const metricsEls = queryInGroup(group, '.gizmo-metrics');
   const exportEnabled =
     manifest.export === true ||
     group.roots.some((r) => r.dataset.export === 'true') ||
@@ -1559,7 +1558,6 @@ async function mountGizmoGroup(group) {
   let paused = false;
   let rafId = 0;
   let lastTime = performance.now();
-  let lastMetricsTime = 0;
   let recordingFixedDt = 0;
   const visibleViews = new Set();
 
@@ -1580,7 +1578,6 @@ async function mountGizmoGroup(group) {
   function requestSync(fromInteraction = false) {
     if (fromInteraction) syncUiValues(true);
     syncViews(false);
-    if (fromInteraction) syncMetrics(performance.now());
     if (paused && gpuSpecs.length > 0) renderOnce(0);
   }
 
@@ -1634,26 +1631,6 @@ async function mountGizmoGroup(group) {
     if (configJson) handle.load_config(configJson);
   } catch (err) {
     console.warn(`[gizmo:${name}] Failed to load config:`, err);
-  }
-
-  function syncMetrics(now) {
-    if (metricsEls.length === 0 || now - lastMetricsTime < 180) return;
-    lastMetricsTime = now;
-    const raw = handle.metrics();
-    if (!raw) return;
-    try {
-      const items = JSON.parse(raw);
-      if (!Array.isArray(items)) return;
-      const html = items
-        .map(
-          (m) =>
-            `<div class="gizmo-metric"><div class="gizmo-metric-label">${m.label}</div><div class="gizmo-metric-value">${m.value}</div></div>`
-        )
-        .join('');
-      for (const el of metricsEls) el.innerHTML = html;
-    } catch {
-      // Ignore malformed metrics JSON
-    }
   }
 
   function readUiValue(el) {
@@ -1736,7 +1713,6 @@ async function mountGizmoGroup(group) {
         handle.action(act);
         syncUiValues(true);
         syncViews(false);
-        syncMetrics(performance.now());
         if (paused) renderOnce(0);
       }
     });
@@ -1831,7 +1807,6 @@ async function mountGizmoGroup(group) {
       handle.frame(dt);
       syncUiValues(false);
       syncViews(false);
-      syncMetrics(performance.now());
     } catch (err) {
       console.error(`[gizmo:${name}] Frame error:`, err);
       paused = true;

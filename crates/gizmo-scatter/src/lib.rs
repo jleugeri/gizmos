@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
     BasicInput, ComputePass, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer,
-    create_uniform_buffer, metrics_json, workgroups_for,
+    create_uniform_buffer, workgroups_for,
 };
 use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
 
@@ -262,20 +262,6 @@ impl Gizmo for ScatterGizmo {
 
     fn poll_view(&mut self, _view_id: &str, force: bool) -> Option<String> {
         self.overlay.poll(Some(self.bounds), None, force)
-    }
-
-    fn metrics(&self) -> Option<String> {
-        let sys_name = match self.uniforms.system {
-            0 => "Lorenz (x, z)",
-            1 => "Duffing (x, ẋ)",
-            _ => "Van der Pol (x, ẋ)",
-        };
-        let zoom = format!("{:.2}×", self.base_bounds.height() / self.bounds.height());
-        Some(metrics_json(&[
-            ("Particles", "50,000"),
-            ("System", sys_name),
-            ("Zoom", &zoom),
-        ]))
     }
 
     fn step_gpu(&mut self, gpu: &GpuContext, dt: f32) {

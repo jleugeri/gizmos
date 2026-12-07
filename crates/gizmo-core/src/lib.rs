@@ -151,15 +151,6 @@ impl GpuOverlay {
     }
 }
 
-/// Format `(label, value)` KPI items into JSON for `Gizmo::metrics`.
-pub fn metrics_json(items: &[(&str, &str)]) -> String {
-    let entries: Vec<serde_json::Value> = items
-        .iter()
-        .map(|(label, value)| serde_json::json!({ "label": label, "value": value }))
-        .collect();
-    serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string())
-}
-
 /// Core trait implemented by every interactive gizmo using the open View Protocol.
 pub trait Gizmo {
     /// Load a per-instance JSON config (`data-config` or `.gizmo-config`).
@@ -177,11 +168,6 @@ pub trait Gizmo {
 
     /// Handle discrete button actions (`data-action="<name>"`).
     fn action(&mut self, _name: &str) {}
-
-    /// Optional JSON KPI strip produced by [`metrics_json`].
-    fn metrics(&self) -> Option<String> {
-        None
-    }
 
     /// Advance CPU simulation state once per frame by `dt` seconds.
     fn step(&mut self, _dt: f32) {}
@@ -290,11 +276,5 @@ mod tests {
         assert_eq!(workgroups_for(256, 256), 1);
         assert_eq!(workgroups_for(257, 256), 2);
         assert_eq!(workgroups_for(50_000, 256), 196);
-    }
-
-    #[test]
-    fn metrics_json_escapes_strings() {
-        let json = metrics_json(&[("A\"B", "1\\2")]);
-        assert_eq!(json, r#"[{"label":"A\"B","value":"1\\2"}]"#);
     }
 }

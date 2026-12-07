@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use gizmo_core::{BasicInput, FullscreenPass, Gizmo, GpuContext, GpuOverlay, ViewBounds, metrics_json};
+use gizmo_core::{BasicInput, FullscreenPass, Gizmo, GpuContext, GpuOverlay, ViewBounds};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
 
@@ -124,14 +124,6 @@ impl Gizmo for DomainColorGizmo {
             self.aspect = new_aspect;
             self.sync_bounds_uniform();
         }
-    }
-
-    fn metrics(&self) -> Option<String> {
-        let [re, im] = self.uniforms.pole;
-        let sign = if im >= 0.0 { "+" } else { "-" };
-        let pole = format!("{re:.2} {sign} {:.2}i", im.abs());
-        let zoom = format!("{:.2}×", 4.4 / self.bounds.height());
-        Some(metrics_json(&[("Pole p₁", &pole), ("Zoom", &zoom)]))
     }
 
     fn step(&mut self, dt: f32) {

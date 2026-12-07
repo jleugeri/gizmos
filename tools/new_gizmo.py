@@ -51,7 +51,7 @@ def starter_source_svg(title: str) -> str:
 
 
 def rust_svg_template(struct_name: str, slug: str) -> str:
-    return f"""use gizmo_core::{{Gizmo, State, metrics_json}};
+    return f"""use gizmo_core::{{Gizmo, State}};
 
 /// Pure-SVG gizmo driven by Rust-evaluated `Keyframes`.
 pub struct {struct_name} {{
@@ -107,19 +107,13 @@ impl Gizmo for {struct_name} {{
         st.set("active", self.activity());
         Some(st)
     }}
-
-    fn metrics(&self) -> Option<String> {{
-        let act = format!("{{:.2}}", self.activity());
-        let t = format!("{{:.1}} s", self.time);
-        Some(metrics_json(&[("Activity", &act), ("Time", &t)]))
-    }}
 }}
 """
 
 
 def rust_gpu_template(struct_name: str, slug: str) -> str:
     return f"""use bytemuck::{{Pod, Zeroable}};
-use gizmo_core::{{FullscreenPass, Gizmo, GpuContext, ViewBounds, metrics_json}};
+use gizmo_core::{{FullscreenPass, Gizmo, GpuContext, ViewBounds}};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
 
@@ -190,11 +184,6 @@ impl Gizmo for {struct_name} {{
         self.pass.draw(&mut encoder, view);
         gpu.queue().submit(std::iter::once(encoder.finish()));
     }}
-
-    fn metrics(&self) -> Option<String> {{
-        let t = format!("{{:.1}} s", self.uniforms.time);
-        Some(metrics_json(&[("Time", &t)]))
-    }}
 }}
 """
 
@@ -222,7 +211,7 @@ fn fs_main(in: FullscreenVsOut) -> @location(0) vec4<f32> {
 
 def rust_hybrid_template(struct_name: str, slug: str) -> str:
     return f"""use gizmo_core::{{
-    Gizmo, GpuContext, State, ViewBounds, create_storage_buffer, metrics_json,
+    Gizmo, GpuContext, State, ViewBounds, create_storage_buffer,
 }};
 use gizmo_plot::{{InstancedPlotPass, PlotMode, PlotPoint}};
 
@@ -311,11 +300,6 @@ impl Gizmo for {struct_name} {{
         let bg = wgpu::Color {{ r: 0.04, g: 0.06, b: 0.10, a: 1.0 }};
         self.plot_pass.draw(&mut encoder, view, &self.seg_bg, (self.cpu_points.len() / 2) as u32, Some(bg));
         gpu.queue().submit(std::iter::once(encoder.finish()));
-    }}
-
-    fn metrics(&self) -> Option<String> {{
-        let t = format!("{{:.1}} s", self.time);
-        Some(metrics_json(&[("Time", &t)]))
     }}
 }}
 """

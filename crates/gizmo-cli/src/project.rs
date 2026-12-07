@@ -369,7 +369,7 @@ wasm-opt = false
         .cloned()
         .unwrap_or_else(|| "active".to_string());
     let gizmo_rs = format!(
-        r#"use gizmo_core::{{Gizmo, metrics_json}};
+        r#"use gizmo_core::{{Gizmo}};
 use gizmo_keyframes::{{KeyframeView, State}};
 
 pub struct {struct_name} {{
@@ -442,12 +442,6 @@ impl Gizmo for {struct_name} {{
         let mut st = State::new();
         st.set("{primary_key}", self.level());
         self.main_view.poll(&st, force)
-    }}
-
-    fn metrics(&self) -> Option<String> {{
-        let t = format!("{{:.2}} s", self.time);
-        let lvl = format!("{{:.0}}%", self.level() * 100.0);
-        Some(metrics_json(&[("Time", &t), ("Level", &lvl)]))
     }}
 }}
 "#
@@ -596,15 +590,9 @@ fn main() {{
         .and_then(|p| serde_json::from_str(&p).ok())
         .unwrap_or(serde_json::Value::Null);
 
-    let metrics: serde_json::Value = gizmo
-        .metrics()
-        .and_then(|m| serde_json::from_str(&m).ok())
-        .unwrap_or(serde_json::Value::Null);
-
     let out = serde_json::json!({{
         "view": view_id,
         "patch": view_patch,
-        "metrics": metrics,
     }});
     println!("{{}}", serde_json::to_string_pretty(&out).unwrap());
 }}
@@ -801,7 +789,7 @@ pub fn render_embed_html_with_id(
     };
 
     format!(
-        "<script type=\"application/json\" data-gizmo=\"{gid}\">\n{manifest_json}\n</script>\n<figure class=\"gizmo\">\n  <div class=\"gizmo-panels\"{panels_style}>\n{panels}  </div>\n  <div class=\"gizmo-metrics\" data-gizmo=\"{gid}\"></div>\n{controls_block}{noscript}{caption_block}</figure>\n"
+        "<script type=\"application/json\" data-gizmo=\"{gid}\">\n{manifest_json}\n</script>\n<figure class=\"gizmo\">\n  <div class=\"gizmo-panels\"{panels_style}>\n{panels}  </div>\n{controls_block}{noscript}{caption_block}</figure>\n"
     )
 }
 

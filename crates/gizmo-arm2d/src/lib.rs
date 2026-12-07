@@ -3,7 +3,7 @@ mod physics;
 use std::collections::VecDeque;
 
 use gizmo_core::{
-    BasicInput, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer, metrics_json,
+    BasicInput, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer,
 };
 use gizmo_keyframes::{KeyframeView, State};
 use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
@@ -235,27 +235,6 @@ impl Gizmo for Arm2dGizmo {
             "plot" | "main" => self.plot_overlay.poll(Some(self.bounds), None, force),
             _ => None,
         }
-    }
-
-    fn metrics(&self) -> Option<String> {
-        let q1 = format!(
-            "{:+.1}° / {:+.0}°",
-            self.sim.q1.to_degrees(),
-            self.sim.pid1.setpoint_rad.to_degrees()
-        );
-        let q2 = format!(
-            "{:+.1}° / {:+.0}°",
-            self.sim.q2.to_degrees(),
-            self.sim.pid2.setpoint_rad.to_degrees()
-        );
-        let t1 = format!("{:+.1} N·m", self.sim.pid1.last_torque);
-        let t2 = format!("{:+.1} N·m", self.sim.pid2.last_torque);
-        Some(metrics_json(&[
-            ("Joint 1 (θ₁ / sp₁)", &q1),
-            ("Joint 2 (θ₂ / sp₂)", &q2),
-            ("Torque τ₁", &t1),
-            ("Torque τ₂", &t2),
-        ]))
     }
 
     fn step(&mut self, dt: f32) {

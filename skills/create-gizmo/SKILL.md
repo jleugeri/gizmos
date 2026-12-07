@@ -85,7 +85,7 @@ Rules:
   - `gizmo_keyframes::KeyframeView` for `"svg"` views (`configure_view` → `poll_view(&state, force)`).
   - `gizmo_timeline::TimelineView` + `Playhead` for `"timeline"` views (`poll_view` → `handle_input`).
   - `gizmo_core::GpuOverlay` for `"gpu"` views (`poll_view` → `BasicInput::parse`).
-- Implement `set_ui_value`, `get_ui_value`, `action`, `step`, `configure_view`, `poll_view`, `view_input`, and optionally `load_config` / `view_buffer_f32` / `metrics` in `src/<slug>.rs`.
+- Implement `set_ui_value`, `get_ui_value`, `action`, `step`, `configure_view`, `poll_view`, `view_input`, and optionally `load_config` / `view_buffer_f32` in `src/<slug>.rs`.
 - Keep `gizmo.json` (`controls`, `actions`, `views` with `"kind": "svg" | "timeline" | "gpu"`, `caption`) in sync with the UI names handled in `src/<slug>.rs`. Note `"timeline"` views require no `.svg` or `.keyframes.json` file.
 
 ### 5. Verify Headlessly (No Browser Required)
@@ -102,7 +102,7 @@ Always verify interpolated values and simulation output directly from the termin
    gizmo render-svg assets/<slug>.svg assets/<slug>.keyframes.json --set active=1.0 -o /tmp/check.svg
    ```
 
-3. **Probe the Rust simulation headlessly** (drives `set_ui_value`, `action`, `step`, `configure_view`, `poll_view`, and prints `patch` and `metrics` as JSON):
+3. **Probe the Rust simulation headlessly** (drives `set_ui_value`, `action`, `step`, `configure_view`, `poll_view`, and prints `patch` as JSON):
    ```bash
    gizmo probe --ui speed=2.0 --step 0.1 --steps 5 --keyframes assets/<slug>.keyframes.json
    ```

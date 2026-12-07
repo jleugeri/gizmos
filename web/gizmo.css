@@ -231,38 +231,6 @@ figure.gizmo {
   opacity: 1;
 }
 
-.gizmo-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
-}
-
-.gizmo-metrics:empty {
-  display: none;
-}
-
-.gizmo-metric {
-  flex: 1 1 110px;
-  padding: 0.35rem 0.6rem;
-  background: var(--gizmo-surface);
-  border: 1px solid var(--gizmo-border);
-  border-radius: 6px;
-}
-
-.gizmo-metric-label {
-  font-size: 0.72rem;
-  color: var(--gizmo-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.gizmo-metric-value {
-  font-family: var(--gizmo-mono);
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
 .gizmo-controls {
   display: flex;
   flex-wrap: wrap;

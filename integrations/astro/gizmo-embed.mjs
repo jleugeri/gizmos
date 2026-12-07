@@ -174,6 +174,5 @@ ${JSON.stringify(clientManifest, null, 2)}
   <div class="gizmo-panels"${panelsStyle}>
 ${panelsHtml}
   </div>
-  <div class="gizmo-metrics" data-gizmo="${escapeHtml(gid)}"></div>
 ${controlsHtml}${noscriptHtml}${captionHtml}</figure>`;
 }
