@@ -96,6 +96,19 @@ function svgEl(tag, attrs = {}, text = '') {
   return el;
 }
 
+function mountInShadow(el, nodeOrHtml) {
+  const shadow = el.shadowRoot || el.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.textContent = 'svg{display:block;width:100%;height:100%;}';
+  if (typeof nodeOrHtml === 'string') {
+    shadow.innerHTML = nodeOrHtml;
+    shadow.prepend(style);
+  } else {
+    shadow.replaceChildren(style, nodeOrHtml);
+  }
+  return shadow;
+}
+
 function rgbaCss(c, fallback = '#334155') {
   if (!Array.isArray(c) || c.length < 3) return fallback;
   const r = Math.round(Math.min(1, Math.max(0, c[0])) * 255);
@@ -174,7 +187,11 @@ function createSvgApplier(svgRoot, formatTemplates) {
         const attr = key.slice(dot + 1);
         const formatted = formatSvgAttr(attr, val, templates[key]);
         if (attr === 'text') {
-          el.textContent = formatted;
+          if (el.firstChild && el.firstChild.nodeType === 3 && el.childNodes.length === 1) {
+            if (el.firstChild.data !== formatted) el.firstChild.data = formatted;
+          } else if (el.textContent !== formatted) {
+            el.textContent = formatted;
+          }
         } else {
           el.setAttribute(attr, formatted);
         }
@@ -396,9 +413,9 @@ registerViewer('svg', async ({ el, viewId, vCfg, handle, sendInput, requestSync 
     keyframesUrl ? fetch(keyframesUrl) : Promise.resolve(null),
   ]);
   if (!svgResp.ok) return null;
-  el.innerHTML = await svgResp.text();
+  const shadow = mountInShadow(el, await svgResp.text());
 
-  const svgRoot = el.querySelector('svg');
+  const svgRoot = shadow.querySelector('svg');
   let applier = null;
   if (svgRoot && kfResp && kfResp.ok) {
     const fmtJson = handle.configure_view(viewId, await kfResp.text());
@@ -649,7 +666,7 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
     axisTitle,
     playheadGroup
   );
-  el.replaceChildren(svg);
+  mountInShadow(el, svg);
 
   // Retained state
   let scene = null;
@@ -660,6 +677,10 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
   const tickPool = []; // { k: number | null, line, label }
   let markNodes = []; // { mark, el, extras }
   let lastMarksViewKey = '';
+  let lastPhXStr = '';
+  let lastPhVisible = null;
+  let lastPhText = '0';
+  let lastHl = null;
 
   const mapT = (t, vMin, vMax) => PLOT_X0 + ((t - vMin) / Math.max(1e-9, vMax - vMin)) * PLOT_W;
   const xToT = (x, vMin, vMax) => vMin + ((x - PLOT_X0) / PLOT_W) * (vMax - vMin);
@@ -718,6 +739,7 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
     laneLinesLayer.replaceChildren();
     laneLabelsLayer.replaceChildren();
     hlRects.length = 0;
+    lastHl = null;
 
     scene.lanes.forEach((lane, i) => {
       const y = PLOT_Y0 + i * LANE_H;
@@ -1182,16 +1204,34 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
         layoutMarks(view_min, view_max);
 
         const phX = mapT(t_now, view_min, view_max);
-        playheadGroup.setAttribute('transform', `translate(${phX.toFixed(2)},0)`);
+        const phXStr = phX.toFixed(2);
+        if (phXStr !== lastPhXStr) {
+          lastPhXStr = phXStr;
+          playheadGroup.setAttribute('transform', `translate(${phXStr},0)`);
+        }
         const phVisible = phX >= PLOT_X0 - 1 && phX <= PLOT_X1 + 1;
-        playheadGroup.setAttribute('visibility', phVisible ? 'visible' : 'hidden');
+        if (phVisible !== lastPhVisible) {
+          lastPhVisible = phVisible;
+          playheadGroup.setAttribute('visibility', phVisible ? 'visible' : 'hidden');
+        }
         const unit = scene.axis?.unit ? ` ${scene.axis.unit}` : '';
-        phLabel.textContent = `${formatSI(t_now)}${unit}`;
+        const nextPhText = `${formatSI(t_now)}${unit}`;
+        if (nextPhText !== lastPhText) {
+          lastPhText = nextPhText;
+          if (phLabel.firstChild && phLabel.firstChild.nodeType === 3) {
+            phLabel.firstChild.data = nextPhText;
+          } else {
+            phLabel.textContent = nextPhText;
+          }
+        }
 
-        const hl = active_lane ?? hover_lane;
-        for (let i = 0; i < hlRects.length; i++) {
-          const op = hl === i ? scene.lanes[i]?.highlight_opacity ?? 0.16 : 0;
-          hlRects[i].setAttribute('opacity', op);
+        const hl = active_lane ?? hover_lane ?? null;
+        if (hl !== lastHl) {
+          lastHl = hl;
+          for (let i = 0; i < hlRects.length; i++) {
+            const op = hl === i ? scene.lanes[i]?.highlight_opacity ?? 0.16 : 0;
+            hlRects[i].setAttribute('opacity', op);
+          }
         }
       }
     },
