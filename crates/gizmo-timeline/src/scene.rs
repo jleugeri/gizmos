@@ -73,6 +73,8 @@ pub struct TimelineLane {
     #[serde(default)]
     pub draggable: bool,
     #[serde(default)]
+    pub creatable: bool,
+    #[serde(default)]
     pub separator_before: bool,
     #[serde(default = "default_highlight_opacity")]
     pub highlight_opacity: f32,
@@ -115,6 +117,7 @@ pub enum MarkKind {
         stroke_width: f32,
     },
     /// Vertical event/marker line across one lane, a range of lanes, or all lanes.
+    #[serde(rename = "vline")]
     VLine {
         t: f32,
         span: VLineSpan,
@@ -183,13 +186,15 @@ fn default_point_radius() -> f32 {
     3.0
 }
 
-/// One typed mark with optional ID and drag capability.
+/// One typed mark with optional ID and drag/remove capabilities.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TimelineMark {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     #[serde(default)]
     pub draggable: bool,
+    #[serde(default)]
+    pub removable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(flatten)]
@@ -201,6 +206,7 @@ impl TimelineMark {
         Self {
             id: None,
             draggable: false,
+            removable: false,
             label: None,
             kind,
         }
@@ -213,6 +219,11 @@ impl TimelineMark {
 
     pub fn draggable(mut self, draggable: bool) -> Self {
         self.draggable = draggable;
+        self
+    }
+
+    pub fn removable(mut self, removable: bool) -> Self {
+        self.removable = removable;
         self
     }
 }

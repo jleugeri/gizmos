@@ -1,0 +1,317 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390.0" height="360.0" viewBox="0 0 390.0 360.0" data-origin-x="0.00" data-origin-y="30.00" data-cell-px="30.00" role="img" aria-label="CMOS Inverter">
+  <defs>
+    <marker id="schem-branch-dot" viewBox="-4 -4 8 8" refX="0" refY="0" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse">
+      <circle cx="0" cy="0" r="2.8" fill="#0f172a"/>
+    </marker>
+    <filter id="schem-v-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.8" result="blur"/>
+    </filter>
+  </defs>
+  <style>
+    .schem-wire { fill: none; stroke: #0f172a; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+    .schem-wire.bus { stroke-width: 2.6; }
+    .schem-junction { fill: #0f172a; stroke: none; }
+    .schem-bus-tick { stroke: #0f172a; stroke-width: 1.5; stroke-linecap: round; }
+    .probe-v-glow { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .probe-v-tint { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .probe-i-flow { fill: none; stroke-dasharray: 5 5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    svg.has-html-labels #labels-layer { display: none; }
+  </style>
+  <rect id="svg-bg" x="0" y="0" width="390.0" height="360.0" fill="#ffffff"/>
+  <g id="wires-layer">
+    <g id="net-n_gnd_in" class="schem-net" data-net="n_gnd_in" data-net-name="gnd_in">
+      <path id="net-n_gnd_in-wire" class="schem-wire" d="M 90.00,192.60 L 90.00,310.00"/>
+    </g>
+    <g id="net-n_x" class="schem-net" data-net="n_x" data-net-name="x">
+      <path id="net-n_x-wire" class="schem-wire" d="M 90.00,167.40 L 90.00,150.00 L 150.00,150.00 L 150.00,180.00 L 210.00,180.00" marker-end="url(#schem-branch-dot)"/>
+      <path id="net-n_x-wire-b1" class="schem-wire" d="M 210.00,180.00 L 210.00,120.00 L 221.77,120.00"/>
+      <path id="net-n_x-wire-b2" class="schem-wire" d="M 210.00,180.00 L 210.00,240.00 L 221.77,240.00"/>
+    </g>
+    <g id="net-n_vdd" class="schem-net" data-net="n_vdd" data-net-name="vdd">
+      <path id="net-n_vdd-wire" class="schem-wire" d="M 240.00,50.00 L 240.00,111.91 L 225.30,111.91"/>
+    </g>
+    <g id="net-n_y" class="schem-net" data-net="n_y" data-net-name="y">
+      <path id="net-n_y-wire" class="schem-wire" d="M 225.30,128.09 L 240.00,128.09 L 240.00,180.00" marker-end="url(#schem-branch-dot)"/>
+      <path id="net-n_y-wire-b1" class="schem-wire" d="M 240.00,180.00 L 330.00,180.00"/>
+      <path id="net-n_y-wire-b2" class="schem-wire" d="M 240.00,180.00 L 240.00,231.91 L 225.30,231.91"/>
+    </g>
+    <g id="net-n_gnd_n" class="schem-net" data-net="n_gnd_n" data-net-name="gnd_n">
+      <path id="net-n_gnd_n-wire" class="schem-wire" d="M 225.30,248.09 L 240.00,248.09 L 240.00,310.00"/>
+    </g>
+  </g>
+  <g id="probes-path-layer">
+    <g id="probe-v_x-vpath" class="probe-item" data-probe="v_x" data-probe-net="n_x" data-probe-comps="Vin,port_x,Mp,Mn">
+      <path id="probe-v_x-glow" class="probe-v-glow" stroke="#2563eb" stroke-width="6.5" opacity="0.45" filter="url(#schem-v-glow)" d="M 90.00,167.40 L 90.00,150.00 L 150.00,150.00 L 150.00,180.00 L 210.00,180.00 M 210.00,180.00 L 210.00,120.00 L 221.77,120.00 M 210.00,180.00 L 210.00,240.00 L 221.77,240.00"/>
+      <path id="probe-v_x-tint" class="probe-v-tint" stroke="#2563eb" stroke-width="2.1" opacity="0.9" d="M 90.00,167.40 L 90.00,150.00 L 150.00,150.00 L 150.00,180.00 L 210.00,180.00 M 210.00,180.00 L 210.00,120.00 L 221.77,120.00 M 210.00,180.00 L 210.00,240.00 L 221.77,240.00"/>
+    </g>
+    <path id="probe-i_mp_d-flow" class="probe-item probe-i-flow" data-probe="i_mp_d" data-probe-comp="Mp" data-probe-pin="Mp.d" data-probe-net="n_y" stroke="#059669" stroke-width="2.4" opacity="0.85" d="M 225.30,128.09 L 240.00,128.09 L 240.00,180.00"/>
+  </g>
+  <g id="symbols-layer">
+    <g id="Vin" class="schem-comp" data-comp="Vin" data-kind="VSource" transform="translate(90.00,180.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000) translate(0,7.5)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+
+<g stroke-width="1.5">
+<path d="M-8.96272 21.33955C-8.96272 26.28958-4.95003 30.30228 0 30.30228S8.96272 26.28958 8.96272 21.33955C8.96272 16.38953 4.95003 12.37683 0 12.37683S-8.96272 16.38953-8.96272 21.33955ZM0 21.33955" fill="none"/>
+</g>
+<g>
+<g transform="matrix(-1.0,0.0,0.0,1.0,3.8889,15.89902)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-62.323568,-29.231264)scale(-1,-1)">
+<path d="M6.56538-2.291407C6.734745-2.291407 6.914072-2.291407 6.914072-2.49066S6.734745-2.689913 6.56538-2.689913H1.175592C1.006227-2.689913 .826899-2.689913 .826899-2.49066S1.006227-2.291407 1.175592-2.291407H6.56538Z" transform="translate(-62.323568,-29.231264)"/></g>
+</g>
+<g transform="matrix(-1.0,0.0,0.0,1.0,3.8889,21.78009)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-62.323568,-29.231264)scale(-1,-1)">
+<path d="M4.07472-2.291407H6.854296C6.993773-2.291407 7.183064-2.291407 7.183064-2.49066S6.993773-2.689913 6.854296-2.689913H4.07472V-5.479452C4.07472-5.618929 4.07472-5.808219 3.875467-5.808219S3.676214-5.618929 3.676214-5.479452V-2.689913H.886675C.747198-2.689913 .557908-2.689913 .557908-2.49066S.747198-2.291407 .886675-2.291407H3.676214V.498132C3.676214 .637609 3.676214 .826899 3.875467 .826899S4.07472 .637609 4.07472 .498132V-2.291407Z" transform="translate(-62.323568,-29.231264)"/></g>
+</g>
+<g stroke-width="0.85">
+</g>
+</g>
+<g transform="matrix(0.0,-1.0,-1.0,0.0,0.0,21.33955)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-62.323568,-29.231264)scale(-1,-1)">
+<g>
+<g stroke="none"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="gnd_in" class="schem-comp" data-comp="gnd_in" data-kind="Gnd" transform="translate(90.00,300.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+
+<g stroke-width="1.1">
+<path d="M-5.69054-7.11317H5.69054M-3.69885-9.6739H3.69885M-1.70717-12.23468H1.70717" fill="none"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="Mp" class="schem-comp" data-comp="Mp" data-kind="Pmos" transform="translate(240.00,120.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+<path d="M0 0" fill="none"/>
+
+<g>
+<path d="M-3.87921 5.75114V7.2449L-7.05344 5.75114L-3.87921 4.25739Z"/>
+</g>
+<g transform="matrix(-1.0,0.0,0.0,-1.0,-5.18623,5.75114)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-50.491109,-54.743078)scale(-1,-1)"/>
+</g>
+<g stroke-width="1.0">
+<path d="M-10.45636 8.21579V-8.21579M-12.96579 5.75114V-5.75114" fill="none"/>
+</g>
+
+
+<g transform="translate(1.49385,0.0)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-50.491109,-54.743078)scale(-1,-1)">
+<g>
+<g stroke="none"/>
+</g>
+</g>
+</g>
+
+
+
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="Mn" class="schem-comp" data-comp="Mn" data-kind="Nmos" transform="translate(240.00,240.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+<path d="M0 0" fill="none"/>
+
+<g stroke-width="1.0">
+<path d="M-10.45636 8.21579V-8.21579M-12.96579 5.75114V-5.75114" fill="none"/>
+</g>
+<g>
+<path d="M-6.49327-5.75114V-7.2449L-3.31905-5.75114L-6.49327-4.25739Z"/>
+</g>
+<g transform="translate(-5.18625,-5.75114)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-50.491109,-54.743078)scale(-1,-1)"/>
+</g>
+
+<g transform="translate(1.49385,0.0)">
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-50.491109,-54.743078)scale(-1,-1)">
+<g>
+<g stroke="none"/>
+</g>
+</g>
+</g>
+
+
+
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="vdd_p" class="schem-comp" data-comp="vdd_p" data-kind="Vdd" transform="translate(240.00,60.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+
+<g stroke-width="1.1">
+<path d="M-5.69054 7.11317H5.69054" fill="none"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="gnd_n" class="schem-comp" data-comp="gnd_n" data-kind="Gnd" transform="translate(240.00,300.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+
+<g stroke-width="1.1">
+<path d="M-5.69054-7.11317H5.69054M-3.69885-9.6739H3.69885M-1.70717-12.23468H1.70717" fill="none"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="port_x" class="schem-comp" data-comp="port_x" data-kind="Port" transform="translate(150.00,180.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+<path d="M0 0" fill="none"/>
+<g fill-opacity="1.0">
+<g fill="#fff">
+<path d="M1.19481 0C1.19481 .65988 .65988 1.19481 0 1.19481S-1.19481 .65988-1.19481 0S-.65988-1.19481 0-1.19481S1.19481-.65988 1.19481 0ZM0 0"/>
+<path d=""/>
+</g>
+</g>
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-70.560593,-70.560593)scale(-1,-1)">
+<g>
+<g stroke="none"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+    <g id="port_y" class="schem-comp" data-comp="port_y" data-kind="Port" transform="translate(330.00,180.00) rotate(0) scale(1,1)">
+  
+  
+  
+  <g class="ctikz-art" transform="scale(4.0000)" color="#0f172a" stroke="#0f172a" fill="#0f172a">
+    <g stroke-miterlimit="10" transform="scale(0.351459804,-0.351459804)">
+<g>
+<g stroke-width="0.4">
+<g stroke-width="0.85">
+<path d="M0 0" fill="none"/>
+<g fill-opacity="1.0">
+<g fill="#fff">
+<path d="M1.19481 0C1.19481 .65988 .65988 1.19481 0 1.19481S-1.19481 .65988-1.19481 0S-.65988-1.19481 0-1.19481S1.19481-.65988 1.19481 0ZM0 0"/>
+<path d=""/>
+</g>
+</g>
+<g stroke="none" transform="scale(-1.00375,1.00375)translate(-70.560593,-70.560593)scale(-1,-1)">
+<g>
+<g stroke="none"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+</g>
+
+  </g>
+</g>
+  </g>
+  <g id="probes-overlay-layer">
+    <g id="probe-switch_mn-state" class="probe-item probe-state" data-probe="switch_mn" data-probe-comp="Mn" transform="translate(240.00,240.00) rotate(0) scale(1,1)" pointer-events="none">
+      <rect x="-14" y="-17" width="20" height="34" rx="5" fill="rgba(255,255,255,0.88)" stroke="rgba(148,163,184,0.45)" stroke-width="0.9"/>
+      <line id="probe-switch_mn-arm" x1="0" y1="13.20" x2="0" y2="-13.20" stroke="#d97706" stroke-width="2.3" stroke-linecap="round" transform="rotate(-32.00,0.00,13.20)"/>
+      <circle id="probe-switch_mn-top-dot" cx="0" cy="-13.20" r="2.5" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+      <circle id="probe-switch_mn-bot-dot" cx="0" cy="13.20" r="2.5" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+    </g>
+  </g>
+  <g id="labels-layer">
+    <g id="Vin-label-group" class="schem-label" data-comp="Vin" data-anchor-x="90.00" data-anchor-y="180.00" data-offset-x="-48.30" data-offset-y="0.00" data-label-x="41.70" data-label-y="180.00" data-tex="V_{\mathrm{in}}">
+      <text x="41.70" y="180.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">V_in</text>
+    </g>
+    <g id="Mp-label-group" class="schem-label" data-comp="Mp" data-anchor-x="240.00" data-anchor-y="120.00" data-offset-x="35.70" data-offset-y="0.00" data-label-x="275.70" data-label-y="120.00" data-tex="M_p">
+      <text x="275.70" y="120.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">M_p</text>
+    </g>
+    <g id="Mn-label-group" class="schem-label" data-comp="Mn" data-anchor-x="240.00" data-anchor-y="240.00" data-offset-x="35.70" data-offset-y="0.00" data-label-x="275.70" data-label-y="240.00" data-tex="M_n">
+      <text x="275.70" y="240.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">M_n</text>
+    </g>
+    <g id="vdd_p-label-group" class="schem-label" data-comp="vdd_p" data-anchor-x="240.00" data-anchor-y="60.00" data-offset-x="0.00" data-offset-y="-35.70" data-label-x="240.00" data-label-y="24.30" data-tex="V_{\mathrm{DD}}">
+      <text x="240.00" y="24.30" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">V_DD</text>
+    </g>
+    <g id="port_x-label-group" class="schem-label" data-comp="port_x" data-anchor-x="150.00" data-anchor-y="180.00" data-offset-x="0.00" data-offset-y="18.00" data-label-x="150.00" data-label-y="198.00" data-tex="x">
+      <text x="150.00" y="198.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">x</text>
+    </g>
+    <g id="port_y-label-group" class="schem-label" data-comp="port_y" data-anchor-x="330.00" data-anchor-y="180.00" data-offset-x="18.00" data-offset-y="0.00" data-label-x="348.00" data-label-y="180.00" data-tex="y">
+      <text x="348.00" y="180.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">y</text>
+    </g>
+    <g id="probe-v_x-label-group" class="probe-item schem-probe-label voltage" data-probe="v_x" data-probe-kind="voltage" data-probe-net="n_x" data-probe-comps="Vin,port_x,Mp,Mn" data-anchor-x="210.00" data-anchor-y="180.00" data-offset-x="-19.80" data-offset-y="-16.50" data-label-x="190.20" data-label-y="163.50" data-tex="V_{x}" data-readout="0.00">
+      <text x="190.20" y="163.50" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>V_x </tspan><tspan id="probe-v_x-val">0.00</tspan></text>
+    </g>
+    <g id="probe-i_mp_d-label-group" class="probe-item schem-probe-label current" data-probe="i_mp_d" data-probe-kind="current" data-probe-comp="Mp" data-probe-pin="Mp.d" data-probe-net="n_y" data-anchor-x="240.00" data-anchor-y="150.00" data-offset-x="47.60" data-offset-y="0.00" data-label-x="287.60" data-label-y="150.00" data-tex="I_{M_p}" data-readout="0.00">
+      <text x="287.60" y="150.00" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>→ I_M_p </tspan><tspan id="probe-i_mp_d-val">0.00</tspan></text>
+    </g>
+  </g>
+</svg>

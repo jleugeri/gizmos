@@ -147,9 +147,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gizmo-author"
+version = "0.1.0"
+dependencies = [
+ "gizmo-keyframes",
+ "gizmo-timeline",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gizmo-cli"
 version = "0.1.0"
 dependencies = [
+ "gizmo-author",
  "gizmo-core",
  "gizmo-keyframes",
  "gizmo-timeline",
@@ -202,6 +213,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gizmo-player"
+version = "0.1.0"
+dependencies = [
+ "gizmo-core",
+ "gizmo-keyframes",
+ "gizmo-timeline",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gizmo-plot"
 version = "0.1.0"
 dependencies = [
@@ -218,6 +240,17 @@ dependencies = [
  "gizmo-core",
  "gizmo-plot",
  "wgpu",
+]
+
+[[package]]
+name = "gizmo-studio-wasm"
+version = "0.1.0"
+dependencies = [
+ "gizmo-author",
+ "gizmo-timeline",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -545,6 +578,7 @@ dependencies = [
  "gizmo-core",
  "gizmo-domain-color",
  "gizmo-dpc",
+ "gizmo-player",
  "gizmo-scatter",
  "gizmo-wave2d",
  "wasm-bindgen",

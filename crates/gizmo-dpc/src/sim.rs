@@ -41,12 +41,50 @@ pub struct InputDef {
     pub label: String,
     #[serde(default = "default_color")]
     pub color: [f32; 3],
+    #[serde(default)]
     pub first_ms: f32,
+    #[serde(default)]
     pub isi_ms: f32,
+    #[serde(default)]
     pub duration_ms: f32,
     pub lane: usize,
     #[serde(default)]
     pub schematic_x: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spikes: Option<Vec<f32>>,
+}
+
+impl InputDef {
+    /// Resolve the explicit spike timestamps in `[0, t_max]` (either from `spikes` or by
+    /// expanding `(first_ms, isi_ms, duration_ms)`).
+    pub fn resolved_spikes(&self, t_max: f32) -> Vec<f32> {
+        if let Some(ref spikes) = self.spikes {
+            let mut out: Vec<f32> = spikes
+                .iter()
+                .copied()
+                .filter(|t| t.is_finite() && *t >= 0.0 && *t <= t_max + 1e-4)
+                .map(|t| t.clamp(0.0, t_max))
+                .collect();
+            out.sort_by(f32::total_cmp);
+            return out;
+        }
+        let mut out = Vec::new();
+        let end = self.duration_ms.min(t_max);
+        if self.first_ms >= 0.0 && self.first_ms <= end {
+            if self.isi_ms > 1e-3 {
+                let mut t = self.first_ms;
+                let mut guard = 0usize;
+                while t <= end + 1e-4 && guard < 256 {
+                    out.push(t.clamp(0.0, t_max));
+                    t += self.isi_ms;
+                    guard += 1;
+                }
+            } else {
+                out.push(self.first_ms.clamp(0.0, t_max));
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -177,25 +215,10 @@ pub fn simulate(net: &DpcNetwork) -> SimResult {
         }
     };
 
-    // Seed periodic input spike trains
+    // Seed input spike trains (explicit or periodic)
     for (idx, inp) in net.inputs.iter().enumerate() {
-        let end = inp.duration_ms.min(t_max);
-        if inp.first_ms >= 0.0 && inp.first_ms <= end {
-            if inp.isi_ms > 1e-3 {
-                let mut t = inp.first_ms;
-                let mut guard = 0usize;
-                while t <= end + 1e-4 && guard < 256 {
-                    push(&mut queue, t, EventPayload::InputSpike { input_idx: idx });
-                    t += inp.isi_ms;
-                    guard += 1;
-                }
-            } else {
-                push(
-                    &mut queue,
-                    inp.first_ms,
-                    EventPayload::InputSpike { input_idx: idx },
-                );
-            }
+        for t in inp.resolved_spikes(t_max) {
+            push(&mut queue, t, EventPayload::InputSpike { input_idx: idx });
         }
     }
 
@@ -564,6 +587,7 @@ pub fn build_preset(
                     duration_ms: dur,
                     lane: 0,
                     schematic_x: 0.22,
+                    spikes: None,
                 },
                 InputDef {
                     label: "a₂".into(),
@@ -573,6 +597,7 @@ pub fn build_preset(
                     duration_ms: dur,
                     lane: 1,
                     schematic_x: 0.22,
+                    spikes: None,
                 },
             ],
             nodes: vec![NodeDef {
@@ -620,6 +645,7 @@ pub fn build_preset(
                     duration_ms: dur,
                     lane: 0,
                     schematic_x: 0.22,
+                    spikes: None,
                 },
                 InputDef {
                     label: "a₂".into(),
@@ -629,6 +655,7 @@ pub fn build_preset(
                     duration_ms: dur,
                     lane: 1,
                     schematic_x: 0.22,
+                    spikes: None,
                 },
             ],
             nodes: vec![
@@ -698,6 +725,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 0,
                         schematic_x: 0.20,
+                        spikes: None,
                     },
                     InputDef {
                         label: "a₂".into(),
@@ -707,6 +735,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 1,
                         schematic_x: 0.20,
+                        spikes: None,
                     },
                     InputDef {
                         label: "b₁".into(),
@@ -716,6 +745,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 3,
                         schematic_x: 0.20,
+                        spikes: None,
                     },
                     InputDef {
                         label: "b₂".into(),
@@ -725,6 +755,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 4,
                         schematic_x: 0.20,
+                        spikes: None,
                     },
                 ],
                 nodes: vec![
@@ -817,6 +848,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 0,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "a₂".into(),
@@ -826,6 +858,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 1,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "b₁".into(),
@@ -835,6 +868,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 3,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "b₂".into(),
@@ -844,6 +878,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 4,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "c₁".into(),
@@ -853,6 +888,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 6,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "c₂".into(),
@@ -862,6 +898,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 7,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                 ],
                 nodes: vec![
@@ -971,6 +1008,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 0,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "a₂".into(),
@@ -980,6 +1018,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 1,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "b₁".into(),
@@ -989,6 +1028,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 3,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                     InputDef {
                         label: "b₂".into(),
@@ -998,6 +1038,7 @@ pub fn build_preset(
                         duration_ms: dur,
                         lane: 4,
                         schematic_x: 0.18,
+                        spikes: None,
                     },
                 ],
                 nodes: vec![

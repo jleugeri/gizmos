@@ -1,0 +1,30 @@
+{
+  "transition_s": 0.25,
+  "wrap": true,
+  "steps": [
+    {
+      "id": "rest",
+      "label": "Rest",
+      "caption": "All compartments at rest; dendritic branches and soma are silent.",
+      "values": {}
+    },
+    {
+      "id": "seg_a",
+      "label": "Coincident A",
+      "caption": "Coincident volleys a₁ + a₂ trigger a sustained dendritic plateau in Seg A.",
+      "values": { "syn_a1": 1.0, "syn_a2": 1.0, "seg_a": 1.0 }
+    },
+    {
+      "id": "seg_b",
+      "label": "Gated B",
+      "caption": "Seg A's plateau primes Seg B; b₁ + b₂ arrive and ignite Seg B.",
+      "values": { "seg_a": 0.5, "syn_b1": 1.0, "syn_b2": 1.0, "seg_b": 1.0 }
+    },
+    {
+      "id": "soma",
+      "label": "Soma Spike",
+      "caption": "Seg B's plateau gates the soma; c₁ + c₂ fire a somatic output spike.",
+      "values": { "seg_b": 0.5, "syn_c1": 1.0, "syn_c2": 1.0, "soma": 1.0 }
+    }
+  ]
+}

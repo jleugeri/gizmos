@@ -137,6 +137,7 @@ impl TraceSet {
                     bg_tint: None,
                     y_range,
                     draggable: false,
+                    creatable: false,
                     separator_before: false,
                     highlight_opacity: 0.12,
                 }
@@ -163,13 +164,15 @@ impl TraceSet {
             .collect();
 
         for m in &self.markers {
+            let mut col = m.color.unwrap_or([0.39, 0.45, 0.55, 0.35]);
+            col[3] = col[3].min(0.4);
             marks.push(
                 TimelineMark::new(MarkKind::VLine {
                     t: m.t,
                     span: VLineSpan::AllLanes,
-                    color: m.color.unwrap_or([0.39, 0.45, 0.55, 0.7]),
-                    width: 1.4,
-                    dash: Some("3 3".into()),
+                    color: col,
+                    width: 1.2,
+                    dash: Some("4 4".into()),
                     badge: Some(m.label.clone()),
                 })
                 .with_id(format!("marker:{}", m.id)),

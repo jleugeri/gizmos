@@ -151,7 +151,7 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
                 };
 
                 for (vname, vdef) in &manifest.views {
-                    if vdef.kind == "timeline" || vdef.kind == "gpu" {
+                    if matches!(vdef.kind.as_str(), "timeline" | "gpu" | "nav") {
                         checked_views.push(vname.clone());
                         continue;
                     }
@@ -166,7 +166,7 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
                 }
                 for (sc_id, sc) in &manifest.scenarios {
                     for (vname, vdef) in &sc.views {
-                        if vdef.kind == "timeline" || vdef.kind == "gpu" {
+                        if matches!(vdef.kind.as_str(), "timeline" | "gpu" | "nav") {
                             checked_views.push(format!("{sc_id}/{vname}"));
                             continue;
                         }

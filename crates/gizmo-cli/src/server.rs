@@ -757,7 +757,7 @@ fn save_project_view(proj_dir: &Path, req: &SaveReq) -> Result<Vec<String>, Stri
 
     let effective_manifest = if let Some(incoming) = &req.manifest {
         if let Some(sc_id) = &req.scenario
-            && let Some(mut parent) = existing.clone()
+            && let Some(mut parent) = existing
             && let Some(sc) = parent.scenarios.get_mut(sc_id)
         {
             sc.caption = incoming.caption.clone();

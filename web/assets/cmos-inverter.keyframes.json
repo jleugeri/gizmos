@@ -1,0 +1,309 @@
+{
+  "base": {
+    "probe-i_mp_d-flow.opacity": 0.0,
+    "probe-i_mp_d-flow.stroke-dashoffset": 0.0,
+    "probe-i_mp_d-flow.stroke-width": 1.6,
+    "probe-i_mp_d-val.text": 0.0,
+    "probe-switch_mn-arm.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_mn-arm.transform": {
+      "px": 0.0,
+      "py": 13.199999809265137,
+      "rot": -32.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "tx": 0.0,
+      "ty": 0.0
+    },
+    "probe-switch_mn-bot-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_mn-bot-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_mn-top-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_mn-top-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-v_x-glow.opacity": 0.48,
+    "probe-v_x-glow.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_x-tint.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_x-val.text": 0.0
+  },
+  "keys": {
+    "i(Mp:d)": [
+      {
+        "coord": -1.0,
+        "name": "neg_max",
+        "values": {
+          "probe-i_mp_d-flow.opacity": 0.95,
+          "probe-i_mp_d-flow.stroke-width": 3.0,
+          "probe-i_mp_d-val.text": -1.0
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "zero",
+        "values": {
+          "probe-i_mp_d-flow.opacity": 0.0,
+          "probe-i_mp_d-flow.stroke-width": 1.6,
+          "probe-i_mp_d-val.text": 0.0
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "pos_max",
+        "values": {
+          "probe-i_mp_d-flow.opacity": 0.95,
+          "probe-i_mp_d-flow.stroke-width": 3.0,
+          "probe-i_mp_d-val.text": 1.0
+        }
+      }
+    ],
+    "i(Mp:d):phase": [
+      {
+        "coord": -1.0,
+        "name": "rev",
+        "values": {
+          "probe-i_mp_d-flow.stroke-dashoffset": 10.0
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "start",
+        "values": {
+          "probe-i_mp_d-flow.stroke-dashoffset": 0.0
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "fwd",
+        "values": {
+          "probe-i_mp_d-flow.stroke-dashoffset": -10.0
+        }
+      }
+    ],
+    "state(Mn:switch)": [
+      {
+        "coord": 0.0,
+        "name": "open",
+        "values": {
+          "probe-switch_mn-arm.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_mn-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": -32.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_mn-bot-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_mn-bot-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_mn-top-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_mn-top-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "closed",
+        "values": {
+          "probe-switch_mn-arm.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_mn-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": 0.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_mn-bot-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_mn-bot-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_mn-top-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_mn-top-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ]
+        }
+      }
+    ],
+    "v(x)": [
+      {
+        "coord": -0.25,
+        "name": "under",
+        "values": {
+          "probe-v_x-glow.opacity": 0.85,
+          "probe-v_x-glow.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_x-tint.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_x-val.text": -0.25
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "low",
+        "values": {
+          "probe-v_x-glow.opacity": 0.48,
+          "probe-v_x-glow.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_x-tint.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_x-val.text": 0.0
+        }
+      },
+      {
+        "coord": 0.5,
+        "name": "mid",
+        "values": {
+          "probe-v_x-glow.opacity": 0.18,
+          "probe-v_x-glow.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_x-tint.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_x-val.text": 0.5
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "high",
+        "values": {
+          "probe-v_x-glow.opacity": 0.52,
+          "probe-v_x-glow.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_x-tint.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_x-val.text": 1.0
+        }
+      },
+      {
+        "coord": 1.25,
+        "name": "over",
+        "values": {
+          "probe-v_x-glow.opacity": 0.88,
+          "probe-v_x-glow.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_x-tint.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_x-val.text": 1.25
+        }
+      }
+    ]
+  }
+}

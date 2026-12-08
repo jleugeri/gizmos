@@ -514,6 +514,11 @@ impl Key {
         self
     }
 
+    /// Return the `(min, max)` coordinate range across all stops on this key.
+    pub fn coord_range(&self) -> Option<(f32, f32)> {
+        Some((self.stops.first()?.coord, self.stops.last()?.coord))
+    }
+
     /// Evaluate all parameters defined on this key for `query`.
     pub fn eval(&self, query: &KeyQuery) -> Frame {
         let mut out = Frame::new();
@@ -842,5 +847,13 @@ mod tests {
         assert!(first.starts_with(r#"{"attrs":"#));
         assert!(view.poll(&st, false).is_none());
         assert!(view.poll(&st, true).is_some());
+    }
+
+    #[test]
+    fn key_coord_range_returns_min_and_max_stop_coords() {
+        let kf = Keyframes::from_json(SAMPLE_JSON).unwrap();
+        let shoulder = kf.keys.iter().find(|k| k.name == "shoulder").unwrap();
+        assert_eq!(shoulder.coord_range(), Some((-90.0, 90.0)));
+        assert_eq!(Key::new("empty").coord_range(), None);
     }
 }

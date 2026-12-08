@@ -1,0 +1,18 @@
+[package]
+name = "gizmo-studio-wasm"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gizmo-author = { path = "../gizmo-author" }
+gizmo-timeline = { path = "../gizmo-timeline" }
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

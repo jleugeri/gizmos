@@ -10,6 +10,7 @@ name = "gizmo"
 path = "src/main.rs"
 
 [dependencies]
+gizmo-author = { path = "../gizmo-author" }
 gizmo-core = { path = "../gizmo-core", default-features = false }
 gizmo-keyframes = { path = "../gizmo-keyframes" }
 gizmo-timeline = { path = "../gizmo-timeline" }

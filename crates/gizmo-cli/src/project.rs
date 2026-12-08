@@ -705,8 +705,8 @@ pub fn render_embed_html_with_id(
                 obj.insert("keyframes".into(), serde_json::json!(format!("{prefix}{kf}")));
             }
             views_json.insert(vname.clone(), serde_json::Value::Object(obj));
-        } else if v.kind == "timeline" {
-            views_json.insert(vname.clone(), serde_json::json!({ "kind": "timeline" }));
+        } else if v.kind == "timeline" || v.kind == "nav" {
+            views_json.insert(vname.clone(), serde_json::json!({ "kind": v.kind }));
         }
     }
 
@@ -728,9 +728,10 @@ pub fn render_embed_html_with_id(
             panels.push_str(&format!(
                 "    <div class=\"gizmo-stage\"{ratio} data-gizmo=\"{gid}\" data-view=\"{vname}\"><canvas class=\"gizmo-canvas\"></canvas></div>\n"
             ));
-        } else if v.kind == "timeline" {
+        } else if v.kind == "timeline" || v.kind == "nav" {
             panels.push_str(&format!(
-                "    <div class=\"gizmo-panel\"{ratio} data-gizmo=\"{gid}\" data-view=\"{vname}\" data-view-kind=\"timeline\"></div>\n"
+                "    <div class=\"gizmo-panel\"{ratio} data-gizmo=\"{gid}\" data-view=\"{vname}\" data-view-kind=\"{}\"></div>\n",
+                v.kind
             ));
         } else {
             panels.push_str(&format!(

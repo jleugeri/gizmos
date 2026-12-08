@@ -28,6 +28,12 @@ fn instantiate_svg_gizmo(name: &str) -> Result<Box<dyn Gizmo>, String> {
     match name {
         #[cfg(any(feature = "dpc", feature = "dpc-svg"))]
         "dpc-svg" => Ok(Box::new(gizmo_dpc::DpcSvgGizmo::new())),
+        #[cfg(feature = "player")]
+        "keyframe-inspector" => Ok(Box::new(gizmo_player::KeyframeInspectorGizmo::new())),
+        #[cfg(feature = "player")]
+        "fsm" | "stepper" => Ok(Box::new(gizmo_player::FsmGizmo::new())),
+        #[cfg(feature = "player")]
+        "trace-player" => Ok(Box::new(gizmo_player::TracePlayerGizmo::new())),
         other => Err(format!(
             "Unknown or disabled pure-SVG gizmo '{other}' (check Cargo features on site-wasm)"
         )),

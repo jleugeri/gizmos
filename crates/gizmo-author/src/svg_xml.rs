@@ -385,7 +385,10 @@ pub fn parse_svg(svg_str: &str) -> Result<XmlDocument, String> {
 const COLOR_ATTRS: &[&str] = &["fill", "stroke", "stop-color"];
 const SCALAR_ATTRS: &[&str] = &[
     "opacity",
+    "fill-opacity",
+    "stroke-opacity",
     "stroke-width",
+    "stroke-dashoffset",
     "r",
     "rx",
     "ry",

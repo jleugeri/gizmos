@@ -19,4 +19,3 @@ When creating, editing, validating, or bundling gizmos in or with this repositor
    - `gizmo bundle --tar <out.tar> [--astro] [--instance <name>] [--engine <name>] [--no-runtime] [--no-wasm]` (or `--zip <out.zip> --base-url <prefix>`) to build and package a mergeable archive.
 4. **Never bake `gizmo-cli` into gizmo crates or WASM builds.** `gizmo-cli` is a native-only authoring/tooling binary.
 5. **Never pass `--all-features` to `wasm-opt`.** Use only browser-supported flags (`--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue`), which `gizmo bundle` applies automatically.
-6. **Run Python commands via `uv`** (`uv run ...`) if touching legacy scripts in `tools/`.

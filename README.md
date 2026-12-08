@@ -8,17 +8,34 @@ Framework-free Rust + SVG/Timeline/WebGPU interactive figures compiled to WebAss
 
 | Crate / Path | Role |
 | :--- | :--- |
-| `crates/gizmo-core` | Open View Protocol (`Gizmo` trait: `configure_view`, `poll_view`, `view_input`, `view_buffer_f32`), `ViewBounds`, `GpuOverlay`, `GizmoHandle` WASM bridge, WebGPU helpers. |
+| `crates/gizmo-core` | Open View Protocol (`Gizmo` trait: `configure_view`, `poll_view`, `view_input`, `capabilities_json`, `view_buffer_f32`), `ViewBounds`, `GpuOverlay`, `GizmoHandle` WASM bridge, WebGPU helpers. |
 | `crates/gizmo-keyframes` | `Keyframes`, `State`, `Frame`, and `KeyframeView` controller for authored SVGs. |
-| `crates/gizmo-timeline` | `Playhead` + `StopMarker` state machine, `TimelineScene`, `TimelineView`, and `TraceSet` for finite/rolling timelines and waveforms. |
+| `crates/gizmo-timeline` | `Playhead` + `StopMarker` (with pause-frame `caption`), `TimelineScene`, `TimelineView`, and `TraceSet` for finite/rolling timelines and waveforms. |
+| `crates/gizmo-player` | Reusable data-driven engines: `keyframe-inspector` (sliders for any `.keyframes.json`), `fsm` / `stepper` (state machines & linear walkthroughs), and `trace-player` (prerecorded `.trace.json` playback). |
+| `crates/gizmo-author` | Pure-Rust (OS-free) SVG keyframe compiler (`compile_multilayer_svg`), evaluator, and trace converter (`convert_bytes`). |
+| `crates/gizmo-studio-wasm` | Browser WASM bindings over `gizmo-author` powering `web/studio.html` (`.src.svg` compilation and `.raw`/`.csv`/`.psf` conversion). |
 | `crates/gizmo-plot` | Optional instanced WebGPU scatter & segment plotting (`InstancedPlotPass`). |
 | `crates/gizmo-cli` | Native-only `gizmo` CLI (`init`, `dev`, `editor`, `compile-svg`, `convert-trace`, `validate`, `probe`, `bundle`). |
 | `integrations/astro/` | Optional Astro embed helper (`gizmo-embed.mjs`) and `<Gizmo />` component (`Gizmo.astro`). |
-| `web/` | `gizmo-host.js` (`registerViewer` with built-in `"svg"`, `"timeline"`, `"gpu"`), `gizmo.css`, gallery & PoC pages. |
+| `web/` | `gizmo-host.js` (`registerViewer` with built-in `"svg"`, `"timeline"`, `"gpu"`, `"nav"`, plus `loadWasmFromBlobs` for uploaded applets), `gizmo.css`, `studio.html` (hosted Gizmo Studio), per-engine gallery demos. |
 
 ---
 
-## Tutorial: Creating, Developing, and Deploying a Gizmo
+## Choose Your Workflow
+
+See [docs/tutorial.md](docs/tutorial.md) for step-by-step instructions. Four of the five workflows need **no Rust compilation** (they reuse the pre-built `player` WASM applet and [Gizmo Studio](web/studio.html)):
+
+| Goal | Authoring Tool | Engine | Needs Rust Compile? |
+| :--- | :--- | :--- | :--- |
+| Static schematic SVG | `cmos-gizmos` (`schem`) | Plain `<img>` / `<svg>` | No |
+| Animated schematic with sliders | `cmos-gizmos` or Inkscape → Studio | `keyframe-inspector` | No |
+| Protocol / state-machine schematic | `cmos-gizmos` or Inkscape → Studio | `fsm` / `stepper` | No |
+| Pre-recorded SPICE trace + pause-frames | `cmos-gizmos` + `.raw`/`.csv` → Studio | `trace-player` | No |
+| Custom live simulation / shader | `gizmo init` + `trait Gizmo` | Custom per-engine WASM | Yes |
+
+---
+
+## Tutorial: Creating, Developing, and Deploying a Custom Rust Gizmo
 
 ### 1. Install the `gizmo` CLI
 
@@ -151,7 +168,22 @@ cargo test --workspace
 cargo check -p gizmo-core --no-default-features
 cargo check -p gizmo-dpc --no-default-features
 
-# Build gallery & DPC WASM bundles
+# Build per-engine gallery WASM applets & DPC essay bundles
 ./scripts/build-gallery.sh
 ./scripts/build-dpc.sh
 ```
+
+---
+
+## Examples & Live Gallery
+
+Each engine compiles to its own standalone WASM applet under `web/engines/<engine>/pkg/`. On [the live gallery](https://jleugeri.github.io/gizmos/):
+
+| Preview | Pattern | Engine & Views | Live Demo |
+| :--- | :--- | :--- | :--- |
+| <img src="docs/previews/dpc-neuron.svg" width="140" alt="DPC neuron schematic"> | Live continuous-time simulation + editable input spikes | `dpc-svg` (`schema` + editable `activity` + `nav`) | [Live `#dpc-svg`](https://jleugeri.github.io/gizmos/#dpc-svg) |
+| <img src="docs/previews/cmos-inverter.svg" width="180" alt="CMOS inverter schematic"> | Slider-driven schematic inspector (`*:phase` current flow) | `keyframe-inspector` (`schema` + auto `nav`) | [Live `#inspector`](https://jleugeri.github.io/gizmos/#inspector) |
+| — | Protocol sequence FSM & plain-HTML `nav` auto-disabling | `fsm` (`schema` + plain-HTML `nav`) | [Live `#fsm`](https://jleugeri.github.io/gizmos/#fsm) |
+| — | Pre-recorded SPICE transient with captioned pause-frames | `trace-player` (`schema` + read-only `activity` + `nav`) | [Live `#trace`](https://jleugeri.github.io/gizmos/#trace) |
+| — | Linear step-by-step walkthrough | `stepper` (`schema` + `nav`) | [Live `#stepper`](https://jleugeri.github.io/gizmos/#stepper) |
+| — | Hybrid SVG keyframes + synced WebGPU plot / shaders | `arm2d`, `dpc`, `domain-color`, `wave2d`, `scatter` | [Live `#arm2d`](https://jleugeri.github.io/gizmos/#arm2d) |

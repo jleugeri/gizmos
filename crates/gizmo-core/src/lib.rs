@@ -151,11 +151,84 @@ impl GpuOverlay {
     }
 }
 
+/// Semantic parameter domain metadata advertised by a [`Gizmo`] so viewers can decide how
+/// to present or disable controls without the gizmo dictating UI widgets.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ParamType {
+    Float {
+        min: f32,
+        max: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<f32>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        unit: String,
+    },
+    Bool,
+    Choice {
+        options: Vec<String>,
+    },
+    Step {
+        count: usize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<String>,
+    },
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Semantic parameter descriptor exposed by a [`Gizmo`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParamSpec {
+    pub id: String,
+    pub label: String,
+    #[serde(flatten)]
+    pub kind: ParamType,
+    pub default: f32,
+    #[serde(default = "default_true")]
+    pub writable: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// Semantic discrete action descriptor exposed by a [`Gizmo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionSpec {
+    pub id: String,
+    pub label: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// Self-description of what views, parameters, and actions a configured [`Gizmo`] supports.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GizmoCapabilities {
+    #[serde(default)]
+    pub views: Vec<String>,
+    #[serde(default)]
+    pub params: Vec<ParamSpec>,
+    #[serde(default)]
+    pub actions: Vec<ActionSpec>,
+}
+
+impl GizmoCapabilities {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
+    }
+}
+
 /// Core trait implemented by every interactive gizmo using the open View Protocol.
 pub trait Gizmo {
     /// Load a per-instance JSON config (`data-config` or `.gizmo-config`).
     fn load_config(&mut self, _json: &str) -> Result<(), String> {
         Ok(())
+    }
+
+    /// Return semantic capabilities (supported views, parameters, and actions) as JSON.
+    fn capabilities_json(&self) -> Option<String> {
+        None
     }
 
     /// Set a scalar UI control value (`data-ui-value="<name>"`).
@@ -276,5 +349,74 @@ mod tests {
         assert_eq!(workgroups_for(256, 256), 1);
         assert_eq!(workgroups_for(257, 256), 2);
         assert_eq!(workgroups_for(50_000, 256), 196);
+    }
+
+    #[test]
+    fn capabilities_json_serializes_all_param_variants() {
+        let caps = GizmoCapabilities {
+            views: vec!["schema".into(), "activity".into(), "nav".into()],
+            params: vec![
+                ParamSpec {
+                    id: "plateau_ms".into(),
+                    label: "Plateau".into(),
+                    kind: ParamType::Float {
+                        min: 15.0,
+                        max: 220.0,
+                        step: Some(5.0),
+                        unit: "ms".into(),
+                    },
+                    default: 100.0,
+                    writable: true,
+                    enabled: true,
+                },
+                ParamSpec {
+                    id: "rolling".into(),
+                    label: "Rolling".into(),
+                    kind: ParamType::Bool,
+                    default: 0.0,
+                    writable: true,
+                    enabled: true,
+                },
+                ParamSpec {
+                    id: "preset".into(),
+                    label: "Scenario".into(),
+                    kind: ParamType::Choice {
+                        options: vec!["A".into(), "B".into()],
+                    },
+                    default: 0.0,
+                    writable: true,
+                    enabled: true,
+                },
+                ParamSpec {
+                    id: "step".into(),
+                    label: "Step".into(),
+                    kind: ParamType::Step {
+                        count: 3,
+                        labels: vec!["Idle".into(), "Charge".into(), "Hold".into()],
+                    },
+                    default: 0.0,
+                    writable: true,
+                    enabled: false,
+                },
+            ],
+            actions: vec![ActionSpec {
+                id: "pause".into(),
+                label: "Pause".into(),
+                enabled: true,
+            }],
+        };
+
+        let parsed: serde_json::Value = serde_json::from_str(&caps.to_json()).unwrap();
+        assert_eq!(parsed["views"][0], "schema");
+        assert_eq!(parsed["params"][0]["kind"], "float");
+        assert_eq!(parsed["params"][0]["unit"], "ms");
+        assert_eq!(parsed["params"][0]["enabled"], true);
+        assert_eq!(parsed["params"][1]["kind"], "bool");
+        assert_eq!(parsed["params"][2]["kind"], "choice");
+        assert_eq!(parsed["params"][3]["kind"], "step");
+        assert_eq!(parsed["params"][3]["count"], 3);
+        assert_eq!(parsed["params"][3]["enabled"], false);
+        assert_eq!(parsed["actions"][0]["id"], "pause");
+        assert_eq!(parsed["actions"][0]["enabled"], true);
     }
 }

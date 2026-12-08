@@ -1,11 +1,10 @@
 mod dev;
-mod eval;
 mod project;
 mod server;
-mod svg_xml;
-mod trace_convert;
 mod validate;
 mod zip;
+
+use gizmo_author::{eval, svg_xml, trace_convert};
 
 use std::env;
 use std::fs;
@@ -23,7 +22,16 @@ use crate::project::{
 };
 use crate::server::run_editor_server;
 use crate::svg_xml::{apply_frame_to_svg, compile_multilayer_svg, inspect_svg};
-use crate::trace_convert::{ConvertOptions, EdgeDirection, EdgeMarkerSpec, convert_file};
+use crate::trace_convert::{ConvertOptions, EdgeDirection, EdgeMarkerSpec, convert_bytes};
+
+fn convert_file(
+    input_path: &Path,
+    opts: &ConvertOptions,
+) -> Result<gizmo_timeline::TraceSet, String> {
+    let bytes = fs::read(input_path)
+        .map_err(|e| format!("Failed to read `{}`: {e}", input_path.display()))?;
+    convert_bytes(input_path, &bytes, opts)
+}
 use crate::validate::{validate_project_dir, validate_svg_keyframes_pair};
 
 fn usage() {

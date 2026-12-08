@@ -10,6 +10,8 @@ pub struct StopMarker {
     pub stop: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -24,6 +26,7 @@ impl StopMarker {
             t,
             stop: true,
             color: None,
+            caption: None,
         }
     }
 }

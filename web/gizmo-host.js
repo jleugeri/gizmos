@@ -8,9 +8,29 @@ const registeredManifests = new Map();
 const viewerRegistry = new Map();
 let printHooksInstalled = false;
 
+const mountedGroups = new Set();
+
 /** Override the default WASM JS glue URL (defaults to `./pkg/site_wasm.js` or `<meta name="gizmo-wasm">`). */
 export function setWasmUrl(url) {
   wasmModuleUrl = new URL(url, document.baseURI).href;
+}
+
+/** Register an already-initialized WASM module under a key/URL (e.g. `uploaded://my-gizmo`). */
+export function registerWasmModule(urlKey, mod) {
+  wasmModulePromises.set(String(urlKey), Promise.resolve(mod));
+}
+
+/** Load and initialize a `wasm-bindgen` (`--target web`) module directly from JS text + WASM bytes. */
+export async function loadWasmFromBlobs(urlKey, jsText, wasmBytes) {
+  const jsUrl = URL.createObjectURL(new Blob([jsText], { type: 'text/javascript' }));
+  try {
+    const mod = await import(jsUrl);
+    await mod.default({ module_or_path: wasmBytes });
+    registerWasmModule(urlKey, mod);
+    return mod;
+  } finally {
+    URL.revokeObjectURL(jsUrl);
+  }
 }
 
 /**
@@ -59,6 +79,19 @@ export function formatSI(val, unit = '') {
     }
   }
   return `${val.toExponential(1)}${unit}`;
+}
+
+/** Format a timestamp with fixed integer width and 2 decimal places so playhead/nav readouts never jump. */
+function formatFixedTime(val, tMin = 0, tMax = 10, unit = '') {
+  if (!Number.isFinite(val)) return '—';
+  const maxAbs = Math.max(Math.abs(tMin || 0), Math.abs(tMax || 0), Math.abs(val));
+  const intDigits = Math.max(1, Math.floor(Math.log10(Math.max(1, maxAbs))) + 1);
+  const sign = val < 0 ? '-' : '';
+  const abs = Math.abs(val);
+  const fixed = abs.toFixed(2);
+  const [intPart, fracPart] = fixed.split('.');
+  const paddedInt = intPart.padStart(intDigits, '0');
+  return `${sign}${paddedInt}.${fracPart}${unit ? ' ' + unit : ''}`;
 }
 
 function niceStep(span, targetTicks = 6) {
@@ -819,7 +852,7 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
         const g = svgEl('g');
         const line = svgEl('line', {
           x1: PLOT_X0,
-          y1,
+          y1: y0,
           x2: PLOT_X0,
           y2: y1,
           stroke: rgbaCss(mark.color),
@@ -1039,7 +1072,7 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
     let hitMark = null;
     for (let i = (scene.marks || []).length - 1; i >= 0; i--) {
       const m = scene.marks[i];
-      if (!m.draggable || !m.id) continue;
+      if ((!m.draggable && !m.removable) || !m.id) continue;
       if (m.kind === 'vline') {
         const [y0, y1] = spanToYBounds(m.span);
         if (y >= y0 && y <= y1 && Math.abs(x - mapT(m.t, view_min, view_max)) <= 6) {
@@ -1076,7 +1109,13 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
     const t = xToT(Math.min(PLOT_X1, Math.max(PLOT_X0, x)), view_min, view_max);
 
     el.setPointerCapture(ev.pointerId);
-    if (mark) {
+    if (mark && ev.altKey && mark.removable) {
+      ev.preventDefault();
+      sendInput({ type: 'remove_mark', id: mark.id });
+      requestSync(false);
+      return;
+    }
+    if (mark && mark.draggable) {
       dragState = { kind: 'mark', id: mark.id, startT: t };
       sendInput({ type: 'drag_mark', id: mark.id, t, dt: 0, phase: 'start' });
     } else if (onPlayhead) {
@@ -1134,7 +1173,8 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
 
     const { lane, mark, onPlayhead, inPlot } = hitTest(x, y);
     const t = xToT(clampedX, view_min, view_max);
-    if (mark || onPlayhead) el.style.cursor = 'ew-resize';
+    if ((mark && mark.draggable) || onPlayhead) el.style.cursor = 'ew-resize';
+    else if (mark && mark.removable) el.style.cursor = 'pointer';
     else if (lane !== null && scene.lanes[lane]?.draggable) el.style.cursor = 'grab';
     else if (inPlot && scene.playhead_draggable) el.style.cursor = 'crosshair';
     else el.style.cursor = 'default';
@@ -1169,6 +1209,27 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
     if (!dragState) {
       el.style.cursor = 'default';
       sendInput({ type: 'leave' });
+      requestSync(false);
+    }
+  });
+
+  el.addEventListener('dblclick', (ev) => {
+    if (!scene || !lastFrame) return;
+    const { x, y } = svgPoint(ev);
+    const { lane, mark } = hitTest(x, y);
+    if (mark || lane === null || !scene.lanes[lane]?.creatable) return;
+    const t = xToT(Math.min(PLOT_X1, Math.max(PLOT_X0, x)), lastFrame.view_min, lastFrame.view_max);
+    sendInput({ type: 'add_mark', lane, t });
+    requestSync(false);
+  });
+
+  el.addEventListener('contextmenu', (ev) => {
+    if (!scene || !lastFrame) return;
+    const { x, y } = svgPoint(ev);
+    const { mark } = hitTest(x, y);
+    if (mark && mark.removable) {
+      ev.preventDefault();
+      sendInput({ type: 'remove_mark', id: mark.id });
       requestSync(false);
     }
   });
@@ -1214,8 +1275,11 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
           lastPhVisible = phVisible;
           playheadGroup.setAttribute('visibility', phVisible ? 'visible' : 'hidden');
         }
-        const unit = scene.axis?.unit ? ` ${scene.axis.unit}` : '';
-        const nextPhText = `${formatSI(t_now)}${unit}`;
+        const unit = scene.axis?.unit || '';
+        const mode = scene.axis?.mode;
+        const tMin = mode?.mode === 'finite' ? mode.t_min : view_min;
+        const tMax = mode?.mode === 'finite' ? mode.t_max : view_max;
+        const nextPhText = formatFixedTime(t_now, tMin, tMax, unit);
         if (nextPhText !== lastPhText) {
           lastPhText = nextPhText;
           if (phLabel.firstChild && phLabel.firstChild.nodeType === 3) {
@@ -1405,6 +1469,27 @@ registerViewer('gpu', async ({ el, viewId, vCfg, handle, sendInput, requestSync,
       gv.crosshair.crossH.setAttribute('visibility', 'hidden');
     }
   });
+  el.addEventListener('dblclick', (ev) => {
+    if (!scene || !lastFrame) return;
+    const { x, y } = svgPoint(ev);
+    const { lane, mark } = hitTest(x, y);
+    if (mark || lane === null || !scene.lanes[lane]?.creatable) return;
+    const t = xToT(Math.min(PLOT_X1, Math.max(PLOT_X0, x)), lastFrame.view_min, lastFrame.view_max);
+    sendInput({ type: 'add_mark', lane, t });
+    requestSync(false);
+  });
+
+  el.addEventListener('contextmenu', (ev) => {
+    if (!scene || !lastFrame) return;
+    const { x, y } = svgPoint(ev);
+    const { mark } = hitTest(x, y);
+    if (mark && mark.removable) {
+      ev.preventDefault();
+      sendInput({ type: 'remove_mark', id: mark.id });
+      requestSync(false);
+    }
+  });
+
   el.addEventListener(
     'wheel',
     (ev) => {
@@ -1433,6 +1518,281 @@ registerViewer('gpu', async ({ el, viewId, vCfg, handle, sendInput, requestSync,
         if (custom !== gv.lastCustomSvg) {
           gv.lastCustomSvg = custom;
           gv.customLayer.innerHTML = custom;
+        }
+      }
+    },
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Built-in Viewer 4: Capability-Aware Navigation / Controls ('nav')
+//   - Viewer decides presentation (plain HTML or viewer config JSON).
+//   - Gizmo advertises supported params/actions via `capabilities_json()`.
+// ---------------------------------------------------------------------------
+
+registerViewer('nav', async ({ el, vCfg, handle, capabilities, requestSync }) => {
+  let navCfg = { ...vCfg };
+  const cfgUrl = el.dataset.config || vCfg.config || null;
+  if (cfgUrl) {
+    try {
+      const resp = await fetch(cfgUrl);
+      if (resp.ok) navCfg = { ...navCfg, ...(await resp.json()) };
+    } catch (err) {
+      console.warn('[gizmo:nav] Failed to fetch nav config:', err);
+    }
+  }
+
+  const paramMap = new Map((capabilities?.params || []).map((p) => [p.id, p]));
+  const actionMap = new Map((capabilities?.actions || []).map((a) => [a.id, a]));
+  const unsupportedMode = navCfg.unsupported || 'disable';
+
+  const hasAuthored =
+    el.querySelector('[data-ui-value], [data-action], [data-readout]') !== null;
+
+  function buildAutoControls() {
+    el.classList.add('gizmo-controls');
+    const items = Array.isArray(navCfg.items)
+      ? navCfg.items
+      : [
+          ...(capabilities?.actions || []).map((a) => a.id),
+          ...(capabilities?.params || [])
+            .filter((p) => p.kind !== 'step')
+            .map((p) => p.id),
+          ...(paramMap.has('step') ? ['step_readout', 'caption'] : []),
+        ];
+
+    for (const rawItem of items) {
+      const item = typeof rawItem === 'string' ? { id: rawItem } : rawItem;
+      if (!item || !item.id) continue;
+
+      if (
+        item.readout ||
+        item.id === 'caption' ||
+        item.id === 'step_readout' ||
+        item.id === 'time_readout'
+      ) {
+        const key =
+          item.readout ||
+          (item.id === 'step_readout'
+            ? 'step'
+            : item.id === 'time_readout'
+              ? 'time'
+              : item.id);
+        const span = document.createElement('span');
+        span.className = key === 'caption' ? 'gizmo-nav-caption' : 'gizmo-nav-readout';
+        span.dataset.readout = key;
+        el.appendChild(span);
+        continue;
+      }
+
+      if (actionMap.has(item.id)) {
+        const spec = actionMap.get(item.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.action = spec.id;
+        btn.textContent = item.label || spec.label;
+        el.appendChild(btn);
+        continue;
+      }
+
+      if (paramMap.has(item.id)) {
+        const spec = paramMap.get(item.id);
+        const labelText = item.label || spec.label;
+        if (spec.kind === 'float') {
+          const lbl = document.createElement('label');
+          lbl.textContent = `${labelText} `;
+          const input = document.createElement('input');
+          input.type = 'range';
+          input.dataset.uiValue = spec.id;
+          input.min = String(spec.min);
+          input.max = String(spec.max);
+          if (spec.step !== undefined && spec.step !== null) input.step = String(spec.step);
+          if (spec.unit) input.dataset.unit = spec.unit;
+          input.value = String(spec.default ?? spec.min);
+          lbl.appendChild(input);
+          el.appendChild(lbl);
+        } else if (spec.kind === 'bool') {
+          const lbl = document.createElement('label');
+          const input = document.createElement('input');
+          input.type = 'checkbox';
+          input.dataset.uiValue = spec.id;
+          input.checked = (spec.default ?? 0) >= 0.5;
+          lbl.append(input, ` ${labelText}`);
+          el.appendChild(lbl);
+        } else if (spec.kind === 'choice') {
+          const lbl = document.createElement('label');
+          lbl.textContent = `${labelText} `;
+          const sel = document.createElement('select');
+          sel.dataset.uiValue = spec.id;
+          (spec.options || []).forEach((opt, idx) => {
+            const o = document.createElement('option');
+            o.value = String(idx);
+            o.textContent = opt;
+            sel.appendChild(o);
+          });
+          sel.value = String(Math.round(spec.default ?? 0));
+          lbl.appendChild(sel);
+          el.appendChild(lbl);
+        } else if (spec.kind === 'step') {
+          const span = document.createElement('span');
+          span.className = 'gizmo-nav-readout';
+          span.dataset.readout = 'step';
+          el.appendChild(span);
+        }
+        continue;
+      }
+
+      if (capabilities && unsupportedMode === 'disable') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'gizmo-unsupported';
+        btn.disabled = true;
+        btn.title = `Unsupported by this gizmo: ${item.id}`;
+        btn.textContent = item.label || item.id;
+        el.appendChild(btn);
+      }
+    }
+  }
+
+  if (!hasAuthored) {
+    buildAutoControls();
+  }
+
+  const readVal = (ctrl) => (ctrl.type === 'checkbox' ? (ctrl.checked ? 1.0 : 0.0) : parseFloat(ctrl.value));
+  const navControls = [];
+  for (const ctrl of el.querySelectorAll('[data-ui-value]')) {
+    const id = ctrl.dataset.uiValue;
+    const spec = paramMap.get(id);
+    if (capabilities && (!spec || spec.writable === false)) {
+      ctrl.disabled = true;
+      ctrl.classList.add('gizmo-unsupported');
+      if (unsupportedMode === 'hide') {
+        (ctrl.closest('label') || ctrl).hidden = true;
+      }
+      continue;
+    }
+    if (spec && spec.kind === 'float') {
+      if (!ctrl.min) ctrl.min = String(spec.min);
+      if (!ctrl.max) ctrl.max = String(spec.max);
+      if (!ctrl.step && spec.step !== undefined && spec.step !== null) ctrl.step = String(spec.step);
+      if (!ctrl.dataset.unit && spec.unit) ctrl.dataset.unit = spec.unit;
+    }
+    let valSpan = null;
+    if (ctrl.type === 'range' && ctrl.parentElement) {
+      valSpan = ctrl.parentElement.querySelector('.gizmo-val');
+      if (!valSpan) {
+        valSpan = document.createElement('span');
+        valSpan.className = 'gizmo-val';
+        ctrl.parentElement.appendChild(valSpan);
+      }
+    }
+    const formatDisplay = (v) => (ctrl.dataset.unit ? formatSI(v, ctrl.dataset.unit) : String(v));
+    const applyCtrl = () => {
+      const v = readVal(ctrl);
+      if (Number.isFinite(v)) {
+        handle.set_ui_value(id, v);
+        if (valSpan) valSpan.textContent = formatDisplay(v);
+        requestSync(true);
+      }
+    };
+    const setFromRust = (v) => {
+      if (ctrl.type === 'checkbox') {
+        ctrl.checked = v >= 0.5;
+      } else {
+        ctrl.value = String(v);
+        if (valSpan) valSpan.textContent = formatDisplay(Number(ctrl.value));
+      }
+    };
+    const initVal = handle.get_ui_value(id);
+    if (initVal !== undefined && Number.isFinite(initVal)) {
+      setFromRust(initVal);
+    } else if (valSpan) {
+      valSpan.textContent = formatDisplay(readVal(ctrl));
+    }
+    ctrl.addEventListener('input', applyCtrl);
+    ctrl.addEventListener('change', applyCtrl);
+    navControls.push({ id, el: ctrl, setFromRust });
+  }
+
+  const navActions = [];
+  for (const btn of el.querySelectorAll('[data-action]')) {
+    const act = btn.dataset.action;
+    if (capabilities && !actionMap.has(act)) {
+      btn.disabled = true;
+      btn.classList.add('gizmo-unsupported');
+      if (unsupportedMode === 'hide') btn.hidden = true;
+      continue;
+    }
+    btn.addEventListener('click', () => {
+      handle.action(act);
+      requestSync(true);
+    });
+    navActions.push({ act, btn });
+  }
+
+  const readouts = Array.from(el.querySelectorAll('[data-readout]')).map((node) => ({
+    key: node.dataset.readout,
+    node,
+  }));
+
+  function applyCapabilities(caps) {
+    if (!caps) return;
+    const pMap = new Map((caps.params || []).map((p) => [p.id, p]));
+    const aMap = new Map((caps.actions || []).map((a) => [a.id, a]));
+    for (const nc of navControls) {
+      const spec = pMap.get(nc.id);
+      const ok = Boolean(spec && spec.writable !== false && spec.enabled !== false);
+      nc.el.disabled = !ok;
+      nc.el.classList.toggle('gizmo-unsupported', !ok);
+      if (unsupportedMode === 'hide') {
+        (nc.el.closest('label') || nc.el).hidden = !ok;
+      }
+    }
+    for (const na of navActions) {
+      const spec = aMap.get(na.act);
+      const ok = Boolean(spec && spec.enabled !== false);
+      na.btn.disabled = !ok;
+      na.btn.classList.toggle('gizmo-unsupported', !ok);
+      if (unsupportedMode === 'hide') {
+        na.btn.hidden = !ok;
+      } else if (spec && spec.label && na.act !== 'pause') {
+        na.btn.textContent = spec.label;
+      }
+    }
+  }
+
+  return {
+    apply(patch) {
+      if (!patch) return;
+      if (patch.capabilities) applyCapabilities(patch.capabilities);
+      for (const nc of navControls) {
+        if (document.activeElement === nc.el) continue;
+        const v = patch.values && nc.id in patch.values ? patch.values[nc.id] : handle.get_ui_value(nc.id);
+        if (v !== undefined && Number.isFinite(v) && Math.abs(v - readVal(nc.el)) > 1e-4) {
+          nc.setFromRust(v);
+        }
+      }
+      for (const na of navActions) {
+        if (na.act === 'pause' && 'playing' in patch) {
+          const label = patch.playing ? 'Pause' : 'Play';
+          if (na.btn.textContent !== label) na.btn.textContent = label;
+        }
+      }
+      for (const r of readouts) {
+        if (r.key === 'caption' && 'caption' in patch) {
+          r.node.textContent = patch.caption || '';
+        } else if (r.key === 'state' && 'state_label' in patch) {
+          r.node.textContent = patch.state_label || '';
+        } else if (r.key === 'step' && 'step_index' in patch) {
+          const lbl = patch.step_label ? `: ${patch.step_label}` : '';
+          r.node.textContent = `Step ${patch.step_index + 1} / ${patch.step_count}${lbl}`;
+        } else if (r.key === 'time' && 't_now' in patch) {
+          r.node.textContent = formatFixedTime(
+            patch.t_now,
+            patch.t_min ?? 0,
+            patch.t_max ?? 10,
+            patch.unit || ''
+          );
         }
       }
     },
@@ -1543,7 +1903,13 @@ async function mountGizmoGroup(group) {
     const kind =
       el.dataset.viewKind ||
       vCfg.kind ||
-      (hasCanvas ? 'gpu' : el.dataset.svg || vCfg.svg ? 'svg' : 'timeline');
+      (hasCanvas
+        ? 'gpu'
+        : el.dataset.svg || vCfg.svg
+          ? 'svg'
+          : viewId === 'nav'
+            ? 'nav'
+            : 'timeline');
     return { el, viewId, vCfg, kind, hasCanvas };
   });
 
@@ -1603,13 +1969,30 @@ async function mountGizmoGroup(group) {
 
   const mountedViews = [];
   function syncViews(force = false) {
+    const byViewId = new Map();
     for (const mv of mountedViews) {
-      const patchJson = handle.poll_view(mv.viewId, force);
-      if (patchJson) {
+      let list = byViewId.get(mv.viewId);
+      if (!list) {
+        list = [];
+        byViewId.set(mv.viewId, list);
+      }
+      list.push(mv);
+    }
+    for (const [viewId, targets] of byViewId.entries()) {
+      const patchJson = handle.poll_view(viewId, force);
+      if (!patchJson) continue;
+      let patch;
+      try {
+        patch = JSON.parse(patchJson);
+      } catch (err) {
+        console.warn(`[gizmo:${name}] Failed to parse patch for '${viewId}':`, err);
+        continue;
+      }
+      for (const mv of targets) {
         try {
-          mv.instance.apply(JSON.parse(patchJson));
+          mv.instance.apply(patch);
         } catch (err) {
-          console.warn(`[gizmo:${name}] Failed to apply patch for '${mv.viewId}':`, err);
+          console.warn(`[gizmo:${name}] Failed to apply patch for '${viewId}':`, err);
         }
       }
     }
@@ -1621,34 +2004,7 @@ async function mountGizmoGroup(group) {
     if (paused && gpuSpecs.length > 0) renderOnce(0);
   }
 
-  // Mount all views uniformly through the viewer registry
-  for (const spec of specs) {
-    const factory = viewerRegistry.get(spec.kind);
-    if (!factory) {
-      console.warn(`[gizmo:${name}] No viewer registered for kind '${spec.kind}'`);
-      continue;
-    }
-    try {
-      const instance = await factory({
-        el: spec.el,
-        viewId: spec.viewId,
-        vCfg: spec.vCfg,
-        handle,
-        manifest,
-        group,
-        ownerDs,
-        sendInput: (ev) => handle.view_input(spec.viewId, JSON.stringify(ev)),
-        requestSync,
-      });
-      if (instance) {
-        mountedViews.push({ ...spec, instance });
-      }
-    } catch (err) {
-      console.warn(`[gizmo:${name}] Failed to mount '${spec.kind}' view '${spec.viewId}':`, err);
-    }
-  }
-
-  // Optional per-instance JSON config (manifest.config, data-config URL, or script.gizmo-config)
+  // Optional per-instance JSON config (loaded before mounting views so capabilities are ready)
   try {
     let configJson = null;
     if (typeof manifest.config === 'string') {
@@ -1673,13 +2029,69 @@ async function mountGizmoGroup(group) {
     console.warn(`[gizmo:${name}] Failed to load config:`, err);
   }
 
+  let capabilities = null;
+  const refreshCapabilities = () => {
+    try {
+      const capsJson = handle.capabilities_json?.();
+      if (capsJson) capabilities = JSON.parse(capsJson);
+    } catch (err) {
+      console.warn(`[gizmo:${name}] Failed to parse capabilities:`, err);
+    }
+  };
+
+  // Mount non-'nav' views first (so e.g. 'svg' configures keyframes before 'nav' inspects them)
+  const orderedSpecs = [
+    ...specs.filter((s) => s.kind !== 'nav'),
+    ...specs.filter((s) => s.kind === 'nav'),
+  ];
+  let navCapabilitiesReady = false;
+  for (const spec of orderedSpecs) {
+    if (spec.kind === 'nav' && !navCapabilitiesReady) {
+      refreshCapabilities();
+      navCapabilitiesReady = true;
+    }
+    const factory = viewerRegistry.get(spec.kind);
+    if (!factory) {
+      console.warn(`[gizmo:${name}] No viewer registered for kind '${spec.kind}'`);
+      continue;
+    }
+    try {
+      const instance = await factory({
+        el: spec.el,
+        viewId: spec.viewId,
+        vCfg: spec.vCfg,
+        handle,
+        capabilities,
+        manifest,
+        group,
+        ownerDs,
+        sendInput: (ev) => handle.view_input(spec.viewId, JSON.stringify(ev)),
+        requestSync,
+      });
+      if (instance) {
+        mountedViews.push({ ...spec, instance });
+      }
+    } catch (err) {
+      console.warn(`[gizmo:${name}] Failed to mount '${spec.kind}' view '${spec.viewId}':`, err);
+    }
+  }
+
   function readUiValue(el) {
     if (el.type === 'checkbox') return el.checked ? 1.0 : 0.0;
     return parseFloat(el.value);
   }
 
+  const navRoots = new Set(mountedViews.filter((v) => v.kind === 'nav').map((v) => v.el));
+  const inNavRoot = (el) => {
+    for (const nr of navRoots) {
+      if (nr.contains(el)) return true;
+    }
+    return false;
+  };
+
   const uiControls = [];
   for (const el of queryInGroup(group, '[data-ui-value]')) {
+    if (inNavRoot(el)) continue;
     const uiName = el.dataset.uiValue;
     let valSpan = null;
     if (el.type === 'range' && el.parentElement) {
@@ -1735,6 +2147,7 @@ async function mountGizmoGroup(group) {
   }
 
   for (const btn of queryInGroup(group, '[data-action]')) {
+    if (inNavRoot(btn)) continue;
     const act = btn.dataset.action;
     if (act === 'pause') pauseBtns.push(btn);
     btn.addEventListener('click', () => {
@@ -2009,6 +2422,35 @@ async function mountGizmoGroup(group) {
 
   renderOnce(0);
   scheduleLoop();
+
+  mountedGroups.add({
+    roots: group.roots,
+    destroy() {
+      paused = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      intersectionObserver.disconnect();
+      for (const mv of mountedViews) {
+        try {
+          mv.instance.destroy?.();
+        } catch {}
+      }
+      for (const r of group.roots) {
+        delete r.dataset.gizmoMounted;
+      }
+    },
+  });
+}
+
+export function unmountGizmos(root = document) {
+  for (const entry of Array.from(mountedGroups)) {
+    if (entry.roots.some((r) => root === document || root.contains(r))) {
+      entry.destroy();
+      mountedGroups.delete(entry);
+    }
+  }
 }
 
 export async function initGizmos(root = document) {

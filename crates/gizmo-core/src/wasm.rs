@@ -132,6 +132,10 @@ impl GizmoHandle {
             .map_err(|e| JsValue::from_str(&e))
     }
 
+    pub fn capabilities_json(&self) -> Option<String> {
+        self.gizmo.capabilities_json()
+    }
+
     pub fn action(&mut self, name: &str) {
         self.gizmo.action(name);
     }

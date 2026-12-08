@@ -32,6 +32,13 @@ pub enum TimelineInput {
         dt: f32,
         phase: DragPhase,
     },
+    AddMark {
+        lane: usize,
+        t: f32,
+    },
+    RemoveMark {
+        id: String,
+    },
     Viewport {
         view_min: f32,
         view_max: f32,
@@ -64,6 +71,13 @@ pub enum TimelineAction {
         t: f32,
         dt: f32,
         phase: DragPhase,
+    },
+    AddMark {
+        lane: usize,
+        t: f32,
+    },
+    RemoveMark {
+        id: String,
     },
 }
 
@@ -268,6 +282,28 @@ impl TimelineView {
                 };
                 Some(TimelineAction::DragMark { id, t, dt, phase })
             }
+            TimelineInput::AddMark { lane, t } => {
+                let creatable = self
+                    .scene
+                    .lanes
+                    .get(lane)
+                    .is_some_and(|l| l.creatable);
+                if !creatable {
+                    return None;
+                }
+                Some(TimelineAction::AddMark { lane, t })
+            }
+            TimelineInput::RemoveMark { id } => {
+                let removable = self
+                    .scene
+                    .marks
+                    .iter()
+                    .any(|m| m.removable && m.id.as_deref() == Some(id.as_str()));
+                if !removable {
+                    return None;
+                }
+                Some(TimelineAction::RemoveMark { id })
+            }
         }
     }
 }
@@ -287,6 +323,7 @@ mod tests {
                     bg_tint: None,
                     y_range: None,
                     draggable: true,
+                    creatable: true,
                     separator_before: false,
                     highlight_opacity: 0.16,
                 },
@@ -297,6 +334,7 @@ mod tests {
                     bg_tint: None,
                     y_range: None,
                     draggable: false,
+                    creatable: false,
                     separator_before: false,
                     highlight_opacity: 0.16,
                 },
@@ -313,7 +351,8 @@ mod tests {
                     stroke_width: 1.0,
                 })
                 .with_id("p0")
-                .draggable(true),
+                .draggable(true)
+                .removable(true),
             ],
             axis: TimelineAxis {
                 unit: "ms".into(),
@@ -385,6 +424,29 @@ mod tests {
                 r#"{"type":"drag_mark","id":"nope","t":15.0,"dt":2.0,"phase":"start"}"#
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn enforces_creatable_and_removable_flags() {
+        let mut view = TimelineView::new();
+        view.set_scene(sample_scene(AxisMode::default()));
+
+        assert_eq!(
+            view.handle_input(r#"{"type":"add_mark","lane":0,"t":42.0}"#),
+            Some(TimelineAction::AddMark { lane: 0, t: 42.0 })
+        );
+        assert!(
+            view.handle_input(r#"{"type":"add_mark","lane":1,"t":42.0}"#)
+                .is_none()
+        );
+        assert_eq!(
+            view.handle_input(r#"{"type":"remove_mark","id":"p0"}"#),
+            Some(TimelineAction::RemoveMark { id: "p0".into() })
+        );
+        assert!(
+            view.handle_input(r#"{"type":"remove_mark","id":"nope"}"#)
+                .is_none()
         );
     }
 }

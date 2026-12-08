@@ -250,6 +250,32 @@ figure.gizmo {
   white-space: nowrap;
 }
 
+.gizmo-controls .gizmo-unsupported,
+.gizmo-controls button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gizmo-nav-readout {
+  font-family: var(--gizmo-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--gizmo-muted);
+}
+
+.gizmo-nav-readout[data-readout="time"] {
+  display: inline-block;
+  min-width: 9ch;
+  text-align: right;
+}
+
+.gizmo-nav-caption {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  color: var(--gizmo-text);
+}
+
 .gizmo-controls input[type="range"] {
   accent-color: var(--gizmo-accent);
   width: 110px;

@@ -26,12 +26,13 @@
   <p class="lead">
     Framework-free Rust + WGSL (<code>wgpu</code>) visualizations sharing a single WebAssembly bundle and WebGPU device,
     with aligned SVG axes, Rust-evaluated SVG keyframes, hover readouts, and presentation exports.
-    See also the <a href="dpc.html">multi-embed DPC article demo</a> (4 preset-configured instances on one page).
+    See also the <a href="dpc.html">multi-embed DPC article demo</a> (4 preset-configured instances on one page) and <a href="studio.html">Gizmo Studio</a> (preview, configure, upload custom WASM engines, and export bundles).
   </p>
 
-  <h2>1. 2-Segment PID Robot Arm (SVG Keyframes + Synced WebGPU Plot)</h2>
+  <h2 id="arm2d">1. 2-Segment PID Robot Arm (SVG Keyframes + Synced WebGPU Plot)</h2>
   <script type="application/json" data-gizmo="arm2d#arm">
   {
+    "wasm": "engines/arm2d/pkg/site_wasm.js",
     "export": true,
     "views": {
       "arm":  { "svg": "assets/arm.svg", "keyframes": "assets/arm.keyframes.json" },
@@ -75,14 +76,19 @@
     </figcaption>
   </figure>
 
-  <h2>2. DPC / TickTockTokens — Pure-SVG Keyframes (Sequence A → B → C)</h2>
+  <h2 id="dpc-svg">2. DPC / TickTockTokens — Pure-SVG Keyframes (Sequence A → B → C)</h2>
   <script type="application/json" data-gizmo="dpc-svg#seq">
   {
+    "wasm": "engines/dpc-svg/pkg/site_wasm.js",
     "config": "assets/dpc-sequence2.network.json",
     "export": true,
     "views": {
-      "neuron":   { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
-      "timeline": { "kind": "timeline" }
+      "schema":   { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
+      "activity": { "kind": "timeline" },
+      "nav": {
+        "kind": "nav",
+        "items": ["pause", "reset", "play_speed", "plateau_ms", "psp_ms", "time_warp", "jitter_b", "rolling", "stop_at_markers", "next_marker", "reverse"]
+      }
     }
   }
   </script>
@@ -92,42 +98,153 @@
         class="gizmo-panel"
         style="aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
         data-gizmo="dpc-svg#seq"
-        data-view="neuron"
+        data-view="schema"
       ></div>
       <div
         class="gizmo-panel"
         style="aspect-ratio: 540 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
         data-gizmo="dpc-svg#seq"
-        data-view="timeline"
+        data-view="activity"
       ></div>
     </div>
-    <div class="gizmo-controls" data-gizmo="dpc-svg#seq">
-      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
-      <label>PSP <input type="range" data-ui-value="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
-      <label>Time warp <input type="range" data-ui-value="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
-      <label>Shift B <input type="range" data-ui-value="jitter_b" data-unit="ms" min="-100" max="100" step="2" value="0"></label>
-      <label>Speed <input type="range" data-ui-value="play_speed" min="0" max="2.5" step="0.1" value="1.0"></label>
-      <label><input type="checkbox" data-ui-value="rolling"> Rolling</label>
-      <label><input type="checkbox" data-ui-value="stop_at_markers"> Stop at spikes</label>
-      <button type="button" data-action="next_marker">Next Spike</button>
-      <button type="button" data-action="reverse">Reverse Order</button>
-      <button type="button" data-action="pause">Pause</button>
-      <button type="button" data-action="reset">Reset</button>
-    </div>
+    <div data-gizmo="dpc-svg#seq" data-view="nav"></div>
     <figcaption>
       Canvas-less pure-SVG version of the DPC sequence detector (no WebGPU canvas required):
-      left is a compartment-by-compartment Inkscape-style dendritic neuron driven by 9 orthogonal keyframe axes
-      (<code>syn_a1..c2</code>, <code>seg_a</code>, <code>seg_b</code>, <code>soma</code>);
-      right is a time-synced SVG raster &amp; plateau timeline whose sweeping playhead and lane highlights are keyframed
-      while event bars update only when parameters or spike timings change.
-      Drag any input lane left/right to shift spike timing, drag a compartment lane to scrub the playhead, or export a combined vector SVG.
+      left (<code>schema</code>) is a compartment-by-compartment Inkscape-style dendritic neuron driven by 9 orthogonal keyframe axes;
+      right (<code>activity</code>) is a time-synced SVG raster &amp; plateau timeline;
+      below (<code>nav</code>) is a capability-driven navigation viewer.
+      Drag input lanes or individual input spikes to shift timing, double-click an input lane to add a spike, right-click (or Alt-click) a spike to remove it, or drag a compartment lane to scrub the playhead.
     </figcaption>
   </figure>
 
-  <h2>3. DPC / TickTockTokens — WebGPU Split-Pane Explorer (All 5 Scenarios)</h2>
+  <h2 id="inspector">2b. Animated Schematic Inspector (<code>keyframe-inspector</code> + CMOS Inverter)</h2>
+  <script type="application/json" data-gizmo="keyframe-inspector#inv">
+  {
+    "wasm": "engines/player/pkg/site_wasm.js",
+    "config": {
+      "labels": {
+        "v(x)": "v(x)",
+        "i(Mp:d)": "i(Mp:d)",
+        "state(Mn:switch)": "Mn switch"
+      },
+      "units": { "v(x)": "V", "i(Mp:d)": "mA" }
+    },
+    "views": {
+      "schema": { "kind": "svg", "svg": "assets/cmos-inverter.svg", "keyframes": "assets/cmos-inverter.keyframes.json" },
+      "nav":    { "kind": "nav" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div
+      class="gizmo-panel"
+      style="max-width: 420px; margin: 0 auto; aspect-ratio: 420 / 280; background: #ffffff; border: 1px solid var(--gizmo-border);"
+      data-gizmo="keyframe-inspector#inv"
+      data-view="schema"
+    ></div>
+    <div data-gizmo="keyframe-inspector#inv" data-view="nav"></div>
+    <figcaption>
+      Zero-code schematic animation via <code>keyframe-inspector</code>: inspects <code>cmos-inverter.keyframes.json</code>, exposes every non-<code>:phase</code> signal as a slider, and automatically animates marching current dashes (<code>i(Mp:d):phase</code>).
+    </figcaption>
+  </figure>
+
+  <h2 id="fsm">2c. Protocol Sequence FSM &amp; Plain-HTML <code>nav</code> Viewer</h2>
+  <script type="application/json" data-gizmo="fsm#proto">
+  {
+    "wasm": "engines/player/pkg/site_wasm.js",
+    "config": "assets/dpc-protocol.fsm.json",
+    "views": {
+      "schema": { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
+      "nav":    { "kind": "nav" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div
+      class="gizmo-panel"
+      style="max-width: 260px; margin: 0 auto; aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
+      data-gizmo="fsm#proto"
+      data-view="schema"
+    ></div>
+    <div class="gizmo-controls" data-gizmo="fsm#proto" data-view="nav">
+      <button type="button" data-action="pulse_a">Pulse A (a₁+a₂)</button>
+      <button type="button" data-action="pulse_b">Pulse B (b₁+b₂)</button>
+      <button type="button" data-action="pulse_c">Pulse C (c₁+c₂)</button>
+      <button type="button" data-action="reset">Reset</button>
+      <button type="button" data-action="pause" title="Intentionally unsupported by FSM">Pause</button>
+      <span class="gizmo-nav-readout" data-readout="state"></span>
+      <span class="gizmo-nav-caption" data-readout="caption"></span>
+    </div>
+    <figcaption>
+      State-machine protocol illustration using a plain-HTML <code>nav</code> viewer: only transitions valid in the current state are enabled, and the unsupported <code>Pause</code> button is automatically disabled via <code>capabilities_json()</code>.
+    </figcaption>
+  </figure>
+
+  <h2 id="trace">2d. Pre-Recorded SPICE Trace with Pause-Frame Captions (<code>trace-player</code>)</h2>
+  <script type="application/json" data-gizmo="trace-player#cmos">
+  {
+    "wasm": "engines/player/pkg/site_wasm.js",
+    "config": "assets/cmos-inverter.trace.json",
+    "views": {
+      "schema":   { "kind": "svg", "svg": "assets/cmos-inverter.svg", "keyframes": "assets/cmos-inverter.keyframes.json" },
+      "activity": { "kind": "timeline" },
+      "nav": {
+        "kind": "nav",
+        "items": ["pause", "reset", "prev_marker", "next_marker", "stop_at_markers", "play_speed", "time_readout", "caption"]
+      }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div class="gizmo-panels" style="grid-template-columns: minmax(220px, 320fr) minmax(280px, 460fr);">
+      <div
+        class="gizmo-panel"
+        style="aspect-ratio: 420 / 280; background: #ffffff; border: 1px solid var(--gizmo-border);"
+        data-gizmo="trace-player#cmos"
+        data-view="schema"
+      ></div>
+      <div
+        class="gizmo-panel"
+        style="aspect-ratio: 460 / 280; background: #ffffff; border: 1px solid var(--gizmo-border);"
+        data-gizmo="trace-player#cmos"
+        data-view="activity"
+      ></div>
+    </div>
+    <div data-gizmo="trace-player#cmos" data-view="nav"></div>
+    <figcaption>
+      Pre-recorded waveform playback via <code>trace-player</code>: read-only <code>activity</code> timeline with captioned <code>StopMarker</code> pause-frames driving the CMOS inverter schematic and current-flow dashes.
+    </figcaption>
+  </figure>
+
+  <h2 id="stepper">2e. Step-by-Step Keyframe Walkthrough (<code>stepper</code>)</h2>
+  <script type="application/json" data-gizmo="stepper#dpc">
+  {
+    "wasm": "engines/player/pkg/site_wasm.js",
+    "config": "assets/dpc-steps.json",
+    "views": {
+      "schema": { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
+      "nav":    { "kind": "nav" }
+    }
+  }
+  </script>
+  <figure class="gizmo">
+    <div
+      class="gizmo-panel"
+      style="max-width: 260px; margin: 0 auto; aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
+      data-gizmo="stepper#dpc"
+      data-view="schema"
+    ></div>
+    <div data-gizmo="stepper#dpc" data-view="nav"></div>
+    <figcaption>
+      Linear <code>steps</code> shorthand on the same <code>svg</code> + <code>nav</code> viewers: step navigation + caption readout with zero timeline or playback controls.
+    </figcaption>
+  </figure>
+
+  <h2 id="dpc">3. DPC / TickTockTokens — WebGPU Split-Pane Explorer (All 5 Scenarios)</h2>
   <figure
     class="gizmo"
     data-gizmo="dpc"
+    data-wasm="engines/dpc/pkg/site_wasm.js"
     data-zoom="true"
     data-export="true"
   >
@@ -163,10 +280,11 @@
     </figcaption>
   </figure>
 
-  <h2>4. Complex Domain Coloring (Pixel Shader)</h2>
+  <h2 id="domain-color">4. Complex Domain Coloring (Pixel Shader)</h2>
   <figure
     class="gizmo"
     data-gizmo="domain-color"
+    data-wasm="engines/domain-color/pkg/site_wasm.js"
     data-x-label="Re(z)"
     data-y-label="Im(z)"
     data-zoom="true"
@@ -196,10 +314,11 @@
     </figcaption>
   </figure>
 
-  <h2>5. 2D Damped Wave Equation (Compute + Pixel Shader)</h2>
+  <h2 id="wave2d">5. 2D Damped Wave Equation (Compute + Pixel Shader)</h2>
   <figure
     class="gizmo"
     data-gizmo="wave2d"
+    data-wasm="engines/wave2d/pkg/site_wasm.js"
     data-x-label="x"
     data-y-label="y"
     data-export="true"
@@ -222,10 +341,11 @@
     </figcaption>
   </figure>
 
-  <h2>6. 50,000-Particle Dynamical Flow (Compute + Instanced SDF Plot + SVG Axes)</h2>
+  <h2 id="scatter">6. 50,000-Particle Dynamical Flow (Compute + Instanced SDF Plot + SVG Axes)</h2>
   <figure
     class="gizmo"
     data-gizmo="scatter"
+    data-wasm="engines/scatter/pkg/site_wasm.js"
     data-x-label="x"
     data-y-label="z / ẋ"
     data-zoom="true"

@@ -1,7 +1,6 @@
 //! Offline waveform-to-trace-asset converter (`.csv`, SPICE `.raw`, PSF ASCII -> `.trace.json`).
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 
 use gizmo_timeline::{StopMarker, TraceChannel, TraceKind, TraceSet};
@@ -62,10 +61,12 @@ pub fn time_unit_scale(unit: &str) -> Result<f64, String> {
     }
 }
 
-pub fn convert_file(input_path: &Path, opts: &ConvertOptions) -> Result<TraceSet, String> {
-    let bytes =
-        fs::read(input_path).map_err(|e| format!("Failed to read `{}`: {e}", input_path.display()))?;
-    convert_bytes(input_path, &bytes, opts)
+pub fn convert_named_bytes(
+    filename: &str,
+    bytes: &[u8],
+    opts: &ConvertOptions,
+) -> Result<TraceSet, String> {
+    convert_bytes(Path::new(filename), bytes, opts)
 }
 
 pub fn convert_bytes(
@@ -126,8 +127,10 @@ fn decode_maybe_utf16_prefix(bytes: &[u8], max_bytes: usize) -> String {
     let slice = &bytes[..bytes.len().min(max_bytes)];
     if slice.starts_with(&[0xff, 0xfe]) {
         let u16s: Vec<u16> = slice[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
         String::from_utf16_lossy(&u16s)
     } else {
@@ -307,17 +310,19 @@ fn parse_spice_raw_bytes(bytes: &[u8]) -> Result<RawTable, String> {
         }
         for p in 0..count {
             let base = p * stride;
-            for v in 0..n_vars {
+            for (v, col) in columns.iter_mut().enumerate().take(n_vars) {
                 let off = base + v * 8;
                 let val = f64::from_le_bytes(data[off..off + 8].try_into().unwrap());
-                columns[v].push(val);
+                col.push(val);
             }
         }
     } else {
         let body = if is_utf16le {
             let u16s: Vec<u16> = bytes[data_offset..]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| u16::from_le_bytes(c))
                 .collect();
             String::from_utf16_lossy(&u16s)
         } else {
@@ -325,11 +330,8 @@ fn parse_spice_raw_bytes(bytes: &[u8]) -> Result<RawTable, String> {
         };
 
         let mut tokens = body.split_whitespace();
-        'outer: loop {
+        'outer: while tokens.next().is_some() {
             // Each point starts with "<point_index>" followed by n_vars float values
-            let Some(_idx_tok) = tokens.next() else {
-                break;
-            };
             for col in &mut columns {
                 let Some(val_tok) = tokens.next() else {
                     break 'outer;

@@ -1,0 +1,12 @@
+[package]
+name = "gizmo-player"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gizmo-core = { path = "../gizmo-core", default-features = false }
+gizmo-keyframes = { path = "../gizmo-keyframes" }
+gizmo-timeline = { path = "../gizmo-timeline" }
+serde.workspace = true
+serde_json.workspace = true

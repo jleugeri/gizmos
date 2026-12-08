@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmo Studio — Preview, Configure &amp; Bundle</title>
+  <link rel="stylesheet" href="gizmo.css">
+  <link rel="stylesheet" href="studio/studio.css">
+</head>
+<body>
+  <div class="studio-app">
+    <header class="studio-topbar">
+      <a class="studio-back" href="index.html">← Gallery</a>
+      <strong>Gizmo Studio</strong>
+      <label class="studio-inline-field">
+        Engine
+        <select id="engineSelect"></select>
+      </label>
+      <button type="button" id="btnUploadEngine">Upload Engine (.js+.wasm / .tar)…</button>
+      <input type="file" id="engineFileInput" class="hidden" multiple accept=".js,.wasm,.tar">
+      <button type="button" id="btnImportAssets">Import Assets…</button>
+      <input type="file" id="assetFileInput" class="hidden" multiple accept=".svg,.json,.raw,.csv,.psf,.txt">
+      <div class="spacer"></div>
+      <span id="studioStatus" class="studio-status">Ready</span>
+      <button type="button" id="btnCopyEmbed">Embed HTML</button>
+      <button type="button" class="primary" id="btnExportTar">Download .tar</button>
+    </header>
+
+    <div class="studio-main">
+      <aside class="studio-sidebar">
+        <div class="studio-section">
+          <div class="studio-section-hdr">
+            <span>Instances</span>
+            <div class="studio-btn-row">
+              <button type="button" id="btnAddInst" title="Add instance">+ Add</button>
+              <button type="button" id="btnDupInst" title="Duplicate instance">Dup</button>
+              <button type="button" id="btnDelInst" title="Delete instance">Del</button>
+            </div>
+          </div>
+          <div id="instanceList" class="studio-inst-list"></div>
+        </div>
+
+        <div class="studio-section">
+          <div class="studio-section-hdr"><span>Instance Settings</span></div>
+          <label class="studio-field">
+            Slug / ID
+            <input type="text" id="instSlug" value="default">
+          </label>
+          <label class="studio-field">
+            Nav items (blank = auto from capabilities)
+            <input type="text" id="navItemsInput" placeholder="e.g. pause, reset, play_speed">
+          </label>
+          <div id="assetBadges" class="studio-badges"></div>
+        </div>
+
+        <div id="markerSection" class="studio-section hidden">
+          <div class="studio-section-hdr">
+            <span>Pause Markers</span>
+            <button type="button" id="btnAddMarker">+ Marker</button>
+          </div>
+          <div id="markerList" class="studio-marker-list"></div>
+        </div>
+
+        <div class="studio-section studio-grow">
+          <div class="studio-section-hdr">
+            <span>Instance Config JSON</span>
+            <button type="button" id="btnApplyConfig">Apply</button>
+          </div>
+          <textarea id="configEditor" spellcheck="false"></textarea>
+        </div>
+      </aside>
+
+      <main class="studio-stage-wrap" id="dropZone">
+        <div id="previewStage" class="studio-preview-stage"></div>
+        <div class="studio-drop-hint">
+          Tip: Drop <code>.src.svg</code> (Inkscape multi-layer), <code>.svg + .keyframes.json</code>, SPICE <code>.raw/.csv</code>, <code>.fsm.json</code>, or a compiled <code>.js + .wasm</code> / <code>.tar</code> engine anywhere here.
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div id="embedModal" class="studio-modal hidden">
+    <div class="studio-modal-card">
+      <div class="studio-section-hdr">
+        <strong>Embed HTML Snippet</strong>
+        <button type="button" id="btnCloseEmbed">Close</button>
+      </div>
+      <pre id="embedPre"></pre>
+      <div class="studio-btn-row" style="justify-content:flex-end">
+        <button type="button" class="primary" id="btnCopyEmbedConfirm">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="studio/studio.js"></script>
+</body>
+</html>
