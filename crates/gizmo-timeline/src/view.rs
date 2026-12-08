@@ -253,11 +253,7 @@ impl TimelineView {
                 Some(TimelineAction::Scrub { t, phase })
             }
             TimelineInput::DragLane { lane, t, dt, phase } => {
-                let draggable = self
-                    .scene
-                    .lanes
-                    .get(lane)
-                    .is_some_and(|l| l.draggable);
+                let draggable = self.scene.lanes.get(lane).is_some_and(|l| l.draggable);
                 if !draggable {
                     return None;
                 }
@@ -283,11 +279,7 @@ impl TimelineView {
                 Some(TimelineAction::DragMark { id, t, dt, phase })
             }
             TimelineInput::AddMark { lane, t } => {
-                let creatable = self
-                    .scene
-                    .lanes
-                    .get(lane)
-                    .is_some_and(|l| l.creatable);
+                let creatable = self.scene.lanes.get(lane).is_some_and(|l| l.creatable);
                 if !creatable {
                     return None;
                 }

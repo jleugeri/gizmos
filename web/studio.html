@@ -9,73 +9,111 @@
 </head>
 <body>
   <div class="studio-app">
-    <header class="studio-topbar">
-      <a class="studio-back" href="index.html">← Gallery</a>
-      <strong>Gizmo Studio</strong>
-      <label class="studio-inline-field">
-        Engine
-        <select id="engineSelect"></select>
-      </label>
-      <button type="button" id="btnUploadEngine">Upload Engine (.js+.wasm / .tar)…</button>
-      <input type="file" id="engineFileInput" class="hidden" multiple accept=".js,.wasm,.tar">
-      <button type="button" id="btnImportAssets">Import Assets…</button>
-      <input type="file" id="assetFileInput" class="hidden" multiple accept=".svg,.json,.raw,.csv,.psf,.txt">
-      <div class="spacer"></div>
-      <span id="studioStatus" class="studio-status">Ready</span>
-      <button type="button" id="btnCopyEmbed">Embed HTML</button>
-      <button type="button" class="primary" id="btnExportTar">Download .tar</button>
-    </header>
-
     <div class="studio-main">
-      <aside class="studio-sidebar">
-        <div class="studio-section">
-          <div class="studio-section-hdr">
-            <span>Instances</span>
-            <div class="studio-btn-row">
-              <button type="button" id="btnAddInst" title="Add instance">+ Add</button>
-              <button type="button" id="btnDupInst" title="Duplicate instance">Dup</button>
-              <button type="button" id="btnDelInst" title="Delete instance">Del</button>
-            </div>
-          </div>
-          <div id="instanceList" class="studio-inst-list"></div>
-        </div>
-
-        <div class="studio-section">
-          <div class="studio-section-hdr"><span>Instance Settings</span></div>
-          <label class="studio-field">
-            Slug / ID
-            <input type="text" id="instSlug" value="default">
-          </label>
-          <label class="studio-field">
-            Nav items (blank = auto from capabilities)
-            <input type="text" id="navItemsInput" placeholder="e.g. pause, reset, play_speed">
-          </label>
-          <div id="assetBadges" class="studio-badges"></div>
-        </div>
-
-        <div id="markerSection" class="studio-section hidden">
-          <div class="studio-section-hdr">
-            <span>Pause Markers</span>
-            <button type="button" id="btnAddMarker">+ Marker</button>
-          </div>
-          <div id="markerList" class="studio-marker-list"></div>
-        </div>
-
-        <div class="studio-section studio-grow">
-          <div class="studio-section-hdr">
-            <span>Instance Config JSON</span>
-            <button type="button" id="btnApplyConfig">Apply</button>
-          </div>
-          <textarea id="configEditor" spellcheck="false"></textarea>
-        </div>
-      </aside>
-
       <main class="studio-stage-wrap" id="dropZone">
+        <nav id="instanceBar" class="studio-inst-bar" aria-label="Instances"></nav>
         <div id="previewStage" class="studio-preview-stage"></div>
-        <div class="studio-drop-hint">
-          Tip: Drop <code>.src.svg</code> (Inkscape multi-layer), <code>.svg + .keyframes.json</code>, SPICE <code>.raw/.csv</code>, <code>.fsm.json</code>, or a compiled <code>.js + .wasm</code> / <code>.tar</code> engine anywhere here.
-        </div>
       </main>
+
+      <aside class="studio-panel">
+        <nav class="studio-tabs" id="studioTabs" role="tablist">
+          <button type="button" data-tab="overview" title="How the pieces fit together">Overview</button>
+          <button type="button" data-tab="engine" title="Engine, its configuration and initial values">Engine</button>
+          <button type="button" data-tab="views" title="Figures: SVG diagrams, plots, GPU canvases">Views</button>
+          <button type="button" data-tab="controls" title="The control bar under the figure">Controls</button>
+          <button type="button" data-tab="json" title="What gets exported">Outputs</button>
+        </nav>
+
+        <section class="studio-tab" data-tab="overview">
+          <div class="studio-btn-row project-only hidden">
+            <button type="button" class="primary" id="btnSaveProject" title="Write the session's instances into the project folder (⌘S / Ctrl+S)">Save to project</button>
+            <button type="button" id="btnReloadProject" title="Discard unsaved edits and load the project folder again">Reload from disk</button>
+            <span id="projectInfo" class="studio-hint"></span>
+          </div>
+          <div class="studio-btn-row">
+            <button type="button" id="btnImportTar" title="Open a session exported by Studio">Import .tar…</button>
+            <input type="file" id="tarFileInput" class="hidden" accept=".tar">
+            <button type="button" id="btnNewSession" title="Discard this session and start over">New session</button>
+            <input type="file" id="engineFileInput" class="hidden" multiple accept=".js,.wasm,.tar">
+          </div>
+          <div id="overview"></div>
+        </section>
+
+        <section class="studio-tab" data-tab="engine">
+          <div class="studio-section">
+            <div class="studio-section-hdr"><span>Instance</span><span class="studio-tag">→ instances/&lt;slug&gt;/</span></div>
+            <div class="studio-row2">
+              <label class="studio-field">
+                Slug
+                <input type="text" id="instSlug" value="default">
+              </label>
+              <div class="studio-field">
+                Files
+                <span class="studio-btn-row">
+                  <button type="button" id="btnLoadFiles" title="Drawings (.svg, keyframes, layered .src.svg) or engine data (traces, networks, state machines) for this instance">Load file…</button>
+                  <input type="file" id="assetFileInput" class="hidden" multiple accept=".svg,.json,.raw,.csv,.psf,.txt">
+                </span>
+              </div>
+            </div>
+            <label class="studio-field">
+              Caption
+              <input type="text" id="instCaption" placeholder="Shown under the figure (this instance only)">
+            </label>
+          </div>
+
+          <div id="engineSection" class="studio-section hidden">
+            <div class="studio-section-hdr"><span id="engineEditorTitle">Configuration</span><span class="studio-tag">→ engine/config.json</span></div>
+            <div id="engineEditor" class="studio-editor"></div>
+          </div>
+
+          <div id="paramsSection" class="studio-section">
+            <div class="studio-section-hdr"><span>Initial values</span><span class="studio-tag">→ gizmo.json “values”</span></div>
+            <div id="paramsEditor" class="studio-editor"></div>
+          </div>
+
+          <details class="studio-section studio-advanced">
+            <summary>Config JSON (advanced) <span class="studio-tag">= engine/config.json</span></summary>
+            <textarea id="configEditor" spellcheck="false"></textarea>
+            <div class="studio-btn-row"><button type="button" id="btnApplyConfig">Apply</button></div>
+          </details>
+        </section>
+
+        <section class="studio-tab" data-tab="views">
+          <div class="studio-section">
+            <div class="studio-section-hdr">
+              <span>Figure views</span>
+              <select id="viewAdd" title="Add a view offered by this engine"></select>
+            </div>
+            <div id="viewList" class="studio-view-list"></div>
+            <label class="studio-field">
+              Panel columns (CSS grid, blank = auto)
+              <input type="text" id="panelColumns" placeholder="e.g. 280fr 500fr">
+            </label>
+          </div>
+          <div class="studio-section">
+            <div class="studio-section-hdr"><span id="viewEditorTitle">View</span></div>
+            <div id="viewEditor" class="studio-editor"></div>
+          </div>
+        </section>
+
+        <section class="studio-tab" data-tab="controls">
+          <div id="navList"></div>
+          <div class="studio-section">
+            <div id="navEditor" class="studio-editor"></div>
+          </div>
+        </section>
+
+        <section class="studio-tab" data-tab="json">
+          <div class="studio-btn-row">
+            <button type="button" class="primary" id="btnExportTar">Download .tar</button>
+            <button type="button" id="btnCopyEmbed">Embed HTML</button>
+          </div>
+          <div id="exportFileList" class="studio-file-list" title="Everything in the .tar; click a file to view it"></div>
+          <div id="exportLegend" class="studio-hint"><span class="studio-legend"><span class="k-engine">Engine</span> <span class="k-values">initial values</span> <span class="k-views">Views</span> <span class="k-nav">Controls</span></span></div>
+          <pre id="exportManifest" class="studio-json"></pre>
+        </section>
+        <div id="studioStatus" class="studio-status studio-statusbar">Ready</div>
+      </aside>
     </div>
   </div>
 

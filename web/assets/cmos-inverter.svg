@@ -3,7 +3,7 @@
     <marker id="schem-branch-dot" viewBox="-4 -4 8 8" refX="0" refY="0" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse">
       <circle cx="0" cy="0" r="2.8" fill="#0f172a"/>
     </marker>
-    <filter id="schem-v-glow" x="-30%" y="-30%" width="160%" height="160%">
+    <filter id="schem-v-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="390.0" height="360.0">
       <feGaussianBlur stdDeviation="2.8" result="blur"/>
     </filter>
   </defs>
@@ -85,6 +85,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="gnd_in" class="schem-comp" data-comp="gnd_in" data-kind="Gnd" transform="translate(90.00,300.00) rotate(0) scale(1,1)">
   
@@ -105,6 +106,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="Mp" class="schem-comp" data-comp="Mp" data-kind="Pmos" transform="translate(240.00,120.00) rotate(0) scale(1,1)">
   
@@ -144,6 +146,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="Mn" class="schem-comp" data-comp="Mn" data-kind="Nmos" transform="translate(240.00,240.00) rotate(0) scale(1,1)">
   
@@ -182,6 +185,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="vdd_p" class="schem-comp" data-comp="vdd_p" data-kind="Vdd" transform="translate(240.00,60.00) rotate(0) scale(1,1)">
   
@@ -202,6 +206,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="gnd_n" class="schem-comp" data-comp="gnd_n" data-kind="Gnd" transform="translate(240.00,300.00) rotate(0) scale(1,1)">
   
@@ -222,6 +227,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="port_x" class="schem-comp" data-comp="port_x" data-kind="Port" transform="translate(150.00,180.00) rotate(0) scale(1,1)">
   
@@ -250,6 +256,7 @@
 </g>
 
   </g>
+  
 </g>
     <g id="port_y" class="schem-comp" data-comp="port_y" data-kind="Port" transform="translate(330.00,180.00) rotate(0) scale(1,1)">
   
@@ -278,6 +285,7 @@
 </g>
 
   </g>
+  
 </g>
   </g>
   <g id="probes-overlay-layer">
@@ -289,29 +297,29 @@
     </g>
   </g>
   <g id="labels-layer">
-    <g id="Vin-label-group" class="schem-label" data-comp="Vin" data-anchor-x="90.00" data-anchor-y="180.00" data-offset-x="-48.30" data-offset-y="0.00" data-label-x="41.70" data-label-y="180.00" data-tex="V_{\mathrm{in}}">
-      <text x="41.70" y="180.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">V_in</text>
+    <g id="Vin-label-group" class="schem-label" data-comp="Vin" data-anchor-x="90.00" data-anchor-y="180.00" data-offset-x="-52.08" data-offset-y="0.00" data-label-x="37.92" data-label-y="180.00" data-tex="V_{\mathrm{in}}" data-html="V&lt;sub&gt;&lt;span style=&quot;font-style:normal;&quot;&gt;in&lt;/span&gt;&lt;/sub&gt;">
+      <text x="37.92" y="180.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a"><tspan>V</tspan><tspan dy="4.16" font-size="9.4" font-style="normal">in</tspan></text>
     </g>
-    <g id="Mp-label-group" class="schem-label" data-comp="Mp" data-anchor-x="240.00" data-anchor-y="120.00" data-offset-x="35.70" data-offset-y="0.00" data-label-x="275.70" data-label-y="120.00" data-tex="M_p">
-      <text x="275.70" y="120.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">M_p</text>
+    <g id="Mp-label-group" class="schem-label" data-comp="Mp" data-anchor-x="240.00" data-anchor-y="120.00" data-offset-x="33.80" data-offset-y="0.00" data-label-x="273.80" data-label-y="120.00" data-tex="M_p" data-html="M&lt;sub&gt;p&lt;/sub&gt;">
+      <text x="273.80" y="120.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a"><tspan>M</tspan><tspan dy="4.16" font-size="9.4">p</tspan></text>
     </g>
-    <g id="Mn-label-group" class="schem-label" data-comp="Mn" data-anchor-x="240.00" data-anchor-y="240.00" data-offset-x="35.70" data-offset-y="0.00" data-label-x="275.70" data-label-y="240.00" data-tex="M_n">
-      <text x="275.70" y="240.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">M_n</text>
+    <g id="Mn-label-group" class="schem-label" data-comp="Mn" data-anchor-x="240.00" data-anchor-y="240.00" data-offset-x="33.80" data-offset-y="0.00" data-label-x="273.80" data-label-y="240.00" data-tex="M_n" data-html="M&lt;sub&gt;n&lt;/sub&gt;">
+      <text x="273.80" y="240.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a"><tspan>M</tspan><tspan dy="4.16" font-size="9.4">n</tspan></text>
     </g>
-    <g id="vdd_p-label-group" class="schem-label" data-comp="vdd_p" data-anchor-x="240.00" data-anchor-y="60.00" data-offset-x="0.00" data-offset-y="-35.70" data-label-x="240.00" data-label-y="24.30" data-tex="V_{\mathrm{DD}}">
-      <text x="240.00" y="24.30" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">V_DD</text>
+    <g id="vdd_p-label-group" class="schem-label" data-comp="vdd_p" data-anchor-x="240.00" data-anchor-y="60.00" data-offset-x="25.50" data-offset-y="0.00" data-label-x="265.50" data-label-y="60.00" data-tex="V_{\mathrm{DD}}" data-html="V&lt;sub&gt;&lt;span style=&quot;font-style:normal;&quot;&gt;DD&lt;/span&gt;&lt;/sub&gt;">
+      <text x="265.50" y="60.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a"><tspan>V</tspan><tspan dy="4.16" font-size="9.4" font-style="normal">DD</tspan></text>
     </g>
-    <g id="port_x-label-group" class="schem-label" data-comp="port_x" data-anchor-x="150.00" data-anchor-y="180.00" data-offset-x="0.00" data-offset-y="18.00" data-label-x="150.00" data-label-y="198.00" data-tex="x">
-      <text x="150.00" y="198.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">x</text>
+    <g id="port_x-label-group" class="schem-label" data-comp="port_x" data-anchor-x="150.00" data-anchor-y="180.00" data-offset-x="0.00" data-offset-y="18.00" data-label-x="150.00" data-label-y="198.00" data-tex="x" data-html="x">
+      <text x="150.00" y="198.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a"><tspan>x</tspan></text>
     </g>
-    <g id="port_y-label-group" class="schem-label" data-comp="port_y" data-anchor-x="330.00" data-anchor-y="180.00" data-offset-x="18.00" data-offset-y="0.00" data-label-x="348.00" data-label-y="180.00" data-tex="y">
-      <text x="348.00" y="180.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">y</text>
+    <g id="port_y-label-group" class="schem-label" data-comp="port_y" data-anchor-x="330.00" data-anchor-y="180.00" data-offset-x="18.00" data-offset-y="0.00" data-label-x="348.00" data-label-y="180.00" data-tex="y" data-html="y">
+      <text x="348.00" y="180.00" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a"><tspan>y</tspan></text>
     </g>
-    <g id="probe-v_x-label-group" class="probe-item schem-probe-label voltage" data-probe="v_x" data-probe-kind="voltage" data-probe-net="n_x" data-probe-comps="Vin,port_x,Mp,Mn" data-anchor-x="210.00" data-anchor-y="180.00" data-offset-x="-19.80" data-offset-y="-16.50" data-label-x="190.20" data-label-y="163.50" data-tex="V_{x}" data-readout="0.00">
-      <text x="190.20" y="163.50" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>V_x </tspan><tspan id="probe-v_x-val">0.00</tspan></text>
+    <g id="probe-v_x-label-group" class="probe-item schem-probe-label voltage" data-probe="v_x" data-probe-kind="voltage" data-probe-net="n_x" data-probe-comps="Vin,port_x,Mp,Mn" data-anchor-x="210.00" data-anchor-y="180.00" data-offset-x="-19.80" data-offset-y="-16.50" data-label-x="190.20" data-label-y="163.50" data-tex="V_{x}" data-html="V&lt;sub&gt;x&lt;/sub&gt;" data-readout="0.00">
+      <text x="190.20" y="163.50" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan></tspan><tspan>V</tspan><tspan dy="3.52" font-size="7.9">x</tspan><tspan dy="-3.52"> = </tspan><tspan id="probe-v_x-val">0.00</tspan></text>
     </g>
-    <g id="probe-i_mp_d-label-group" class="probe-item schem-probe-label current" data-probe="i_mp_d" data-probe-kind="current" data-probe-comp="Mp" data-probe-pin="Mp.d" data-probe-net="n_y" data-anchor-x="240.00" data-anchor-y="150.00" data-offset-x="47.60" data-offset-y="0.00" data-label-x="287.60" data-label-y="150.00" data-tex="I_{M_p}" data-readout="0.00">
-      <text x="287.60" y="150.00" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>→ I_M_p </tspan><tspan id="probe-i_mp_d-val">0.00</tspan></text>
+    <g id="probe-i_mp_d-label-group" class="probe-item schem-probe-label current" data-probe="i_mp_d" data-probe-kind="current" data-probe-comp="Mp" data-probe-pin="Mp.d" data-probe-net="n_y" data-anchor-x="240.00" data-anchor-y="150.00" data-offset-x="47.60" data-offset-y="0.00" data-label-x="287.60" data-label-y="150.00" data-tex="I_{M_p}" data-html="I&lt;sub&gt;M&lt;/sub&gt;&lt;sub&gt;&lt;sub&gt;p&lt;/sub&gt;&lt;/sub&gt;" data-readout="0.00">
+      <text x="287.60" y="150.00" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>→ </tspan><tspan>I</tspan><tspan dy="3.52" font-size="7.9">M</tspan><tspan dy="2.20" font-size="5.7">p</tspan><tspan dy="-5.72"> = </tspan><tspan id="probe-i_mp_d-val">0.00</tspan></text>
     </g>
   </g>
 </svg>

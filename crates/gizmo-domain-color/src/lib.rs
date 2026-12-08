@@ -1,5 +1,8 @@
 use bytemuck::{Pod, Zeroable};
-use gizmo_core::{BasicInput, FullscreenPass, Gizmo, GpuContext, GpuOverlay, ViewBounds};
+use gizmo_core::{
+    ActionSpec, BasicInput, FullscreenPass, Gizmo, GizmoCapabilities, GpuContext, GpuOverlay,
+    ParamSpec, ViewBounds, ViewSpec,
+};
 
 const FRAG_WGSL: &str = include_str!("shader.wgsl");
 
@@ -64,7 +67,35 @@ impl DomainColorGizmo {
     }
 }
 
+impl DomainColorGizmo {
+    /// Static capabilities (views, params, actions), available without a GPU context.
+    pub fn capabilities() -> GizmoCapabilities {
+        GizmoCapabilities {
+            views: vec![ViewSpec::new("main", "Plot", &["gpu"])],
+            params: vec![
+                ParamSpec::choice(
+                    "preset",
+                    "Function",
+                    &[
+                        "Rational (zeros & poles)",
+                        "Essential exp(0.7 / (z − p₁))",
+                        "sin(2(z − p₁)) / (z² + 1)",
+                    ],
+                    0,
+                ),
+                ParamSpec::float("contours", "Contours", 0.0, 1.6, 0.05, "", 1.0),
+                ParamSpec::float("orbit_speed", "Orbit", 0.0, 2.5, 0.05, "", 0.45),
+            ],
+            actions: vec![ActionSpec::new("reset", "Reset")],
+            readouts: Vec::new(),
+        }
+    }
+}
+
 impl Gizmo for DomainColorGizmo {
+    fn capabilities_json(&self) -> Option<String> {
+        Some(Self::capabilities().to_json())
+    }
 
     fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {

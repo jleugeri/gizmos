@@ -126,7 +126,8 @@ impl Arm2dSim {
         let c2 = q2.cos();
         let s2 = q2.sin();
 
-        let m11 = i1 + i2 + p.m1 * lc1 * lc1 + p.m2 * (p.l1 * p.l1 + lc2 * lc2 + 2.0 * p.l1 * lc2 * c2);
+        let m11 =
+            i1 + i2 + p.m1 * lc1 * lc1 + p.m2 * (p.l1 * p.l1 + lc2 * lc2 + 2.0 * p.l1 * lc2 * c2);
         let m12 = i2 + p.m2 * (lc2 * lc2 + p.l1 * lc2 * c2);
         let m22 = i2 + p.m2 * lc2 * lc2;
 
@@ -198,14 +199,12 @@ impl Arm2dSim {
             );
             let (k4_q1, k4_q2, k4_v1, k4_v2) = (dq1 + h * k3_v1, dq2 + h * k3_v2, a1, a2);
 
-            self.q1 = (q1 + (h / 6.0) * (k1_q1 + 2.0 * k2_q1 + 2.0 * k3_q1 + k4_q1))
-                .clamp(-PI, PI);
-            self.q2 = (q2 + (h / 6.0) * (k1_q2 + 2.0 * k2_q2 + 2.0 * k3_q2 + k4_q2))
-                .clamp(-PI, PI);
-            self.dq1 = (dq1 + (h / 6.0) * (k1_v1 + 2.0 * k2_v1 + 2.0 * k3_v1 + k4_v1))
-                .clamp(-30.0, 30.0);
-            self.dq2 = (dq2 + (h / 6.0) * (k1_v2 + 2.0 * k2_v2 + 2.0 * k3_v2 + k4_v2))
-                .clamp(-30.0, 30.0);
+            self.q1 = (q1 + (h / 6.0) * (k1_q1 + 2.0 * k2_q1 + 2.0 * k3_q1 + k4_q1)).clamp(-PI, PI);
+            self.q2 = (q2 + (h / 6.0) * (k1_q2 + 2.0 * k2_q2 + 2.0 * k3_q2 + k4_q2)).clamp(-PI, PI);
+            self.dq1 =
+                (dq1 + (h / 6.0) * (k1_v1 + 2.0 * k2_v1 + 2.0 * k3_v1 + k4_v1)).clamp(-30.0, 30.0);
+            self.dq2 =
+                (dq2 + (h / 6.0) * (k1_v2 + 2.0 * k2_v2 + 2.0 * k3_v2 + k4_v2)).clamp(-30.0, 30.0);
             self.time_s += h;
         }
     }

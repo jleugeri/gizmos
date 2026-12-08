@@ -140,7 +140,11 @@ impl GizmoHandle {
         self.gizmo.action(name);
     }
 
-    pub fn configure_view(&mut self, view_id: &str, config: &str) -> Result<Option<String>, JsValue> {
+    pub fn configure_view(
+        &mut self,
+        view_id: &str,
+        config: &str,
+    ) -> Result<Option<String>, JsValue> {
         self.gizmo
             .configure_view(view_id, config)
             .map_err(|e| JsValue::from_str(&e))

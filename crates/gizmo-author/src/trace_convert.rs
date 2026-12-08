@@ -118,7 +118,11 @@ fn is_binary_psf(bytes: &[u8]) -> bool {
     let has_psf_magic = bytes.starts_with(&[0x00, 0x00, 0x00, 0x10])
         || bytes.starts_with(b"PSF")
         || bytes.windows(6).take(128).any(|w| w == b"psfbin");
-    let non_ascii = bytes.iter().take(64).filter(|&&b| b < 9 || (b > 13 && b < 32)).count();
+    let non_ascii = bytes
+        .iter()
+        .take(64)
+        .filter(|&&b| b < 9 || (b > 13 && b < 32))
+        .count();
     (has_psf_magic || (non_ascii > 4 && bytes.windows(6).take(256).any(|w| w == b"HEADER")))
         && !bytes.starts_with(&[0xff, 0xfe])
 }
@@ -158,7 +162,9 @@ fn strip_header_unit(raw: &str) -> (String, String) {
 fn parse_csv_bytes(bytes: &[u8]) -> Result<RawTable, String> {
     let text = String::from_utf8(bytes.to_vec())
         .map_err(|_| "CSV input is not valid UTF-8".to_string())?;
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
+    let mut lines = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
     let header_line = lines.next().ok_or("Empty CSV file")?;
 
     let delim = if header_line.contains('\t') {
@@ -215,11 +221,15 @@ fn parse_csv_bytes(bytes: &[u8]) -> Result<RawTable, String> {
 
 fn parse_spice_raw_bytes(bytes: &[u8]) -> Result<RawTable, String> {
     // Support UTF-16LE LTspice .raw headers as well as standard UTF-8/ASCII ngspice/Xyce .raw
-    let is_utf16le = bytes.starts_with(&[0xff, 0xfe])
-        || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
+    let is_utf16le =
+        bytes.starts_with(&[0xff, 0xfe]) || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
 
     let (header_text, data_offset, is_binary) = if is_utf16le {
-        let start = if bytes.starts_with(&[0xff, 0xfe]) { 2 } else { 0 };
+        let start = if bytes.starts_with(&[0xff, 0xfe]) {
+            2
+        } else {
+            0
+        };
         let mut u16_units = Vec::new();
         let mut i = start;
         let mut found_marker = None;
@@ -304,7 +314,11 @@ fn parse_spice_raw_bytes(bytes: &[u8]) -> Result<RawTable, String> {
         let data = &bytes[data_offset..];
         let stride = n_vars * 8;
         let available = data.len() / stride;
-        let count = if n_points > 0 { n_points.min(available) } else { available };
+        let count = if n_points > 0 {
+            n_points.min(available)
+        } else {
+            available
+        };
         if count == 0 {
             return Err("SPICE .raw `Binary:` section contains no complete points".into());
         }
@@ -359,8 +373,7 @@ fn parse_psf_bytes(bytes: &[u8]) -> Result<RawTable, String> {
     if is_binary_psf(bytes) {
         return Err(binary_psf_error());
     }
-    let text = String::from_utf8(bytes.to_vec())
-        .map_err(|_| binary_psf_error())?;
+    let text = String::from_utf8(bytes.to_vec()).map_err(|_| binary_psf_error())?;
 
     let mut section = "";
     let mut sweep_name = "time".to_string();
@@ -419,9 +432,9 @@ fn parse_psf_bytes(bytes: &[u8]) -> Result<RawTable, String> {
                         .split_whitespace()
                         .next()
                         .ok_or_else(|| format!("Missing PSF VALUE for `{name}`"))?;
-                    let val: f64 = val_tok.parse().map_err(|_| {
-                        format!("Invalid PSF VALUE float `{val_tok}` for `{name}`")
-                    })?;
+                    let val: f64 = val_tok
+                        .parse()
+                        .map_err(|_| format!("Invalid PSF VALUE float `{val_tok}` for `{name}`"))?;
                     if name == sweep_name {
                         time_vals.push(val);
                     } else if let Some(vec) = trace_vals.get_mut(&name) {
@@ -524,7 +537,10 @@ fn build_trace_set(table: RawTable, opts: &ConvertOptions) -> Result<TraceSet, S
         return Err("No samples remain within [--t-start, --t-end] window".into());
     }
 
-    let mut times: Vec<f32> = keep_rows.iter().map(|&r| (raw_times[r] * scale) as f32).collect();
+    let mut times: Vec<f32> = keep_rows
+        .iter()
+        .map(|&r| (raw_times[r] * scale) as f32)
+        .collect();
     let mut sig_cols: Vec<Vec<f32>> = sig_indices
         .iter()
         .map(|&ci| {
@@ -538,10 +554,9 @@ fn build_trace_set(table: RawTable, opts: &ConvertOptions) -> Result<TraceSet, S
     // Extract edge markers BEFORE decimation so sharp transitions are never missed
     let mut markers = opts.markers.clone();
     for em in &opts.edge_markers {
-        let Some(pos) = sig_indices
-            .iter()
-            .position(|&ci| table.names[ci] == em.signal || opts.renames.get(&table.names[ci]) == Some(&em.signal))
-        else {
+        let Some(pos) = sig_indices.iter().position(|&ci| {
+            table.names[ci] == em.signal || opts.renames.get(&table.names[ci]) == Some(&em.signal)
+        }) else {
             return Err(format!("Edge marker signal `{}` not found", em.signal));
         };
         let vals = &sig_cols[pos];
@@ -801,7 +816,11 @@ END
     fn decimates_large_traces_preserving_endpoints() {
         let mut csv = String::from("time,v\n");
         for i in 0..1000 {
-            let v = if i == 500 { 5.0 } else { (i as f32 * 0.01).sin() };
+            let v = if i == 500 {
+                5.0
+            } else {
+                (i as f32 * 0.01).sin()
+            };
             csv.push_str(&format!("{},{}\n", i as f32 * 1e-9, v));
         }
         let opts = ConvertOptions {
@@ -811,6 +830,11 @@ END
         };
         let t = convert_bytes(Path::new("big.csv"), csv.as_bytes(), &opts).unwrap();
         assert!(t.times.len() <= 102);
-        assert!(t.channels[0].samples.iter().any(|&v| (v - 5.0).abs() < 1e-4));
+        assert!(
+            t.channels[0]
+                .samples
+                .iter()
+                .any(|&v| (v - 5.0).abs() < 1e-4)
+        );
     }
 }

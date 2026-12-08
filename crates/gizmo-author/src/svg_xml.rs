@@ -26,7 +26,10 @@ pub struct XmlElement {
 
 impl XmlElement {
     pub fn local_tag(&self) -> &str {
-        self.tag.rsplit_once(':').map(|(_, t)| t).unwrap_or(&self.tag)
+        self.tag
+            .rsplit_once(':')
+            .map(|(_, t)| t)
+            .unwrap_or(&self.tag)
     }
 
     pub fn attr(&self, name: &str) -> Option<&str> {
@@ -263,7 +266,10 @@ impl<'a> Parser<'a> {
             let name = self.parse_name()?;
             self.skip_ws();
             if !self.starts_with("=") {
-                return Err(format!("Expected '=' after attribute `{name}` at byte {}", self.pos));
+                return Err(format!(
+                    "Expected '=' after attribute `{name}` at byte {}",
+                    self.pos
+                ));
             }
             self.pos += 1;
             let value = self.parse_attr_value()?;
@@ -284,7 +290,9 @@ impl<'a> Parser<'a> {
                 }
                 self.pos += 1;
                 if close_tag != tag {
-                    return Err(format!("Mismatched XML closing tag: expected `</{tag}>`, got `</{close_tag}>`"));
+                    return Err(format!(
+                        "Mismatched XML closing tag: expected `</{tag}>`, got `</{close_tag}>`"
+                    ));
                 }
                 break;
             } else if self.starts_with("<!--") {
@@ -454,13 +462,22 @@ fn parse_color(raw: &str) -> Option<[f32; 4]> {
         _ => {}
     }
     if let Some(hex) = s.strip_prefix('#') {
-        let parse_byte = |h: &str| u8::from_str_radix(h, 16).ok().map(|b| round4(b as f32 / 255.0));
+        let parse_byte = |h: &str| {
+            u8::from_str_radix(h, 16)
+                .ok()
+                .map(|b| round4(b as f32 / 255.0))
+        };
         match hex.len() {
             3 => {
                 let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;
                 let g = u8::from_str_radix(&hex[1..2], 16).ok()? * 17;
                 let b = u8::from_str_radix(&hex[2..3], 16).ok()? * 17;
-                return Some([round4(r as f32 / 255.0), round4(g as f32 / 255.0), round4(b as f32 / 255.0), 1.0]);
+                return Some([
+                    round4(r as f32 / 255.0),
+                    round4(g as f32 / 255.0),
+                    round4(b as f32 / 255.0),
+                    1.0,
+                ]);
             }
             6 => {
                 return Some([
@@ -509,7 +526,11 @@ fn parse_numbers(s: &str) -> Vec<f32> {
     for (i, &c) in chars.iter().enumerate() {
         let is_sign = matches!(c, '+' | '-');
         let prev_exp = i > 0 && matches!(chars[i - 1], 'e' | 'E');
-        if c.is_ascii_digit() || c == '.' || (matches!(c, 'e' | 'E') && !cur.is_empty()) || (is_sign && (cur.is_empty() || prev_exp)) {
+        if c.is_ascii_digit()
+            || c == '.'
+            || (matches!(c, 'e' | 'E') && !cur.is_empty())
+            || (is_sign && (cur.is_empty() || prev_exp))
+        {
             cur.push(c);
         } else if is_sign && !cur.is_empty() {
             if let Ok(v) = cur.parse::<f32>() {
@@ -899,7 +920,12 @@ pub fn collect_svg_ids(svg_str: &str) -> Result<CollectedSvgIds, String> {
     let mut dupes = Vec::new();
     let mut filters = Vec::new();
 
-    fn walk(el: &XmlElement, ids: &mut BTreeSet<String>, dupes: &mut Vec<String>, filters: &mut Vec<String>) {
+    fn walk(
+        el: &XmlElement,
+        ids: &mut BTreeSet<String>,
+        dupes: &mut Vec<String>,
+        filters: &mut Vec<String>,
+    ) {
         if let Some(id) = el.attr("id")
             && !ids.insert(id.to_string())
         {
@@ -917,7 +943,12 @@ pub fn collect_svg_ids(svg_str: &str) -> Result<CollectedSvgIds, String> {
         }
     }
     walk(&doc.root, &mut ids, &mut dupes, &mut filters);
-    Ok((ids, dupes, filters, doc.root.attr("viewBox").map(str::to_string)))
+    Ok((
+        ids,
+        dupes,
+        filters,
+        doc.root.attr("viewBox").map(str::to_string),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -992,7 +1023,11 @@ fn find_first_number_span(s: &str) -> Option<(usize, usize)> {
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i] as char;
-        if c.is_ascii_digit() || ((c == '-' || c == '+') && i + 1 < bytes.len() && (bytes[i + 1] as char).is_ascii_digit()) {
+        if c.is_ascii_digit()
+            || ((c == '-' || c == '+')
+                && i + 1 < bytes.len()
+                && (bytes[i + 1] as char).is_ascii_digit())
+        {
             let start = i;
             i += 1;
             while i < bytes.len() && matches!(bytes[i] as char, '0'..='9' | '.') {
@@ -1012,8 +1047,12 @@ fn canonical_name(el: &XmlElement) -> Option<String> {
 }
 
 fn strip_editor_metadata(el: &mut XmlElement) {
-    el.attrs
-        .retain(|(k, _)| !k.starts_with("inkscape:") && !k.starts_with("sodipodi:") && k != "xmlns:inkscape" && k != "xmlns:sodipodi");
+    el.attrs.retain(|(k, _)| {
+        !k.starts_with("inkscape:")
+            && !k.starts_with("sodipodi:")
+            && k != "xmlns:inkscape"
+            && k != "xmlns:sodipodi"
+    });
     el.children.retain(|n| match n {
         XmlNode::Element(c) => c.local_tag() != "namedview" && c.local_tag() != "metadata",
         _ => true,
@@ -1049,7 +1088,8 @@ pub fn compile_multilayer_svg(svg_str: &str) -> Result<(String, JsonValue), Stri
     doc.root.children = kept_children;
 
     // Index base elements by canonical name (inkscape:label or id) and normalize their `id`
-    let mut base_props: BTreeMap<String, (String, BTreeMap<String, ExtractedVal>)> = BTreeMap::new();
+    let mut base_props: BTreeMap<String, (String, BTreeMap<String, ExtractedVal>)> =
+        BTreeMap::new();
     let mut format_map: BTreeMap<String, String> = BTreeMap::new();
 
     fn index_base(
@@ -1058,10 +1098,17 @@ pub fn compile_multilayer_svg(svg_str: &str) -> Result<(String, JsonValue), Stri
         format_map: &mut BTreeMap<String, String>,
     ) {
         let tag = el.local_tag();
-        if tag != "svg" && tag != "defs" && tag != "metadata" && tag != "namedview" && !is_inkscape_layer(el)
+        if tag != "svg"
+            && tag != "defs"
+            && tag != "metadata"
+            && tag != "namedview"
+            && !is_inkscape_layer(el)
             && let Some(name) = canonical_name(el)
         {
-            let target_id = el.attr("id").map(str::to_string).unwrap_or_else(|| name.clone());
+            let target_id = el
+                .attr("id")
+                .map(str::to_string)
+                .unwrap_or_else(|| name.clone());
             // If inkscape:label was provided and differs from Inkscape auto-id, normalize id to label
             let final_id = if let Some(lbl) = el.attr("inkscape:label").map(str::to_string) {
                 el.set_attr("id", lbl.clone());
@@ -1289,7 +1336,11 @@ mod tests {
         assert_eq!(rep.view_box.as_deref(), Some("0 0 220 380"));
         assert_eq!(rep.filters, vec!["dpc-glow"]);
         assert!(rep.duplicate_ids.is_empty());
-        assert!(rep.elements.iter().any(|e| e.id.as_deref() == Some("seg-a-body")));
+        assert!(
+            rep.elements
+                .iter()
+                .any(|e| e.id.as_deref() == Some("seg-a-body"))
+        );
     }
 
     #[test]

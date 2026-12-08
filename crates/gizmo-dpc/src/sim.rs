@@ -163,9 +163,18 @@ pub struct SimResult {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EventPayload {
-    InputSpike { input_idx: usize },
-    SynDelta { target: usize, syn_milli: i32, inh_milli: i32 },
-    NodeTimeout { node_idx: usize, epoch: u32 },
+    InputSpike {
+        input_idx: usize,
+    },
+    SynDelta {
+        target: usize,
+        syn_milli: i32,
+        inh_milli: i32,
+    },
+    NodeTimeout {
+        node_idx: usize,
+        epoch: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,12 +308,15 @@ pub fn simulate(net: &DpcNetwork) -> SimResult {
                     syn_milli,
                     inh_milli,
                 } => {
-                    nodes[target].syn_input = (nodes[target].syn_input + syn_milli as f32 * 1e-3).max(0.0);
-                    nodes[target].inh_input = (nodes[target].inh_input + inh_milli as f32 * 1e-3).max(0.0);
+                    nodes[target].syn_input =
+                        (nodes[target].syn_input + syn_milli as f32 * 1e-3).max(0.0);
+                    nodes[target].inh_input =
+                        (nodes[target].inh_input + inh_milli as f32 * 1e-3).max(0.0);
                     dirty[target] = true;
                 }
                 EventPayload::NodeTimeout { node_idx, epoch } => {
-                    if nodes[node_idx].timeout_gen == epoch && nodes[node_idx].active_until.is_some()
+                    if nodes[node_idx].timeout_gen == epoch
+                        && nodes[node_idx].active_until.is_some()
                     {
                         dirty[node_idx] = true;
                     }
@@ -824,17 +836,9 @@ pub fn build_preset(
         DpcPreset::Sequence2 => {
             let t0 = 40.0;
             let (t_a, t_b, t_c) = if reversed {
-                (
-                    t0 + 110.0 * warp,
-                    t0 + 60.0 * warp + jitter_b_ms,
-                    t0,
-                )
+                (t0 + 110.0 * warp, t0 + 60.0 * warp + jitter_b_ms, t0)
             } else {
-                (
-                    t0,
-                    t0 + 60.0 * warp + jitter_b_ms,
-                    t0 + 110.0 * warp,
-                )
+                (t0, t0 + 60.0 * warp + jitter_b_ms, t0 + 110.0 * warp)
             };
             DpcNetwork {
                 name: preset.short_label().to_string(),
@@ -1163,20 +1167,62 @@ mod tests {
 
     #[test]
     fn sequence1_requires_ordered_a_before_b() {
-        let ok = simulate(&build_preset(DpcPreset::Sequence1, 100.0, 3.0, 1.0, 0.0, false));
+        let ok = simulate(&build_preset(
+            DpcPreset::Sequence1,
+            100.0,
+            3.0,
+            1.0,
+            0.0,
+            false,
+        ));
         assert_eq!(ok.soma_spike_count, 2);
 
         // Shift B before A (reversed order) -> no somatic spike
-        let rev = simulate(&build_preset(DpcPreset::Sequence1, 100.0, 3.0, 1.0, 0.0, true));
+        let rev = simulate(&build_preset(
+            DpcPreset::Sequence1,
+            100.0,
+            3.0,
+            1.0,
+            0.0,
+            true,
+        ));
         assert_eq!(rev.soma_spike_count, 0);
     }
 
     #[test]
     fn sequence2_is_time_warp_invariant_and_order_selective() {
-        let normal = simulate(&build_preset(DpcPreset::Sequence2, 100.0, 3.0, 1.0, 0.0, false));
-        let fast = simulate(&build_preset(DpcPreset::Sequence2, 100.0, 3.0, 0.5, 0.0, false));
-        let slow = simulate(&build_preset(DpcPreset::Sequence2, 100.0, 3.0, 1.4, 0.0, false));
-        let rev = simulate(&build_preset(DpcPreset::Sequence2, 100.0, 3.0, 1.0, 0.0, true));
+        let normal = simulate(&build_preset(
+            DpcPreset::Sequence2,
+            100.0,
+            3.0,
+            1.0,
+            0.0,
+            false,
+        ));
+        let fast = simulate(&build_preset(
+            DpcPreset::Sequence2,
+            100.0,
+            3.0,
+            0.5,
+            0.0,
+            false,
+        ));
+        let slow = simulate(&build_preset(
+            DpcPreset::Sequence2,
+            100.0,
+            3.0,
+            1.4,
+            0.0,
+            false,
+        ));
+        let rev = simulate(&build_preset(
+            DpcPreset::Sequence2,
+            100.0,
+            3.0,
+            1.0,
+            0.0,
+            true,
+        ));
 
         assert_eq!(normal.soma_spike_count, 2);
         assert_eq!(fast.soma_spike_count, 2);

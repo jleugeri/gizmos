@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
-    BasicInput, ComputePass, DoubleBuffer, FullscreenPass, Gizmo, GpuContext, GpuOverlay,
-    ViewBounds, create_uniform_buffer, workgroups_for,
+    ActionSpec, BasicInput, ComputePass, DoubleBuffer, FullscreenPass, Gizmo, GizmoCapabilities,
+    GpuContext, GpuOverlay, ParamSpec, ViewBounds, ViewSpec, create_uniform_buffer, workgroups_for,
 };
 
 const STEP_WGSL: &str = include_str!("step.wgsl");
@@ -159,7 +159,8 @@ impl Wave2dGizmo {
             make_step_bg("wave2d-step-ba", field.buffer_b(), field.buffer_a()),
         ];
 
-        let step_pass = ComputePass::new(gpu, "wave2d-step", STEP_WGSL, "cs_main", &[Some(&step_bgl)]);
+        let step_pass =
+            ComputePass::new(gpu, "wave2d-step", STEP_WGSL, "cs_main", &[Some(&step_bgl)]);
 
         let render_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("wave2d-render-field-bgl"),
@@ -223,7 +224,31 @@ impl Wave2dGizmo {
     }
 }
 
+impl Wave2dGizmo {
+    /// Static capabilities (views, params, actions), available without a GPU context.
+    pub fn capabilities() -> GizmoCapabilities {
+        GizmoCapabilities {
+            views: vec![ViewSpec::new("main", "Field", &["gpu"])],
+            params: vec![
+                ParamSpec::float("c", "Wave speed c", 0.2, 1.5, 0.05, "", 1.0),
+                ParamSpec::float("damping", "Damping", 0.0, 0.15, 0.005, "", 0.012),
+                ParamSpec::float("brush", "Brush", 2.0, 16.0, 0.5, "", 5.5),
+                ParamSpec::boolean("absorbing", "Absorbing border", true),
+            ],
+            actions: vec![
+                ActionSpec::new("pulse", "Drop Pulse"),
+                ActionSpec::new("reset", "Clear"),
+            ],
+            readouts: Vec::new(),
+        }
+    }
+}
+
 impl Gizmo for Wave2dGizmo {
+    fn capabilities_json(&self) -> Option<String> {
+        Some(Self::capabilities().to_json())
+    }
+
     fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {
             "c" => {
@@ -291,11 +316,11 @@ impl Gizmo for Wave2dGizmo {
                 bytemuck::bytes_of(&self.step_uniforms),
             );
 
-            let mut encoder = gpu
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("wave2d-step-encoder"),
-                });
+            let mut encoder =
+                gpu.device()
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("wave2d-step-encoder"),
+                    });
             let wg = [workgroups_for(GRID_W, 16), workgroups_for(GRID_H, 16), 1];
             for _ in 0..2 {
                 let bg = &self.step_bind_groups[self.field.index()];

@@ -270,6 +270,10 @@ figure.gizmo {
   text-align: right;
 }
 
+.gizmo-nav-value {
+  color: var(--gizmo-text);
+}
+
 .gizmo-nav-caption {
   flex-basis: 100%;
   font-size: 0.85rem;

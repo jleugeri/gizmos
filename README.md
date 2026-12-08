@@ -4,20 +4,22 @@ Framework-free Rust + SVG/Timeline/WebGPU interactive figures compiled to WebAss
 
 ## Architecture
 
-`gizmos` separates **engines** (compiled Rust → WASM), **instances** (pure-data `gizmo.json` + SVG/keyframe/trace assets), and **viewers** (pluggable JS modules in `web/gizmo-host.js`):
+`gizmos` separates **engines** (compiled Rust → WASM), **instances** (an `instances/<slug>/` folder: `gizmo.json`, `engine/config.json`, `views/<slot>/…`), and **viewers** (pluggable JS modules in `web/gizmo-host.js`):
 
 | Crate / Path | Role |
 | :--- | :--- |
 | `crates/gizmo-core` | Open View Protocol (`Gizmo` trait: `configure_view`, `poll_view`, `view_input`, `capabilities_json`, `view_buffer_f32`), `ViewBounds`, `GpuOverlay`, `GizmoHandle` WASM bridge, WebGPU helpers. |
 | `crates/gizmo-keyframes` | `Keyframes`, `State`, `Frame`, and `KeyframeView` controller for authored SVGs. |
 | `crates/gizmo-timeline` | `Playhead` + `StopMarker` (with pause-frame `caption`), `TimelineScene`, `TimelineView`, and `TraceSet` for finite/rolling timelines and waveforms. |
-| `crates/gizmo-player` | Reusable data-driven engines: `keyframe-inspector` (sliders for any `.keyframes.json`), `fsm` / `stepper` (state machines & linear walkthroughs), and `trace-player` (prerecorded `.trace.json` playback). |
+| `crates/gizmo-player` | Reusable data-driven engines: `keyframe-inspector` (sliders for any drawing's `keyframes.json`), `fsm` / `stepper` (state machines & linear walkthroughs), and `trace-player` (prerecorded `.trace.json` playback). |
 | `crates/gizmo-author` | Pure-Rust (OS-free) SVG keyframe compiler (`compile_multilayer_svg`), evaluator, and trace converter (`convert_bytes`). |
 | `crates/gizmo-studio-wasm` | Browser WASM bindings over `gizmo-author` powering `web/studio.html` (`.src.svg` compilation and `.raw`/`.csv`/`.psf` conversion). |
 | `crates/gizmo-plot` | Optional instanced WebGPU scatter & segment plotting (`InstancedPlotPass`). |
-| `crates/gizmo-cli` | Native-only `gizmo` CLI (`init`, `dev`, `editor`, `compile-svg`, `convert-trace`, `validate`, `probe`, `bundle`). |
-| `integrations/astro/` | Optional Astro embed helper (`gizmo-embed.mjs`) and `<Gizmo />` component (`Gizmo.astro`). |
-| `web/` | `gizmo-host.js` (`registerViewer` with built-in `"svg"`, `"timeline"`, `"gpu"`, `"nav"`, plus `loadWasmFromBlobs` for uploaded applets), `gizmo.css`, `studio.html` (hosted Gizmo Studio), per-engine gallery demos. |
+| `crates/gizmo-cli` | Native-only `gizmo` CLI (`init`, `dev`, `compile-svg`, `convert-trace`, `validate`, `probe`, `bundle`). |
+| `integrations/astro/` | Optional `<Gizmo instance=… />` component (`Gizmo.astro`), a one-line `data-gizmo-src` figure. |
+| `web/` | `gizmo-host.js` (annotation overlay for `svg` views: notes, TeX labels, arrows, axes; see [docs/annotations.md](docs/annotations.md); `registerViewer` with built-in `"svg"`, `"timeline"`, `"gpu"`, `"nav"`, plus `loadWasmFromBlobs` for uploaded applets), `gizmo.css`, `studio.html` (hosted Gizmo Studio), per-engine gallery demos. |
+
+Planned split into engine, view-kind, and instance-editor plugin crates: [docs/plugins.md](docs/plugins.md).
 
 ---
 
@@ -47,21 +49,34 @@ cargo install --path crates/gizmo-cli
 
 ### 2. Scaffold a Project & Prepare Assets
 
-Create a standalone gizmo project (pure SVG/timeline by default, or `--mode gpu` / `--mode hybrid` for WebGPU):
+Create a project: an engine crate plus one instance that uses it (pure SVG/timeline by default, or `--mode gpu` / `--mode hybrid` for WebGPU):
 
 ```bash
 gizmo init my-widget --mode svg --svg artwork.svg
 cd my-widget
 ```
 
-Generate runtime assets using the offline compilers (never linked into WASM):
-- **Inkscape multi-layer SVG**: `gizmo compile-svg assets/my-widget.src.svg -o assets/my-widget`
+A project has the same shape as the deployed tree, so what you edit is what ships:
+
+```text
+my-widget/
+├── Cargo.toml, src/, examples/probe.rs          the engine crate
+└── instances/my-widget/
+    ├── gizmo.json                                { version: 2, engine: { id, wasm }, views, … }
+    ├── engine/config.json                        the engine's config ({} = none)
+    └── views/main/{view.src.svg, view.svg, keyframes.json}
+```
+
+Add more instances as more `instances/<slug>/` folders (same engine, own config and drawings).
+
+Prepare view files with the offline compilers (never linked into WASM):
+- **Inkscape multi-layer SVG**: `gizmo compile-svg instances/my-widget/views/main/view.src.svg` (writes `view.svg` + `keyframes.json` next to it; `gizmo dev` and `gizmo bundle` do this for you)
 - **Circuit simulation waveforms (`.csv`, SPICE `.raw`, PSF ASCII)**:
   ```bash
-  gizmo convert-trace sim.raw -o assets/my-widget.trace.json \
+  gizmo convert-trace sim.raw -o my-widget.trace.json \
     --time-unit ns --max-points 2000 --edge-marker clk_rise:v(clk):rise:0.9
   ```
-- **Schematics (`cmos-gizmos`)**: `schem` exports compatible `assets/<slug>.svg` + `assets/<slug>.keyframes.json` keyed by SPICE signal names.
+- **Schematics (`cmos-gizmos`)**: `schem`'s `export_gizmo` writes a view folder (`view.svg` + SPICE-keyed `keyframes.json`); point its `dir` at `instances/<slug>/views/<slot>`.
 
 ### 3. Implement the Rust Engine (`trait Gizmo`)
 
@@ -94,7 +109,7 @@ impl Gizmo for MyWidget {
 }
 ```
 
-Declare views (`"svg"`, `"timeline"`, or `"gpu"`), sliders (`controls`), and buttons (`actions`) in `gizmo.json`.
+Report sliders, buttons and view slots from `capabilities_json()`; the instance's `nav` view builds its bar from them (or lists `items`, or brings its own `html`). Views (`"svg"`, `"timeline"`, `"gpu"`, `"nav"`) are declared per instance in `gizmo.json`.
 
 ### 4. Fast Live-Reload Dev Loop (`gizmo dev`)
 
@@ -104,57 +119,53 @@ Run the live dev server inside your gizmo project:
 gizmo dev --port 4173
 ```
 
-`gizmo dev` does **not** hook into `cargo` itself; it runs an independent watcher around `wasm-pack build --dev` and `compile_multilayer_svg` on `Cargo.toml`, `src/**/*.rs`, `gizmo.json`, and `assets/**`, serving the live figure at `http://127.0.0.1:4173/`, showing inline compiler errors if a build fails, and reloading the browser automatically on success.
+`gizmo dev` serves the project as the deployed tree (`/runtime/`, `/engines/<id>/pkg/`, `/instances/<slug>/`) at `http://127.0.0.1:4173/`. It watches `Cargo.toml`, `src/**/*.rs` and `instances/**`, rebuilds the engine with `wasm-pack build --dev` or recompiles a changed `view.src.svg`, shows compiler errors inline, and reloads the open instance pages on success.
+
+To edit the project in **Gizmo Studio** instead, run:
+
+```bash
+gizmo studio --port 4174
+```
+
+It serves the same Studio as the hosted one, opened on this project: the instances load from `instances/`, the project's engine is rebuilt (dev mode) when `src/` changes, **Save to project** (⌘S) writes back into `instances/`, and edits made on disk (by hand, by `schem`'s `export_gizmo`, or by an agent) show up in Studio within a second or two. Unsaved Studio edits are never overwritten; Studio warns instead.
 
 You can also run headless checks at any time:
 
 ```bash
 gizmo validate --test
-gizmo probe --ui speed=2.0 --step 0.1 --steps 5 --keyframes assets/my-widget.keyframes.json
+gizmo probe --ui speed=2.0 --step 0.1 --steps 5 --keyframes instances/my-widget/views/main/keyframes.json
 ```
 
-### 5. Bundle as a Mergeable `.tar` Archive
-
-Package a release WASM build + assets into a mergeable `.tar` archive:
+### 5. Bundle as a `.tar`
 
 ```bash
-# Standard static site (unpack into public/gizmos/):
-gizmo bundle --tar dist/my-widget.tar
-tar -xf dist/my-widget.tar -C /path/to/site/public/gizmos/
-
-# Astro site (includes src/components/Gizmo.astro + src/lib/gizmo-embed.mjs):
-gizmo bundle --tar dist/my-widget.tar --astro
-tar -xf dist/my-widget.tar -C /path/to/astro-site/
+gizmo bundle                       # my-widget.tar (release WASM + every instance)
+tar -xf my-widget.tar -C /path/to/site/public/gizmos/
 ```
 
-This produces a shared layout where multiple instances can reuse one compiled engine:
+The archive is the same one [Gizmo Studio](web/studio.html) exports (and imports again), so instances made either way deploy alike:
 
 ```text
 public/gizmos/
 ├── runtime/{gizmo-host.js, gizmo.css}
 ├── engines/<engine>/pkg/{<engine>.js, <engine>_bg.wasm}
-└── instances/<instance>/{gizmo.json, assets/...}
+└── instances/<slug>/{gizmo.json, engine/config.json, views/<slot>/…, index.html}
 ```
 
-To add another data-only instance using an already-deployed engine (without recompiling WASM or overwriting `runtime/`):
+Each instance's `index.html` is a standalone page. `--no-wasm` leaves the engine out (for instances of an engine already deployed).
 
-```bash
-gizmo bundle --tar dist/nand-gate.tar --engine cmos-replay --instance nand-gate --no-wasm --no-runtime
+### 6. Embed
+
+Load the runtime once per page, then point a figure at an instance folder; the host fetches its `gizmo.json` and builds the figure:
+
+```html
+<link rel="stylesheet" href="/gizmos/runtime/gizmo.css">
+<script type="module" src="/gizmos/runtime/gizmo-host.js"></script>
+
+<figure class="gizmo" data-gizmo-src="/gizmos/instances/my-widget/"></figure>
 ```
 
-### 6. Embed in Astro or Markdown
-
-Add `gizmo: true` in a post's frontmatter (so the layout loads `/gizmos/runtime/gizmo.css` and `/gizmos/runtime/gizmo-host.js`), then embed by instance name:
-
-- **In `.astro` / `.mdx`**:
-  ```astro
-  import Gizmo from '../../components/Gizmo.astro';
-  <Gizmo instance="my-widget" scenario="default" />
-  ```
-- **In `.md`** (with `remarkGizmoEmbed` wired in `astro.config.mjs`):
-  ```html
-  <gizmo-embed instance="my-widget" scenario="default" />
-  ```
+Raw HTML like this works in Markdown as is. In `.astro` files, `integrations/astro/Gizmo.astro` wraps it: `<Gizmo instance="my-widget" />`.
 
 ---
 

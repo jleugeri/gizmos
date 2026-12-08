@@ -228,9 +228,7 @@ impl Playhead {
         let stop_enabled = self.mode == PlaybackMode::StopAtMarkers;
 
         if raw_next <= self.t_max {
-            if stop_enabled
-                && let Some((idx, mt)) = self.find_crossed_marker(prev_t, raw_next)
-            {
+            if stop_enabled && let Some((idx, mt)) = self.find_crossed_marker(prev_t, raw_next) {
                 self.t = mt;
                 self.playing = false;
                 self.last_stopped_idx = Some(idx);

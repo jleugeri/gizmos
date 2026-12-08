@@ -1,21 +1,12 @@
 ---
-import { renderGizmoEmbed } from '../lib/gizmo-embed.mjs';
-
+// Embed a gizmo instance unpacked under `<baseUrl>/instances/<instance>/` (from a Gizmo Studio
+// or `gizmo bundle` .tar). The page must load `<baseUrl>/runtime/gizmo-host.js` and `gizmo.css`.
 interface Props {
-  instance?: string;
-  src?: string;
-  scenario?: string;
+  instance: string;
   baseUrl?: string;
-  caption?: string;
 }
 
-const { instance, src, scenario, baseUrl = '/gizmos', caption } = Astro.props;
-const html = renderGizmoEmbed({
-  instance: instance ?? src,
-  scenario,
-  baseUrl,
-  caption,
-});
+const { instance, baseUrl = '/gizmos' } = Astro.props;
 ---
 
-<Fragment set:html={html} />
+<figure class="gizmo" data-gizmo-src={`${baseUrl}/instances/${instance}/`}></figure>

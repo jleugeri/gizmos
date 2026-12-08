@@ -1,6 +1,6 @@
 ---
 name: create-gizmo
-description: Create, edit, verify, and bundle interactive SVG/Timeline/WebGPU gizmos from a specification, SVG artwork, or waveform traces using the `gizmo` CLI toolkit. Use whenever creating a new gizmo, wiring an SVG or timeline to Rust, converting waveform traces, inspecting interpolated values, or exporting a mergeable `.tar` / `.zip` bundle.
+description: Create, edit, verify, and bundle interactive SVG/Timeline/WebGPU gizmos from a specification, SVG artwork, or waveform traces using the `gizmo` CLI toolkit. Use whenever creating a new gizmo, wiring an SVG or timeline to Rust, converting waveform traces, inspecting interpolated values, or exporting a `.tar` bundle.
 ---
 
 # Creating a Gizmo with the `gizmo` CLI
@@ -36,20 +36,23 @@ Flags:
 
 This creates:
 - `Cargo.toml` (`crate-type = ["cdylib", "rlib"]`)
-- `gizmo.json` (views, controls, actions, caption)
-- `src/lib.rs` (WASM entry point) and `src/<slug>.rs` (`Gizmo` trait implementation)
+- `src/lib.rs` (WASM entry point with `gizmo_types()` and `create_gizmo`) and `src/<slug>.rs` (`Gizmo` trait implementation, including `capabilities_json`)
 - `examples/probe.rs` (native headless simulation probe; never compiled into WASM)
-- `assets/<slug>.src.svg`, `assets/<slug>.svg`, and `assets/<slug>.keyframes.json`
+- `instances/<slug>/gizmo.json` (`{ "version": 1, "engine": { "id", "wasm" }, "caption", "views" }`)
+- `instances/<slug>/engine/config.json` (`{}` until the engine takes a config)
+- `instances/<slug>/views/main/view.src.svg`, `view.svg` and `keyframes.json`
+
+The project mirrors the deployed tree; more instances are more `instances/<slug>/` folders.
 
 ### 3. Author Assets (Keyframes & Waveform Traces)
 - **Multi-layer Inkscape SVG** (layers named `key:<key_name>[:<stop_name>]=<coord>`):
   ```bash
-  gizmo compile-svg assets/<slug>.src.svg -o assets/<slug>
+  gizmo compile-svg instances/<slug>/views/main/view.src.svg      # writes view.svg + keyframes.json next to it
   ```
-- **Plain SVG** (no Inkscape `key:` layers): edit `assets/<slug>.keyframes.json` directly using only verified `#id`s from `gizmo inspect`.
+- **Plain SVG** (no Inkscape `key:` layers): edit `instances/<slug>/views/main/keyframes.json` directly using only verified `#id`s from `gizmo inspect`.
 - **Circuit / Simulation Waveforms** (`.csv`, SPICE `.raw` ASCII/binary, PSF ASCII):
   ```bash
-  gizmo convert-trace sim.raw -o assets/<slug>.trace.json \
+  gizmo convert-trace sim.raw -o <slug>.trace.json \
     --time-unit ns --max-points 2000 --edge-marker clk_rise:v(clk):rise:0.9
   ```
   *(Binary Cadence PSF/`psfbin` is detected and rejected with export instructions.)*
@@ -86,25 +89,26 @@ Rules:
   - `gizmo_timeline::TimelineView` + `Playhead` for `"timeline"` views (`poll_view` → `handle_input`).
   - `gizmo_core::GpuOverlay` for `"gpu"` views (`poll_view` → `BasicInput::parse`).
 - Implement `set_ui_value`, `get_ui_value`, `action`, `step`, `configure_view`, `poll_view`, `view_input`, and optionally `load_config` / `view_buffer_f32` in `src/<slug>.rs`.
-- Keep `gizmo.json` (`controls`, `actions`, `views` with `"kind": "svg" | "timeline" | "gpu"`, `caption`) in sync with the UI names handled in `src/<slug>.rs`. Note `"timeline"` views require no `.svg` or `.keyframes.json` file.
+- Report params (sliders), actions (buttons), readouts and view slots from `capabilities_json()`; the `nav` view builds its bar from them. To show a subset or reorder, give the nav view `"items": ["reset", "speed"]` in `gizmo.json` (entries may also be `{ "id", "label" }`, `{ "readout": "state" }` or groups `{ "group": "Title", "items": [...] }`); for custom markup, `"html"`.
+- Keep `gizmo.json` `views` (`"kind": "svg" | "timeline" | "gpu" | "nav"`) in sync with the view ids handled in `src/<slug>.rs` (a slot named differently from its engine view sets `"channel"`). `"timeline"`, `"gpu"` and `"nav"` views need no files; each `"svg"` view needs `views/<slot>/view.svg` (+ `keyframes.json`).
 
 ### 5. Verify Headlessly (No Browser Required)
 Always verify interpolated values and simulation output directly from the terminal using the exact Rust `gizmo-keyframes::Keyframes` engine:
 
 1. **Check keyframe interpolation at key coordinates**:
    ```bash
-   gizmo eval assets/<slug>.keyframes.json --set active=0.5
+   gizmo eval instances/<slug>/views/main/keyframes.json --set active=0.5
    ```
    Returns JSON with both raw `values` and exact formatted `svg_attrs` (matching `gizmo-host.js`).
 
 2. **Render a static SVG snapshot for visual inspection**:
    ```bash
-   gizmo render-svg assets/<slug>.svg assets/<slug>.keyframes.json --set active=1.0 -o /tmp/check.svg
+   gizmo render-svg instances/<slug>/views/main/view.svg instances/<slug>/views/main/keyframes.json --set active=1.0 -o /tmp/check.svg
    ```
 
 3. **Probe the Rust simulation headlessly** (drives `set_ui_value`, `action`, `step`, `configure_view`, `poll_view`, and prints `patch` as JSON):
    ```bash
-   gizmo probe --ui speed=2.0 --step 0.1 --steps 5 --keyframes assets/<slug>.keyframes.json
+   gizmo probe --ui speed=2.0 --step 0.1 --steps 5 --keyframes instances/<slug>/views/main/keyframes.json
    ```
 
 4. **Run the deterministic validator and Rust tests** (must exit 0 before bundling):
@@ -112,27 +116,22 @@ Always verify interpolated values and simulation output directly from the termin
    gizmo validate --test
    ```
 
-### 6. Live Dev Loop & Mergeable Bundle (`.tar` or `.zip`)
-- **Live-reload dev server** (watches `Cargo.toml`, `src/**/*.rs`, `gizmo.json`, `assets/**`):
+### 6. Live Dev Loop & Bundle
+- **Live-reload dev server** (serves `/instances/<slug>/`; watches `Cargo.toml`, `src/**/*.rs`, `instances/**` and recompiles `view.src.svg`):
   ```bash
   gizmo dev --port 4173
   ```
-- **Mergeable `.tar` archive** (`runtime/` + `engines/<engine>/pkg/` + `instances/<instance>/`):
+- **Studio on the project** (the person edits in Studio while you edit files; Studio reloads on disk changes and saves into `instances/`):
   ```bash
-  # Standard static site (unpack into public/gizmos/)
-  gizmo bundle --tar dist/<slug>.tar
-
-  # Astro site (includes src/components/Gizmo.astro + src/lib/gizmo-embed.mjs; unpack into Astro root)
-  gizmo bundle --tar dist/<slug>.tar --astro
+  gizmo studio --port 4174
   ```
-  Pass `--engine <name> --instance <name> --no-wasm --no-runtime` when adding a data-only instance that reuses an already-deployed engine.
-- **Standalone `.zip` bundle** (legacy single-folder embed):
+  Treat `gizmo.json` as the single source: Studio reads and writes nothing else besides `engine/config.json` and the view files.
+- **`.tar` bundle** (`runtime/` + `engines/<slug>/pkg/` + `instances/<slug>/…` with a standalone `index.html` each; the same layout Gizmo Studio exports and imports):
   ```bash
-  gizmo bundle --zip dist/<slug>.zip --base-url /gizmos/<slug>
+  gizmo bundle                      # <project>.tar; unpack into the site's gizmo folder, e.g. public/gizmos/
   ```
-  `gizmo bundle` compiles WASM with `wasm-pack` + safe `wasm-opt` flags (never `--all-features`).
-
-### Optional: Interactive Visual Keyframe Editor
-```bash
-gizmo editor . --port 4173
-```
+  `--no-wasm` leaves the engine out. `gizmo bundle` compiles WASM with `wasm-pack` + safe `wasm-opt` flags (never `--all-features`).
+- **Embed** on a page that loads `/gizmos/runtime/gizmo.css` and `/gizmos/runtime/gizmo-host.js`:
+  ```html
+  <figure class="gizmo" data-gizmo-src="/gizmos/instances/<slug>/"></figure>
+  ```

@@ -230,7 +230,7 @@ impl Value {
     fn from_json(v: &JsonValue, base: Option<&Self>) -> Result<Self, String> {
         match v {
             JsonValue::Number(n) => Ok(Self::Scalar(
-                n.as_f64().ok_or("Expected finite number")? as f32,
+                n.as_f64().ok_or("Expected finite number")? as f32
             )),
             JsonValue::Array(arr) => {
                 let mut nums = Vec::with_capacity(arr.len());
@@ -412,11 +412,7 @@ pub enum KeyQuery {
     /// Piecewise-linear evaluation at key coordinate `coord`.
     At(f32),
     /// Direct linear interpolation by `t` in `[0, 1]` between two named stops.
-    Between {
-        from: String,
-        to: String,
-        t: f32,
-    },
+    Between { from: String, to: String, t: f32 },
 }
 
 #[derive(Clone, Debug, PartialEq)]

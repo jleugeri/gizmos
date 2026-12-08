@@ -65,3 +65,55 @@ pub async fn create_gizmo(
         None => create_svg_gizmo_with(move || instantiate_svg_gizmo(&name)),
     }
 }
+
+#[cfg(feature = "gpu")]
+fn gpu_gizmo_capabilities(name: &str) -> Option<String> {
+    match name {
+        #[cfg(feature = "domain-color")]
+        "domain-color" => Some(gizmo_domain_color::DomainColorGizmo::capabilities().to_json()),
+        #[cfg(feature = "wave2d")]
+        "wave2d" => Some(gizmo_wave2d::Wave2dGizmo::capabilities().to_json()),
+        #[cfg(feature = "scatter")]
+        "scatter" => Some(gizmo_scatter::ScatterGizmo::capabilities().to_json()),
+        #[cfg(feature = "dpc")]
+        "dpc" => Some(gizmo_dpc::DpcGizmo::capabilities().to_json()),
+        #[cfg(feature = "arm2d")]
+        "arm2d" => Some(gizmo_arm2d::Arm2dGizmo::capabilities().to_json()),
+        _ => None,
+    }
+}
+
+/// Capabilities JSON for a gizmo type without mounting it (no canvas or GPU device needed),
+/// so authoring tools can learn its views, params, actions and readouts up front.
+#[wasm_bindgen]
+pub fn gizmo_capabilities(name: String) -> Option<String> {
+    #[cfg(feature = "gpu")]
+    if let Some(caps) = gpu_gizmo_capabilities(&name) {
+        return Some(caps);
+    }
+    instantiate_svg_gizmo(&name)
+        .ok()
+        .and_then(|g| g.capabilities_json())
+}
+
+/// Gizmo type names compiled into this module.
+#[wasm_bindgen]
+#[allow(clippy::vec_init_then_push)] // pushes are feature-gated
+pub fn gizmo_types() -> Vec<String> {
+    let mut out: Vec<&str> = Vec::new();
+    #[cfg(feature = "domain-color")]
+    out.push("domain-color");
+    #[cfg(feature = "wave2d")]
+    out.push("wave2d");
+    #[cfg(feature = "scatter")]
+    out.push("scatter");
+    #[cfg(feature = "dpc")]
+    out.push("dpc");
+    #[cfg(feature = "arm2d")]
+    out.push("arm2d");
+    #[cfg(any(feature = "dpc", feature = "dpc-svg"))]
+    out.push("dpc-svg");
+    #[cfg(feature = "player")]
+    out.extend(["keyframe-inspector", "fsm", "stepper", "trace-player"]);
+    out.into_iter().map(String::from).collect()
+}

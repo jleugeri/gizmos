@@ -1,8 +1,8 @@
 mod dev;
 mod project;
-mod server;
+mod studio;
+mod tarball;
 mod validate;
-mod zip;
 
 use gizmo_author::{eval, svg_xml, trace_convert};
 
@@ -17,10 +17,8 @@ use gizmo_timeline::StopMarker;
 use crate::dev::run_dev_server;
 use crate::eval::{evaluate_to_json, parse_between_arg, parse_set_arg};
 use crate::project::{
-    DEFAULT_GIT_URL, InitOptions, TarBundleOptions, bundle_project, bundle_tar, init_project,
-    run_probe,
+    DEFAULT_GIT_URL, InitOptions, TarBundleOptions, bundle_tar, init_project, run_probe,
 };
-use crate::server::run_editor_server;
 use crate::svg_xml::{apply_frame_to_svg, compile_multilayer_svg, inspect_svg};
 use crate::trace_convert::{ConvertOptions, EdgeDirection, EdgeMarkerSpec, convert_bytes};
 
@@ -36,28 +34,26 @@ use crate::validate::{validate_project_dir, validate_svg_keyframes_pair};
 
 fn usage() {
     eprintln!(
-        r#"gizmo — Authoring CLI, validator, bundler, and local visual editor for gizmos
+        r#"gizmo — Authoring CLI, validator, dev server and bundler for gizmos
 
 Usage:
   gizmo init <slug> [--dir <path>] [--mode svg|gpu|hybrid] [--svg <file.svg>]
                     [--git <url>] [--core-path <path>]
   gizmo inspect <file.svg>
-  gizmo compile-svg <src.svg> -o <output-prefix>
+  gizmo compile-svg <view.src.svg> [-o <view-dir>]
   gizmo eval <keyframes.json> [--set key=coord[@weight]]... [--between key:from:to:t]...
   gizmo render-svg <base.svg> <keyframes.json> [--set key=coord[@weight]]... -o <out.svg>
   gizmo validate [project-dir | <base.svg> <keyframes.json>] [--test] [--json]
   gizmo probe [project-dir] [--ui k=v]... [--action name]... [--step dt] [--steps N]
                             [--view id] [--config file.json] [--keyframes file.json]
                             [--render-svg out.svg --base-svg base.svg]
-  gizmo bundle [project-dir] [--out <dir>] [--zip <file.zip>] [--tar <file.tar>]
-                            [--instance <name>] [--engine <name>] [--no-runtime] [--astro]
-                            [--base-url <url>] [--no-wasm]
+  gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm]
   gizmo dev [project-dir] [--port 4173]
+  gizmo studio [project-dir] [--port 4174] [--web <gizmos/web>]
   gizmo convert-trace <input.{{raw,csv,psf}}> [-o <out.trace.json>] [--signals s1,s2]
                       [--rename src=id]... [--time-col name] [--t-start val] [--t-end val]
                       [--time-unit s|ms|us|ns|ps] [--max-points N]
                       [--marker id@t[:label]]... [--edge-marker id:sig:rise|fall:thr]...
-  gizmo editor [project-dir] [--port 4173]
 "#
     );
 }
@@ -79,8 +75,8 @@ fn main() -> ExitCode {
         "probe" => cmd_probe(&args[1..]),
         "bundle" => cmd_bundle(&args[1..]),
         "dev" => cmd_dev(&args[1..]),
+        "studio" => cmd_studio(&args[1..]),
         "convert-trace" => cmd_convert_trace(&args[1..]),
-        "editor" => cmd_editor(&args[1..]),
         other => Err(format!("Unknown subcommand `{other}`. Run `gizmo --help`.")),
     };
 
@@ -141,16 +137,19 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         import_svg: import_svg.as_deref(),
     })?;
 
-    println!("Initialized gizmo `{slug}` ({mode}) in `{}`:", target_dir.display());
+    println!(
+        "Initialized gizmo `{slug}` ({mode}) in `{}`:",
+        target_dir.display()
+    );
     for p in written {
         println!("  {}", p.display());
     }
     println!("\nNext steps:");
     println!("  cd {}", target_dir.display());
-    println!("  gizmo editor        # visual SVG keyframe editor + ZIP export");
-    println!("  gizmo validate      # check SVG <-> keyframes integrity");
-    println!("  gizmo probe --step 0.5 --keyframes assets/{slug}.keyframes.json");
-    println!("  gizmo bundle --zip {slug}.zip");
+    println!("  gizmo dev           # live preview of every instance");
+    println!("  gizmo validate      # check instances, drawings and keyframes");
+    println!("  gizmo probe --step 0.5 --keyframes instances/{slug}/views/main/keyframes.json");
+    println!("  gizmo bundle        # {slug}.tar for a site's gizmo folder (or Gizmo Studio)");
     Ok(())
 }
 
@@ -170,40 +169,39 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
 
 fn cmd_compile_svg(args: &[String]) -> Result<(), String> {
     if args.is_empty() {
-        return Err("Usage: gizmo compile-svg <src.svg> -o <output-prefix>".into());
+        return Err("Usage: gizmo compile-svg <view.src.svg> [-o <view-dir>]".into());
     }
     let src_path = Path::new(&args[0]);
-    let mut out_prefix: Option<PathBuf> = None;
+    let mut out_dir: Option<PathBuf> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--out" if i + 1 < args.len() => {
-                out_prefix = Some(PathBuf::from(&args[i + 1]));
+                out_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
-            other => return Err(format!("Unknown argument `{other}` for `gizmo compile-svg`")),
+            other => {
+                return Err(format!(
+                    "Unknown argument `{other}` for `gizmo compile-svg`"
+                ));
+            }
         }
     }
-    let out_prefix = out_prefix.unwrap_or_else(|| {
-        let s = src_path.to_string_lossy();
-        let trimmed = s
-            .strip_suffix(".src.svg")
-            .or_else(|| s.strip_suffix(".svg"))
-            .unwrap_or(&s);
-        PathBuf::from(trimmed)
+    // Default: next to the source (a view folder holds view.src.svg, view.svg, keyframes.json).
+    let out_dir = out_dir.unwrap_or_else(|| {
+        src_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
     });
 
     let src_str = fs::read_to_string(src_path)
         .map_err(|e| format!("Failed to read `{}`: {e}", src_path.display()))?;
     let (runtime_svg, kf_json) = compile_multilayer_svg(&src_str)?;
 
-    let svg_out = PathBuf::from(format!("{}.svg", out_prefix.display()));
-    let kf_out = PathBuf::from(format!("{}.keyframes.json", out_prefix.display()));
-    if let Some(parent) = svg_out.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
+    fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    let svg_out = out_dir.join("view.svg");
+    let kf_out = out_dir.join("keyframes.json");
     fs::write(&svg_out, runtime_svg).map_err(|e| e.to_string())?;
     fs::write(
         &kf_out,
@@ -256,7 +254,10 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
 
 fn cmd_render_svg(args: &[String]) -> Result<(), String> {
     if args.len() < 2 {
-        return Err("Usage: gizmo render-svg <base.svg> <keyframes.json> [--set key=coord]... -o <out.svg>".into());
+        return Err(
+            "Usage: gizmo render-svg <base.svg> <keyframes.json> [--set key=coord]... -o <out.svg>"
+                .into(),
+        );
     }
     let svg_str =
         fs::read_to_string(&args[0]).map_err(|e| format!("Failed to read `{}`: {e}", args[0]))?;
@@ -321,7 +322,10 @@ fn cmd_validate(args: &[String]) -> Result<(), String> {
     if report.ok {
         Ok(())
     } else {
-        Err(format!("Validation failed with {} error(s)", report.errors.len()))
+        Err(format!(
+            "Validation failed with {} error(s)",
+            report.errors.len()
+        ))
     }
 }
 
@@ -407,23 +411,12 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
 
 fn cmd_bundle(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
-        println!(
-            "Usage: gizmo bundle [project-dir] [--out <dir>] [--zip <file.zip>] [--tar <file.tar>] \
-[--instance <name>] [--engine <name>] [--no-runtime] [--astro] [--base-url <url>] [--no-wasm]"
-        );
+        println!("Usage: gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm]");
         return Ok(());
     }
     let mut dir = PathBuf::from(".");
-    let mut out_dir: Option<PathBuf> = None;
-    let mut zip_path: Option<PathBuf> = None;
     let mut tar_path: Option<PathBuf> = None;
-    let mut instance: Option<String> = None;
-    let mut engine: Option<String> = None;
-    let mut no_runtime = false;
-    let mut include_astro = false;
-    let mut base_url = String::new();
     let mut skip_wasm = false;
-
     let mut i = 0;
     if !args.is_empty() && !args[0].starts_with('-') {
         dir = PathBuf::from(&args[0]);
@@ -431,36 +424,8 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
     }
     while i < args.len() {
         match args[i].as_str() {
-            "--out" | "-o" if i + 1 < args.len() => {
-                out_dir = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--zip" | "-z" if i + 1 < args.len() => {
-                zip_path = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
             "--tar" | "-t" if i + 1 < args.len() => {
                 tar_path = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--instance" if i + 1 < args.len() => {
-                instance = Some(args[i + 1].clone());
-                i += 2;
-            }
-            "--engine" if i + 1 < args.len() => {
-                engine = Some(args[i + 1].clone());
-                i += 2;
-            }
-            "--no-runtime" => {
-                no_runtime = true;
-                i += 1;
-            }
-            "--astro" => {
-                include_astro = true;
-                i += 1;
-            }
-            "--base-url" if i + 1 < args.len() => {
-                base_url = args[i + 1].clone();
                 i += 2;
             }
             "--no-wasm" => {
@@ -470,51 +435,20 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
             other => return Err(format!("Unknown flag `{other}` for `gizmo bundle`")),
         }
     }
-
-    if let Some(tp) = tar_path.as_deref() {
-        let bytes = bundle_tar(
-            &dir,
-            tp,
-            &TarBundleOptions {
-                instance: instance.as_deref(),
-                engine: engine.as_deref(),
-                no_runtime,
-                skip_wasm,
-                include_astro,
-            },
-        )?;
-        println!(
-            "Bundled TAR: {} ({:.1} KB)",
-            tp.display(),
-            bytes.len() as f64 / 1024.0
-        );
-        if out_dir.is_none() && zip_path.is_none() {
-            return Ok(());
-        }
-    }
-
-    if out_dir.is_none() && zip_path.is_none() {
-        zip_path = Some(PathBuf::from("gizmo-bundle.zip"));
-    }
-
-    let bytes = bundle_project(
-        &dir,
-        out_dir.as_deref(),
-        zip_path.as_deref(),
-        &base_url,
-        skip_wasm,
-    )?;
-
-    if let Some(d) = out_dir {
-        println!("Bundled directory: {}", d.display());
-    }
-    if let Some(z) = zip_path {
-        println!(
-            "Bundled ZIP: {} ({:.1} KB)",
-            z.display(),
-            bytes.len() as f64 / 1024.0
-        );
-    }
+    let tar_path = tar_path.unwrap_or_else(|| {
+        let name = dir
+            .canonicalize()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "gizmo".to_string());
+        PathBuf::from(format!("{name}.tar"))
+    });
+    let bytes = bundle_tar(&dir, &tar_path, &TarBundleOptions { skip_wasm })?;
+    println!(
+        "Bundled TAR: {} ({:.1} KB)",
+        tar_path.display(),
+        bytes.len() as f64 / 1024.0
+    );
     Ok(())
 }
 
@@ -544,9 +478,14 @@ fn cmd_dev(args: &[String]) -> Result<(), String> {
     run_dev_server(dir, port)
 }
 
-fn cmd_editor(args: &[String]) -> Result<(), String> {
+fn cmd_studio(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+        println!("Usage: gizmo studio [project-dir] [--port 4174] [--web <gizmos/web>]");
+        return Ok(());
+    }
     let mut dir = PathBuf::from(".");
-    let mut port = 4173u16;
+    let mut port = 4174u16;
+    let mut web = PathBuf::from(crate::studio::DEFAULT_WEB_DIR);
     let mut i = 0;
     if !args.is_empty() && !args[0].starts_with('-') {
         dir = PathBuf::from(&args[0]);
@@ -560,10 +499,14 @@ fn cmd_editor(args: &[String]) -> Result<(), String> {
                     .map_err(|_| format!("Invalid port `{}`", args[i + 1]))?;
                 i += 2;
             }
-            other => return Err(format!("Unknown flag `{other}` for `gizmo editor`")),
+            "--web" if i + 1 < args.len() => {
+                web = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            other => return Err(format!("Unknown flag `{other}` for `gizmo studio`")),
         }
     }
-    run_editor_server(dir, port)
+    crate::studio::run_studio_server(dir, web, port)
 }
 
 fn cmd_convert_trace(args: &[String]) -> Result<(), String> {
@@ -601,10 +544,11 @@ fn cmd_convert_trace(args: &[String]) -> Result<(), String> {
                 i += 2;
             }
             "--rename" if i + 1 < args.len() => {
-                let (src, dst) = args[i + 1]
-                    .split_once('=')
-                    .ok_or_else(|| format!("Invalid --rename `{}` (expected src=id)", args[i + 1]))?;
-                opts.renames.insert(src.trim().to_string(), dst.trim().to_string());
+                let (src, dst) = args[i + 1].split_once('=').ok_or_else(|| {
+                    format!("Invalid --rename `{}` (expected src=id)", args[i + 1])
+                })?;
+                opts.renames
+                    .insert(src.trim().to_string(), dst.trim().to_string());
                 i += 2;
             }
             "--time-col" if i + 1 < args.len() => {
@@ -612,11 +556,19 @@ fn cmd_convert_trace(args: &[String]) -> Result<(), String> {
                 i += 2;
             }
             "--t-start" if i + 1 < args.len() => {
-                opts.t_start = Some(args[i + 1].parse().map_err(|_| "Invalid --t-start float".to_string())?);
+                opts.t_start = Some(
+                    args[i + 1]
+                        .parse()
+                        .map_err(|_| "Invalid --t-start float".to_string())?,
+                );
                 i += 2;
             }
             "--t-end" if i + 1 < args.len() => {
-                opts.t_end = Some(args[i + 1].parse().map_err(|_| "Invalid --t-end float".to_string())?);
+                opts.t_end = Some(
+                    args[i + 1]
+                        .parse()
+                        .map_err(|_| "Invalid --t-end float".to_string())?,
+                );
                 i += 2;
             }
             "--time-unit" if i + 1 < args.len() => {

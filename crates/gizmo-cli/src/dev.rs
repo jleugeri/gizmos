@@ -1,6 +1,7 @@
-//! Live-reload development server for `gizmo dev`: watches `src/**/*.rs`, `Cargo.toml`,
-//! `gizmo.json`, and `assets/**`, recompiles dev WASM or `*.src.svg` on save, and reloads
-//! the browser preview automatically (with inline compiler error reporting).
+//! Live-reload development server for `gizmo dev`. Serves the project as the deployed tree
+//! (`/runtime/`, `/engines/<id>/pkg/`, `/instances/<slug>/`), watches `src/**/*.rs`,
+//! `Cargo.toml` and `instances/**`, rebuilds the dev WASM or compiles `view.src.svg` on save,
+//! and reloads the open instance pages (with inline compiler error reporting).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,8 +13,8 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use crate::project::{
-    EMBEDDED_GIZMO_CSS, EMBEDDED_GIZMO_HOST_JS, GizmoManifest, build_dev_wasm,
-    find_wasm_js_in_dir, render_preview_html,
+    EMBEDDED_GIZMO_CSS, EMBEDDED_GIZMO_HOST_JS, build_dev_wasm, instance_dirs,
+    instance_index_html, read_manifest,
 };
 use crate::svg_xml::compile_multilayer_svg;
 
@@ -23,13 +24,17 @@ struct DevState {
     building: bool,
     error: Option<String>,
     last_ms: u128,
-    wasm_js: Option<String>,
+}
+
+/// Engine id of the project's instances (the dev build is named after it).
+fn engine_id(root: &Path) -> Option<String> {
+    let (_, dir) = instance_dirs(root).ok()?.into_iter().next()?;
+    read_manifest(&dir).ok().map(|m| m.engine.id)
 }
 
 pub fn run_dev_server(root: PathBuf, port: u16) -> Result<(), String> {
     let addr = format!("127.0.0.1:{port}");
-    let listener =
-        TcpListener::bind(&addr).map_err(|e| format!("Failed to bind `{addr}`: {e}"))?;
+    let listener = TcpListener::bind(&addr).map_err(|e| format!("Failed to bind `{addr}`: {e}"))?;
 
     let state = Arc::new(Mutex::new(DevState {
         build_id: 1,
@@ -37,12 +42,13 @@ pub fn run_dev_server(root: PathBuf, port: u16) -> Result<(), String> {
     }));
 
     // Initial dev WASM build if Cargo.toml is present
-    if root.join("Cargo.toml").exists() {
+    if root.join("Cargo.toml").exists()
+        && let Some(id) = engine_id(&root)
+    {
         eprintln!("Building initial dev WASM in {}...", root.display());
-        match build_dev_wasm(&root) {
-            Ok((js, ms)) => {
+        match build_dev_wasm(&root, &id) {
+            Ok((_, ms)) => {
                 let mut st = state.lock().unwrap();
-                st.wasm_js = Some(js);
                 st.last_ms = ms;
                 eprintln!("Ready in {ms} ms.");
             }
@@ -89,9 +95,8 @@ fn collect_mtimes(root: &Path) -> BTreeMap<PathBuf, SystemTime> {
         }
     };
     visit(&root.join("Cargo.toml"));
-    visit(&root.join("gizmo.json"));
     scan_dir(&root.join("src"), &mut map);
-    scan_dir(&root.join("assets"), &mut map);
+    scan_dir(&root.join("instances"), &mut map);
     map
 }
 
@@ -124,10 +129,11 @@ fn watcher_loop(root: PathBuf, state: Arc<Mutex<DevState>>) {
         for (p, mt) in &cur {
             if prev.get(p) != Some(mt) {
                 let s = p.to_string_lossy();
-                if s.ends_with(".rs") || p.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml")
+                if s.ends_with(".rs")
+                    || p.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml")
                 {
                     changed_rust = true;
-                } else if s.ends_with(".src.svg") {
+                } else if s.ends_with("view.src.svg") {
                     changed_src_svgs.push(p.clone());
                 } else {
                     changed_assets = true;
@@ -153,28 +159,27 @@ fn watcher_loop(root: PathBuf, state: Arc<Mutex<DevState>>) {
             if let Ok(src_str) = fs::read_to_string(&src_p)
                 && let Ok((runtime_svg, kf_json)) = compile_multilayer_svg(&src_str)
             {
-                let s = src_p.to_string_lossy();
-                let stem = s.strip_suffix(".src.svg").unwrap_or(&s);
-                let _ = fs::write(format!("{stem}.svg"), runtime_svg);
+                let dir = src_p.parent().unwrap_or(Path::new("."));
+                let _ = fs::write(dir.join("view.svg"), runtime_svg);
                 let _ = fs::write(
-                    format!("{stem}.keyframes.json"),
+                    dir.join("keyframes.json"),
                     serde_json::to_string_pretty(&kf_json).unwrap() + "\n",
                 );
                 changed_assets = true;
             }
         }
 
-        if changed_rust && root.join("Cargo.toml").exists() {
+        let rebuild_id = engine_id(&root).filter(|_| changed_rust && root.join("Cargo.toml").exists());
+        if let Some(id) = rebuild_id {
             {
                 let mut st = state.lock().unwrap();
                 st.building = true;
             }
-            match build_dev_wasm(&root) {
-                Ok((js, ms)) => {
+            match build_dev_wasm(&root, &id) {
+                Ok((_, ms)) => {
                     let mut st = state.lock().unwrap();
                     st.building = false;
                     st.error = None;
-                    st.wasm_js = Some(js);
                     st.last_ms = ms;
                     st.build_id += 1;
                     eprintln!("Rebuilt dev WASM in {ms} ms.");
@@ -250,37 +255,22 @@ fn handle_connection(
 
     match raw_path {
         "/" | "/index.html" => {
-            let manifest_path = root.join("gizmo.json");
-            let html = if manifest_path.exists() {
-                let s = fs::read_to_string(&manifest_path).unwrap_or_default();
-                match serde_json::from_str::<GizmoManifest>(&s) {
-                    Ok(manifest) => {
-                        let wasm_js = state
-                            .lock()
-                            .unwrap()
-                            .wasm_js
-                            .clone()
-                            .or_else(|| find_wasm_js_in_dir(&root.join(".gizmo-preview-pkg")));
-                        let wasm_url = wasm_js.map(|j| format!("/pkg/{j}"));
-                        let page = render_preview_html(
-                            &manifest,
-                            wasm_url.as_deref(),
-                            "",
-                            "/gizmo.css",
-                            "/gizmo-host.js",
-                        );
-                        page.replace("</body>", &format!("{LIVE_RELOAD_SNIPPET}</body>"))
-                    }
-                    Err(e) => format!(
-                        "<!doctype html><pre>Invalid gizmo.json: {e}</pre>{LIVE_RELOAD_SNIPPET}"
-                    ),
+            let body = match instance_dirs(root) {
+                Ok(list) => {
+                    let links: String = list
+                        .iter()
+                        .map(|(slug, _)| {
+                            format!("<li><a href=\"/instances/{slug}/\">{slug}</a></li>")
+                        })
+                        .collect();
+                    format!("<h1>Instances</h1><ul>{links}</ul>")
                 }
-            } else {
-                format!(
-                    "<!doctype html><pre>No gizmo.json found in {}</pre>{LIVE_RELOAD_SNIPPET}",
-                    root.display()
-                )
+                Err(e) => format!("<pre>{e}</pre>"),
             };
+            let html = format!(
+                "<!doctype html><meta charset=\"utf-8\"><title>gizmo dev</title>\
+                 <body style=\"font:15px system-ui;margin:2em\">{body}{LIVE_RELOAD_SNIPPET}</body>"
+            );
             write_http(&mut stream, 200, "OK", "text/html; charset=utf-8", html.as_bytes())
         }
         "/__dev_status" => {
@@ -294,33 +284,58 @@ fn handle_connection(
             .to_string();
             write_http(&mut stream, 200, "OK", "application/json", body.as_bytes())
         }
-        "/gizmo.css" => write_http(
+        "/runtime/gizmo.css" => write_http(
             &mut stream,
             200,
             "OK",
             "text/css; charset=utf-8",
             EMBEDDED_GIZMO_CSS.as_bytes(),
         ),
-        "/gizmo-host.js" => write_http(
+        "/runtime/gizmo-host.js" => write_http(
             &mut stream,
             200,
             "OK",
             "application/javascript; charset=utf-8",
             EMBEDDED_GIZMO_HOST_JS.as_bytes(),
         ),
-        p if p.starts_with("/pkg/") => {
-            let rel = p.trim_start_matches("/pkg/");
-            serve_safe_file(&mut stream, &root.join(".gizmo-preview-pkg"), rel)
+        p if p.starts_with("/engines/") => {
+            let rel = p.trim_start_matches("/engines/");
+            // The project's own engine comes from the dev build; others from `<project>/engines/`.
+            let own = engine_id(root)
+                .filter(|_| root.join("Cargo.toml").exists())
+                .map(|id| format!("{id}/pkg/"));
+            match own.and_then(|pre| rel.strip_prefix(&pre).map(str::to_string)) {
+                Some(file) => serve_safe_file(&mut stream, &root.join(".gizmo-preview-pkg"), &file),
+                None => serve_safe_file(&mut stream, &root.join("engines"), rel),
+            }
         }
-        p if p.starts_with("/assets/") => {
-            let rel = p.trim_start_matches("/assets/");
-            serve_safe_file(&mut stream, &root.join("assets"), rel)
+        p if p.starts_with("/instances/") => {
+            let rel = p.trim_start_matches("/instances/");
+            let (slug, rest) = rel.split_once('/').unwrap_or((rel, ""));
+            if rest.is_empty() || rest == "index.html" {
+                if !p.ends_with('/') && rest.is_empty() {
+                    return redirect(&mut stream, &format!("{p}/"));
+                }
+                let html = instance_index_html(slug)
+                    .replace("</body>", &format!("{LIVE_RELOAD_SNIPPET}</body>"));
+                return write_http(&mut stream, 200, "OK", "text/html; charset=utf-8", html.as_bytes());
+            }
+            let inst = root.join("instances").join(slug);
+            if rest == "engine/config.json" && !inst.join(rest).exists() {
+                return write_http(&mut stream, 200, "OK", "application/json", b"{}");
+            }
+            serve_safe_file(&mut stream, &root.join("instances"), rel)
         }
         _ => write_http(&mut stream, 404, "Not Found", "text/plain", b"Not Found"),
     }
 }
 
-fn serve_safe_file(stream: &mut TcpStream, base: &Path, rel: &str) -> Result<(), String> {
+pub(crate) fn redirect(stream: &mut TcpStream, to: &str) -> Result<(), String> {
+    let hdr = format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    stream.write_all(hdr.as_bytes()).map_err(|e| e.to_string())
+}
+
+pub(crate) fn serve_safe_file(stream: &mut TcpStream, base: &Path, rel: &str) -> Result<(), String> {
     let rel_path = Path::new(rel);
     for c in rel_path.components() {
         if !matches!(c, Component::Normal(_)) {
@@ -336,6 +351,8 @@ fn serve_safe_file(stream: &mut TcpStream, base: &Path, rel: &str) -> Result<(),
                 "svg" => "image/svg+xml; charset=utf-8",
                 "json" => "application/json; charset=utf-8",
                 "css" => "text/css; charset=utf-8",
+                "html" => "text/html; charset=utf-8",
+                "png" => "image/png",
                 _ => "application/octet-stream",
             };
             write_http(stream, 200, "OK", ct, &bytes)
@@ -344,7 +361,7 @@ fn serve_safe_file(stream: &mut TcpStream, base: &Path, rel: &str) -> Result<(),
     }
 }
 
-fn write_http(
+pub(crate) fn write_http(
     stream: &mut TcpStream,
     status: u16,
     reason: &str,
@@ -355,7 +372,9 @@ fn write_http(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    stream.write_all(hdr.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(hdr.as_bytes())
+        .map_err(|e| e.to_string())?;
     stream.write_all(body).map_err(|e| e.to_string())?;
     stream.flush().map_err(|e| e.to_string())
 }

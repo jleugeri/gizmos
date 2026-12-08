@@ -7,7 +7,6 @@ use std::process::Command;
 use gizmo_keyframes::Keyframes;
 use serde::Serialize;
 
-use crate::project::GizmoManifest;
 use crate::svg_xml::collect_svg_ids;
 
 #[derive(Debug, Serialize)]
@@ -43,7 +42,9 @@ pub fn validate_svg_keyframes_pair(
         warnings.push(format!("[{view_name}] SVG root has no `viewBox` attribute"));
     }
     for d in dupes {
-        errors.push(format!("[{view_name}] Duplicate element id `{d}` inside SVG"));
+        errors.push(format!(
+            "[{view_name}] Duplicate element id `{d}` inside SVG"
+        ));
     }
 
     let kf = match Keyframes::from_json(kf_str) {
@@ -65,7 +66,13 @@ pub fn validate_svg_keyframes_pair(
     let mut collect_params = |map_val: &serde_json::Value| {
         if let Some(obj) = map_val.as_object() {
             for param in obj.keys() {
-                if let Some((el_id, _attr)) = param.rsplit_once('.') {
+                if let Some((el_id, attr)) = param.rsplit_once('.') {
+                    if el_id.starts_with("@ann:") && !ANNOTATION_PROPS.contains(&attr) {
+                        errors.push(format!(
+                            "[{view_name}] `{param}`: annotations support {}",
+                            ANNOTATION_PROPS.join(", ")
+                        ));
+                    }
                     referenced_ids.insert(el_id.to_string());
                 } else {
                     errors.push(format!(
@@ -93,7 +100,18 @@ pub fn validate_svg_keyframes_pair(
         }
     }
 
+    // Annotation overlay: unique ids, known kinds; `@ann:<id>.<prop>` targets must name one.
+    let ann_ids = validate_annotations(view_name, &raw, &mut errors, &mut warnings);
+
     for id in referenced_ids {
+        if let Some(ann) = id.strip_prefix("@ann:") {
+            if !ann_ids.contains(ann) {
+                errors.push(format!(
+                    "[{view_name}] Keyframes target `@ann:{ann}` names no annotation"
+                ));
+            }
+            continue;
+        }
         if !svg_ids.contains(&id) {
             errors.push(format!(
                 "[{view_name}] Keyframes target missing SVG element id `#{id}`"
@@ -120,124 +138,170 @@ pub fn validate_svg_keyframes_pair(
     }
 }
 
-/// Validate a gizmo project directory (reads `gizmo.json` if present, or discovers `assets/*.svg`).
+/// Annotation kinds the `svg` viewer draws (see `docs/annotations.md`).
+const ANNOTATION_KINDS: &[&str] = &["note", "label", "text", "line", "arrow", "rect", "axis"];
+/// Properties keyframes may drive through `@ann:<id>.<prop>`.
+const ANNOTATION_PROPS: &[&str] = &["visible", "opacity", "active", "x", "y", "value", "rotate"];
+
+fn validate_annotations(
+    view_name: &str,
+    raw: &serde_json::Value,
+    errors: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let Some(list) = raw.get("annotations") else {
+        return ids;
+    };
+    let Some(list) = list.as_array() else {
+        errors.push(format!("[{view_name}] `annotations` must be an array"));
+        return ids;
+    };
+    for (i, a) in list.iter().enumerate() {
+        let id = match a.get("id") {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(serde_json::Value::Number(n)) => n.to_string(),
+            _ => {
+                errors.push(format!("[{view_name}] Annotation #{i} has no `id`"));
+                continue;
+            }
+        };
+        if !ids.insert(id.clone()) {
+            errors.push(format!("[{view_name}] Duplicate annotation id `{id}`"));
+        }
+        let kind = a.get("kind").and_then(|k| k.as_str()).unwrap_or("label");
+        if !ANNOTATION_KINDS.contains(&kind) {
+            errors.push(format!(
+                "[{view_name}] Annotation `{id}` has unknown kind `{kind}` (expected one of {})",
+                ANNOTATION_KINDS.join(", ")
+            ));
+        }
+        let has = |k: &str| a.get(k).is_some();
+        let missing = match kind {
+            "note" | "label" | "text" | "rect" if !has("at") => Some("at"),
+            "line" | "arrow" if !has("points") && !(has("from") && has("to")) => Some("points"),
+            "axis" if !(has("from") && has("to")) => Some("from/to"),
+            _ => None,
+        };
+        if let Some(m) = missing {
+            errors.push(format!(
+                "[{view_name}] Annotation `{id}` ({kind}) needs `{m}`"
+            ));
+        }
+        if matches!(kind, "note" | "label" | "text") && !has("tex") && !has("text") {
+            warnings.push(format!(
+                "[{view_name}] Annotation `{id}` ({kind}) has no `tex` or `text`"
+            ));
+        }
+    }
+    ids
+}
+
+/// Checks on a view entry that do not need its files: known kind, nav markup.
+fn check_view_entry(
+    label: &str,
+    vdef: &crate::project::ViewManifest,
+    errors: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) {
+    let kind = vdef.kind.as_str();
+    if !matches!(kind, "svg" | "timeline" | "gpu" | "nav") {
+        warnings.push(format!(
+            "[{label}] View kind `{kind}` is not built in; it needs a viewer registered on the page"
+        ));
+    }
+    if kind != "nav" && (vdef.html.is_some() || vdef.items.is_some()) {
+        warnings.push(format!("[{label}] `html` / `items` only apply to `nav` views"));
+    }
+    if kind == "nav" && vdef.html.is_some() && vdef.items.is_some() {
+        warnings.push(format!("[{label}] Both `html` and `items` set; `html` wins"));
+    }
+    if let Some(m) = vdef.html.as_ref().filter(|_| kind == "nav")
+        && !["data-ui-value", "data-action", "data-readout"]
+            .iter()
+            .any(|a| m.contains(a))
+    {
+        warnings.push(format!(
+            "[{label}] Nav markup has no `data-ui-value`, `data-action` or `data-readout` element"
+        ));
+    }
+    if vdef.channel.as_deref() == Some("") {
+        errors.push(format!("[{label}] `channel` must not be empty"));
+    }
+}
+
+/// Validate a project (`instances/<slug>/…`) or a single instance folder: manifests, engine
+/// configs, and every svg view's drawing against its keyframes.
 pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationReport {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut checked_views = Vec::new();
     let mut filter_owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut engine_ids: BTreeSet<String> = BTreeSet::new();
 
-    let manifest_path = dir.join("gizmo.json");
-    let mut pairs: Vec<(String, std::path::PathBuf, Option<std::path::PathBuf>)> = Vec::new();
-
-    if manifest_path.exists() {
-        match std::fs::read_to_string(&manifest_path)
-            .map_err(|e| format!("Failed to read gizmo.json: {e}"))
-            .and_then(|s| {
-                serde_json::from_str::<GizmoManifest>(&s)
-                    .map_err(|e| format!("Invalid gizmo.json: {e}"))
-            }) {
-            Ok(manifest) => {
-                let mut check_cfg = |cfg_rel: &str| {
-                    let cfg_path = dir.join(cfg_rel);
-                    match std::fs::read_to_string(&cfg_path) {
-                        Ok(s) => {
-                            if let Err(e) = serde_json::from_str::<serde_json::Value>(&s) {
-                                errors.push(format!("Invalid config JSON `{cfg_rel}`: {e}"));
-                            }
-                        }
-                        Err(e) => errors.push(format!("Missing config file `{cfg_rel}`: {e}")),
-                    }
-                };
-
-                for (vname, vdef) in &manifest.views {
-                    if matches!(vdef.kind.as_str(), "timeline" | "gpu" | "nav") {
-                        checked_views.push(vname.clone());
-                        continue;
-                    }
-                    if let Some(svg_rel) = &vdef.svg {
-                        let svg_path = dir.join(svg_rel);
-                        let kf_path = vdef.keyframes.as_ref().map(|k| dir.join(k));
-                        pairs.push((vname.clone(), svg_path, kf_path));
-                    }
-                }
-                if let Some(cfg_rel) = &manifest.config {
-                    check_cfg(cfg_rel);
-                }
-                for (sc_id, sc) in &manifest.scenarios {
-                    for (vname, vdef) in &sc.views {
-                        if matches!(vdef.kind.as_str(), "timeline" | "gpu" | "nav") {
-                            checked_views.push(format!("{sc_id}/{vname}"));
-                            continue;
-                        }
-                        if let Some(svg_rel) = &vdef.svg {
-                            let svg_path = dir.join(svg_rel);
-                            let kf_path = vdef.keyframes.as_ref().map(|k| dir.join(k));
-                            pairs.push((format!("{sc_id}/{vname}"), svg_path, kf_path));
-                        }
-                    }
-                    if let Some(cfg_rel) = &sc.config {
-                        check_cfg(cfg_rel);
-                    }
-                }
-            }
-            Err(e) => errors.push(e),
+    let instances = match crate::project::instance_dirs(dir) {
+        Ok(v) => v,
+        Err(e) => {
+            errors.push(e);
+            Vec::new()
         }
-    } else {
-        // Fallback: auto-discover assets/*.svg + matching *.keyframes.json
-        let assets_dir = dir.join("assets");
-        if let Ok(entries) = std::fs::read_dir(&assets_dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if fname.ends_with(".svg") && !fname.ends_with(".src.svg") {
-                    let stem = fname.trim_end_matches(".svg");
-                    let kf = assets_dir.join(format!("{stem}.keyframes.json"));
-                    pairs.push((
-                        stem.to_string(),
-                        p,
-                        if kf.exists() { Some(kf) } else { None },
-                    ));
-                }
-            }
-        }
-    }
-
-    for (vname, svg_path, kf_path) in pairs {
-        checked_views.push(vname.clone());
-        let svg_str = match std::fs::read_to_string(&svg_path) {
-            Ok(s) => s,
+    };
+    for (slug, inst_dir) in &instances {
+        let manifest = match crate::project::read_manifest(inst_dir) {
+            Ok(m) => m,
             Err(e) => {
-                errors.push(format!("[{vname}] Missing SVG `{}`: {e}", svg_path.display()));
+                errors.push(e);
                 continue;
             }
         };
-
-        if let Ok((_, _, filters, _)) = collect_svg_ids(&svg_str) {
-            for f in filters {
-                filter_owners.entry(f).or_default().push(vname.clone());
+        engine_ids.insert(manifest.engine.id.clone());
+        let cfg_path = inst_dir.join("engine/config.json");
+        match std::fs::read_to_string(&cfg_path) {
+            Ok(s) => {
+                if let Err(e) = serde_json::from_str::<serde_json::Value>(&s) {
+                    errors.push(format!("[{slug}] Invalid engine/config.json: {e}"));
+                }
             }
+            Err(_) => warnings.push(format!(
+                "[{slug}] No engine/config.json (bundles write `{{}}`)"
+            )),
         }
-
-        if let Some(kf_p) = kf_path {
-            match std::fs::read_to_string(&kf_p) {
-                Ok(kf_str) => {
-                    let rep = validate_svg_keyframes_pair(&vname, &svg_str, &kf_str);
-                    errors.extend(rep.errors);
-                    warnings.extend(rep.warnings);
+        for (vname, vdef) in &manifest.views {
+            let label = format!("{slug}/{vname}");
+            check_view_entry(&label, vdef, &mut errors, &mut warnings);
+            checked_views.push(label.clone());
+            if vdef.kind != "svg" {
+                continue;
+            }
+            let drawing = match crate::project::read_view_drawing(&inst_dir.join("views").join(vname)) {
+                Ok(Some(d)) => d,
+                Ok(None) => {
+                    errors.push(format!(
+                        "[{label}] Missing views/{vname}/view.svg (or view.src.svg)"
+                    ));
+                    continue;
                 }
                 Err(e) => {
-                    errors.push(format!(
-                        "[{vname}] Missing keyframes `{}`: {e}",
-                        kf_p.display()
-                    ));
+                    errors.push(format!("[{label}] {e}"));
+                    continue;
+                }
+            };
+            let (svg_str, kf_str) = drawing;
+            if let Ok((_, _, filters, _)) = collect_svg_ids(&svg_str) {
+                for f in filters {
+                    filter_owners.entry(f).or_default().push(label.clone());
                 }
             }
-        } else {
-            let rep = validate_svg_keyframes_pair(&vname, &svg_str, "{}");
+            let rep = validate_svg_keyframes_pair(&label, &svg_str, &kf_str);
             errors.extend(rep.errors);
             warnings.extend(rep.warnings);
         }
+    }
+    if engine_ids.len() > 1 {
+        errors.push(format!(
+            "Instances use different engines ({}); a project bundles one engine",
+            engine_ids.into_iter().collect::<Vec<_>>().join(", ")
+        ));
     }
 
     // Warn/error if multiple views define the exact same SVG <filter id> (DOM collision when embedded together)
@@ -251,10 +315,7 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
     }
 
     if run_cargo_tests && dir.join("Cargo.toml").exists() {
-        let status = Command::new("cargo")
-            .arg("test")
-            .current_dir(dir)
-            .output();
+        let status = Command::new("cargo").arg("test").current_dir(dir).output();
         match status {
             Ok(out) if out.status.success() => {}
             Ok(out) => {
@@ -278,6 +339,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn checks_nav_views_channels_and_version() {
+        let dir = std::env::temp_dir().join(format!("gizmo-nav-validate-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("engine")).unwrap();
+        std::fs::write(dir.join("engine/config.json"), "{}").unwrap();
+        let write = |json: &str| std::fs::write(dir.join("gizmo.json"), json).unwrap();
+        let head = r#""version":1,"engine":{"id":"n","wasm":"n.js"}"#;
+
+        write(&format!(
+            r#"{{{head},"views":{{
+                "nav":{{"kind":"nav","html":"<button data-action=\"next\">Next</button>"}},
+                "caption":{{"kind":"nav","channel":"nav","items":["caption"]}}}}}}"#
+        ));
+        let rep = validate_project_dir(&dir, false);
+        assert!(rep.ok && rep.warnings.is_empty(), "{:?} {:?}", rep.errors, rep.warnings);
+
+        write(&format!(
+            r#"{{{head},"views":{{
+                "main":{{"kind":"svg"}},
+                "t":{{"kind":"timeline","html":"<b>x</b>","channel":""}}}}}}"#
+        ));
+        let rep = validate_project_dir(&dir, false);
+        let all = format!("{:?} {:?}", rep.errors, rep.warnings);
+        for needle in ["views/main/view.svg", "only apply to `nav`", "must not be empty"] {
+            assert!(all.contains(needle), "expected `{needle}` in {all}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn validates_all_dpc_pairs_cleanly() {
         let rep = validate_svg_keyframes_pair(
             "dpc-neuron",
@@ -294,5 +384,30 @@ mod tests {
         let rep = validate_svg_keyframes_pair("broken", svg, kf);
         assert!(!rep.ok);
         assert!(rep.errors.iter().any(|e| e.contains("#ghost")));
+    }
+
+    #[test]
+    fn checks_annotations_and_their_targets() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle id="a" r="1"/></svg>"#;
+        let ok = r#"{"annotations":[{"id":"n1","kind":"note","at":[10,10],"text":"hi $x_1$"},
+            {"id":"ax","kind":"axis","from":[0,90],"to":[90,90],"domain":[0,5],"label":"t"}],
+            "keys":{"ann(n1):active":[{"name":"off","coord":0,"values":{"@ann:n1.active":0}},
+                                      {"name":"on","coord":1,"values":{"@ann:n1.active":1}}]}}"#;
+        let rep = validate_svg_keyframes_pair("ok", svg, ok);
+        assert!(rep.ok, "unexpected errors: {:?}", rep.errors);
+
+        let bad = r#"{"annotations":[{"id":"n1","kind":"bubble","at":[1,1]},{"id":"n1","kind":"axis"}],
+            "keys":{"k":[{"name":"on","coord":1,"values":{"@ann:ghost.visible":1,"@ann:n1.color":1}}]}}"#;
+        let rep = validate_svg_keyframes_pair("bad", svg, bad);
+        let all = rep.errors.join("\n");
+        for needle in [
+            "unknown kind `bubble`",
+            "Duplicate annotation id `n1`",
+            "needs `from/to`",
+            "`@ann:ghost` names no annotation",
+            "annotations support",
+        ] {
+            assert!(all.contains(needle), "missing `{needle}` in:\n{all}");
+        }
     }
 }

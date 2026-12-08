@@ -3,7 +3,8 @@ mod physics;
 use std::collections::VecDeque;
 
 use gizmo_core::{
-    BasicInput, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer,
+    ActionSpec, BasicInput, Gizmo, GizmoCapabilities, GpuContext, GpuOverlay, ParamSpec,
+    ViewBounds, ViewSpec, create_storage_buffer,
 };
 use gizmo_keyframes::{KeyframeView, State};
 use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
@@ -128,12 +129,8 @@ impl Arm2dGizmo {
 impl Arm2dGizmo {
     pub fn new(gpu: &GpuContext) -> Self {
         let initial = vec![PlotPoint::default(); MAX_POINTS];
-        let seg_buf = create_storage_buffer(
-            gpu,
-            "arm2d-segments",
-            &initial,
-            wgpu::BufferUsages::empty(),
-        );
+        let seg_buf =
+            create_storage_buffer(gpu, "arm2d-segments", &initial, wgpu::BufferUsages::empty());
         let plot_pass = InstancedPlotPass::new(gpu, "arm2d-plot", PlotMode::Segments);
         let seg_bg = plot_pass.create_points_bind_group(gpu, "arm2d-seg-bg", &seg_buf);
 
@@ -154,7 +151,39 @@ impl Arm2dGizmo {
     }
 }
 
+impl Arm2dGizmo {
+    /// Static capabilities (views, params, actions), available without a GPU context.
+    pub fn capabilities() -> GizmoCapabilities {
+        GizmoCapabilities {
+            views: vec![
+                ViewSpec::new("arm", "Arm", &["svg"]),
+                ViewSpec::new("plot", "Plot", &["gpu"]),
+            ],
+            params: vec![
+                ParamSpec::float("sp1", "Setpoint 1", -170.0, 170.0, 1.0, "°", 35.0),
+                ParamSpec::float("kp1", "Kp1", 0.0, 80.0, 1.0, "", 28.0),
+                ParamSpec::float("ki1", "Ki1", 0.0, 30.0, 0.5, "", 12.0),
+                ParamSpec::float("kd1", "Kd1", 0.0, 20.0, 0.5, "", 7.0),
+                ParamSpec::float("sp2", "Setpoint 2", -160.0, 160.0, 1.0, "°", 45.0),
+                ParamSpec::float("kp2", "Kp2", 0.0, 60.0, 1.0, "", 18.0),
+                ParamSpec::float("ki2", "Ki2", 0.0, 25.0, 0.5, "", 8.0),
+                ParamSpec::float("kd2", "Kd2", 0.0, 15.0, 0.5, "", 4.5),
+                ParamSpec::boolean("gravity", "Gravity", true),
+            ],
+            actions: vec![
+                ActionSpec::new("disturb", "Disturb"),
+                ActionSpec::new("reset", "Reset"),
+            ],
+            readouts: Vec::new(),
+        }
+    }
+}
+
 impl Gizmo for Arm2dGizmo {
+    fn capabilities_json(&self) -> Option<String> {
+        Some(Self::capabilities().to_json())
+    }
+
     fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {
             "sp1" => self.sim.pid1.setpoint_rad = value.clamp(-180.0, 180.0).to_radians(),
@@ -172,8 +201,22 @@ impl Gizmo for Arm2dGizmo {
 
     fn get_ui_value(&self, name: &str) -> Option<f32> {
         match name {
-            "sp1" => Some(self.sim.pid1.setpoint_rad.to_degrees().clamp(-170.0, 170.0).round()),
-            "sp2" => Some(self.sim.pid2.setpoint_rad.to_degrees().clamp(-160.0, 160.0).round()),
+            "sp1" => Some(
+                self.sim
+                    .pid1
+                    .setpoint_rad
+                    .to_degrees()
+                    .clamp(-170.0, 170.0)
+                    .round(),
+            ),
+            "sp2" => Some(
+                self.sim
+                    .pid2
+                    .setpoint_rad
+                    .to_degrees()
+                    .clamp(-160.0, 160.0)
+                    .round(),
+            ),
             _ => None,
         }
     }
@@ -203,8 +246,11 @@ impl Gizmo for Arm2dGizmo {
 
     fn view_input(&mut self, view_id: &str, input_json: &str) {
         if view_id == "arm"
-            && let Some(BasicInput::Pointer { nx, ny, pressed: true }) =
-                BasicInput::parse(input_json)
+            && let Some(BasicInput::Pointer {
+                nx,
+                ny,
+                pressed: true,
+            }) = BasicInput::parse(input_json)
         {
             // Map normalized panel coordinates [0,1]^2 (y=0 bottom, y=1 top) into arm workspace
             // SVG viewBox is 400x400 centered at (200,200) with 100 px = 1.0 m.
@@ -251,8 +297,7 @@ impl Gizmo for Arm2dGizmo {
                 .write_buffer(&self.seg_buf, 0, bytemuck::cast_slice(&self.cpu_points));
         }
 
-        self.plot_pass
-            .update_uniforms(gpu, self.bounds, 1.8, 0.92);
+        self.plot_pass.update_uniforms(gpu, self.bounds, 1.8, 0.92);
 
         let mut encoder = gpu
             .device()

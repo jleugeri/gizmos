@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gizmo_core::{ActionSpec, Gizmo, GizmoCapabilities, ParamSpec, ParamType};
+use gizmo_core::{ActionSpec, Gizmo, GizmoCapabilities, ParamSpec, ParamType, ViewSpec};
 use gizmo_keyframes::{KeyframeView, State};
 use serde::{Deserialize, Serialize};
 
@@ -137,17 +137,19 @@ impl KeyframeInspectorGizmo {
                     default: k.default,
                     writable: true,
                     enabled: true,
+                    auto_nav: true,
                 }
             })
             .collect();
         GizmoCapabilities {
-            views: vec!["schema".into(), "nav".into()],
+            views: vec![ViewSpec::schema(), ViewSpec::nav()],
             params,
             actions: vec![ActionSpec {
                 id: "reset".into(),
                 label: "Reset".into(),
                 enabled: true,
             }],
+            readouts: Vec::new(),
         }
     }
 
@@ -254,7 +256,8 @@ mod tests {
         let mut g = KeyframeInspectorGizmo::new();
         g.configure_view("schema", SAMPLE_KF).unwrap();
 
-        let caps: serde_json::Value = serde_json::from_str(&g.capabilities_json().unwrap()).unwrap();
+        let caps: serde_json::Value =
+            serde_json::from_str(&g.capabilities_json().unwrap()).unwrap();
         let param_ids: Vec<&str> = caps["params"]
             .as_array()
             .unwrap()

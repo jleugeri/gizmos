@@ -43,7 +43,7 @@
       0.024,
       1.0
     ],
-    "probe-v_x-glow.opacity": 0.48,
+    "probe-v_x-glow.opacity": 0.55,
     "probe-v_x-glow.stroke": [
       0.145,
       0.388,
@@ -208,7 +208,7 @@
         "coord": -0.25,
         "name": "under",
         "values": {
-          "probe-v_x-glow.opacity": 0.85,
+          "probe-v_x-glow.opacity": 0.75,
           "probe-v_x-glow.stroke": [
             0.263,
             0.22,
@@ -228,7 +228,7 @@
         "coord": 0.0,
         "name": "low",
         "values": {
-          "probe-v_x-glow.opacity": 0.48,
+          "probe-v_x-glow.opacity": 0.55,
           "probe-v_x-glow.stroke": [
             0.145,
             0.388,
@@ -248,17 +248,17 @@
         "coord": 0.5,
         "name": "mid",
         "values": {
-          "probe-v_x-glow.opacity": 0.18,
+          "probe-v_x-glow.opacity": 0.45,
           "probe-v_x-glow.stroke": [
-            0.392,
-            0.455,
             0.545,
+            0.361,
+            0.965,
             1.0
           ],
           "probe-v_x-tint.stroke": [
-            0.392,
-            0.455,
             0.545,
+            0.361,
+            0.965,
             1.0
           ],
           "probe-v_x-val.text": 0.5
@@ -268,7 +268,7 @@
         "coord": 1.0,
         "name": "high",
         "values": {
-          "probe-v_x-glow.opacity": 0.52,
+          "probe-v_x-glow.opacity": 0.55,
           "probe-v_x-glow.stroke": [
             0.918,
             0.345,
@@ -288,17 +288,17 @@
         "coord": 1.25,
         "name": "over",
         "values": {
-          "probe-v_x-glow.opacity": 0.88,
+          "probe-v_x-glow.opacity": 0.75,
           "probe-v_x-glow.stroke": [
-            0.859,
-            0.153,
-            0.467,
+            0.725,
+            0.071,
+            0.102,
             1.0
           ],
           "probe-v_x-tint.stroke": [
-            0.859,
-            0.153,
-            0.467,
+            0.725,
+            0.071,
+            0.102,
             1.0
           ],
           "probe-v_x-val.text": 1.25

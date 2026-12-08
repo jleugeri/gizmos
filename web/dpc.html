@@ -28,12 +28,12 @@
   <h1>Event-Based Computing with Dendritic Plateau Potentials</h1>
   <p>
     Four independent instances of the <code>dpc</code> gizmo configured via inline JSON
-    (<code>&lt;script type="application/json" class="gizmo-config"&gt;</code>), sharing one WebAssembly module
+    (an inline <code>&lt;script type="application/json" data-gizmo="dpc#…"&gt;</code> manifest with a <code>config</code> object), sharing one WebAssembly module
     and one WebGPU device.
   </p>
 
   <h2>1. Somatic Spike = Coincidence Detection</h2>
-  <figure class="gizmo" data-gizmo="dpc" data-zoom="true" data-export="true">
+  <figure class="gizmo" data-gizmo="dpc#f1" data-zoom="true" data-export="true">
     <div class="gizmo-stage" style="aspect-ratio: 16 / 7;">
       <canvas class="gizmo-canvas"></canvas>
       <svg class="gizmo-overlay" aria-hidden="true"></svg>
@@ -43,12 +43,12 @@
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
     </div>
-    <script type="application/json" class="gizmo-config">{"preset":"coincidence1","psp_ms":3.0}</script>
+    <script type="application/json" data-gizmo="dpc#f1">{"config":{"preset":"coincidence1","psp_ms":3.0}}</script>
     <figcaption>Point neuron fires only when <em>a₁</em> and <em>a₂</em> arrive within the 3 ms PSP coincidence window (at 40 ms and 340 ms).</figcaption>
   </figure>
 
   <h2>2. Plateau Potential = Coincidence + Memory</h2>
-  <figure class="gizmo" data-gizmo="dpc" data-zoom="true" data-export="true">
+  <figure class="gizmo" data-gizmo="dpc#f2" data-zoom="true" data-export="true">
     <div class="gizmo-stage" style="aspect-ratio: 16 / 7.5;">
       <canvas class="gizmo-canvas"></canvas>
       <svg class="gizmo-overlay" aria-hidden="true"></svg>
@@ -58,12 +58,12 @@
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
     </div>
-    <script type="application/json" class="gizmo-config">{"preset":"coincidence2","plateau_ms":100.0}</script>
+    <script type="application/json" data-gizmo="dpc#f2">{"config":{"preset":"coincidence2","plateau_ms":100.0}}</script>
     <figcaption>Coincident inputs on apical <em>Seg A</em> trigger a 100 ms plateau memory trace without firing the soma alone.</figcaption>
   </figure>
 
   <h2>3. Plateau Potentials Gate Downstream Segments (A → B)</h2>
-  <figure class="gizmo" data-gizmo="dpc" data-zoom="true" data-export="true">
+  <figure class="gizmo" data-gizmo="dpc#f3" data-zoom="true" data-export="true">
     <div class="gizmo-stage" style="aspect-ratio: 16 / 8.5;">
       <canvas class="gizmo-canvas"></canvas>
       <svg class="gizmo-overlay" aria-hidden="true"></svg>
@@ -75,12 +75,12 @@
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
     </div>
-    <script type="application/json" class="gizmo-config">{"preset":"sequence1","plateau_ms":100.0}</script>
+    <script type="application/json" data-gizmo="dpc#f3">{"config":{"preset":"sequence1","plateau_ms":100.0}}</script>
     <figcaption>The soma fires only when <em>b₁, b₂</em> arrive while <em>Seg A</em> holds an active plateau.</figcaption>
   </figure>
 
   <h2>4. Time-Warp-Invariant Sequence Detection (A → B → C)</h2>
-  <figure class="gizmo" data-gizmo="dpc" data-zoom="true" data-export="true">
+  <figure class="gizmo" data-gizmo="dpc#f4" data-zoom="true" data-export="true">
     <div class="gizmo-stage" style="aspect-ratio: 16 / 9.5;">
       <canvas class="gizmo-canvas"></canvas>
       <svg class="gizmo-overlay" aria-hidden="true"></svg>
@@ -92,7 +92,7 @@
       <button type="button" data-action="pause">Pause</button>
       <button type="button" data-action="reset">Reset</button>
     </div>
-    <script type="application/json" class="gizmo-config">{"preset":"sequence2","plateau_ms":100.0}</script>
+    <script type="application/json" data-gizmo="dpc#f4">{"config":{"preset":"sequence2","plateau_ms":100.0}}</script>
     <figcaption>Varying <em>Time warp</em> stretches or compresses the A → B → C sequence across timescales while preserving detection—whereas reversing the order silences the neuron.</figcaption>
   </figure>
 </body>

@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use gizmo_core::{ActionSpec, Gizmo, GizmoCapabilities, ParamSpec, ParamType};
+use gizmo_core::{
+    ActionSpec, Gizmo, GizmoCapabilities, ParamSpec, ParamType, ReadoutSpec, ViewSpec,
+};
 use gizmo_keyframes::{KeyframeView, State};
 use gizmo_timeline::{
     AxisMode, DragPhase, PlaybackMode, Playhead, TimelineAction, TimelineView, TraceSet,
@@ -157,6 +159,7 @@ impl TracePlayerGizmo {
             default: self.play_speed,
             writable: true,
             enabled: true,
+            auto_nav: true,
         }];
         let mut actions = vec![
             ActionSpec {
@@ -182,6 +185,7 @@ impl TracePlayerGizmo {
                 },
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             });
             actions.push(ActionSpec {
                 id: "prev_marker".into(),
@@ -195,7 +199,7 @@ impl TracePlayerGizmo {
             });
         }
         GizmoCapabilities {
-            views: vec!["schema".into(), "activity".into(), "nav".into()],
+            views: vec![ViewSpec::schema(), ViewSpec::activity(), ViewSpec::nav()],
             params: params
                 .into_iter()
                 .filter(|p| self.param_allowed(&p.id))
@@ -204,6 +208,10 @@ impl TracePlayerGizmo {
                 .into_iter()
                 .filter(|a| self.action_allowed(&a.id))
                 .collect(),
+            readouts: vec![
+                ReadoutSpec::text("caption", "Caption"),
+                ReadoutSpec::number("time", "Time", ""),
+            ],
         }
     }
 
@@ -293,7 +301,8 @@ impl Gizmo for TracePlayerGizmo {
         ph.set_markers(cfg.trace.markers.clone());
         self.playhead = ph;
 
-        let scene = Self::build_timeline_scene(&cfg.trace, self.scrub, self.zoom, self.edit_markers);
+        let scene =
+            Self::build_timeline_scene(&cfg.trace, self.scrub, self.zoom, self.edit_markers);
         self.timeline.set_scene(scene);
         self.trace = Some(cfg.trace);
         self.phases.clear();
@@ -472,7 +481,8 @@ mod tests {
     fn capabilities_reflect_markers_and_filters() {
         let mut g = TracePlayerGizmo::new();
         g.load_config(SAMPLE_CFG).unwrap();
-        let caps: serde_json::Value = serde_json::from_str(&g.capabilities_json().unwrap()).unwrap();
+        let caps: serde_json::Value =
+            serde_json::from_str(&g.capabilities_json().unwrap()).unwrap();
         let action_ids: Vec<&str> = caps["actions"]
             .as_array()
             .unwrap()
@@ -495,7 +505,9 @@ mod tests {
         assert!(
             locked
                 .timeline
-                .handle_input(r#"{"type":"drag_mark","id":"marker:mid","t":7.0,"dt":2.0,"phase":"move"}"#)
+                .handle_input(
+                    r#"{"type":"drag_mark","id":"marker:mid","t":7.0,"dt":2.0,"phase":"move"}"#
+                )
                 .is_none()
         );
 

@@ -1,3 +1,4 @@
+pub mod efsm;
 pub mod fsm;
 pub mod inspector;
 pub mod trace_player;

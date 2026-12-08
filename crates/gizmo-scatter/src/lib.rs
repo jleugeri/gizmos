@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use gizmo_core::{
-    BasicInput, ComputePass, Gizmo, GpuContext, GpuOverlay, ViewBounds, create_storage_buffer,
-    create_uniform_buffer, workgroups_for,
+    ActionSpec, BasicInput, ComputePass, Gizmo, GizmoCapabilities, GpuContext, GpuOverlay,
+    ParamSpec, ViewBounds, ViewSpec, create_storage_buffer, create_uniform_buffer, workgroups_for,
 };
 use gizmo_plot::{InstancedPlotPass, PlotMode, PlotPoint};
 
@@ -185,7 +185,8 @@ impl ScatterGizmo {
 
         let sim_pass = ComputePass::new(gpu, "scatter-sim", SIM_WGSL, "cs_main", &[Some(&sim_bgl)]);
         let plot_pass = InstancedPlotPass::new(gpu, "scatter-plot", PlotMode::Scatter);
-        let plot_points_bg = plot_pass.create_points_bind_group(gpu, "scatter-points-bg", &plot_buf);
+        let plot_points_bg =
+            plot_pass.create_points_bind_group(gpu, "scatter-points-bg", &plot_buf);
 
         Self {
             sim_pass,
@@ -207,7 +208,37 @@ impl ScatterGizmo {
     }
 }
 
+impl ScatterGizmo {
+    /// Static capabilities (views, params, actions), available without a GPU context.
+    pub fn capabilities() -> GizmoCapabilities {
+        GizmoCapabilities {
+            views: vec![ViewSpec::new("main", "Phase space", &["gpu"])],
+            params: vec![
+                ParamSpec::choice(
+                    "system",
+                    "System",
+                    &[
+                        "Lorenz Attractor",
+                        "Driven Duffing Phase Space",
+                        "Van der Pol Limit Cycle",
+                    ],
+                    0,
+                ),
+                ParamSpec::float("param_a", "Control ρ / γ / μ", 4.0, 45.0, 0.5, "", 28.0),
+                ParamSpec::float("speed", "Speed", 0.0, 2.5, 0.05, "", 1.0),
+                ParamSpec::float("point_size", "Point px", 0.75, 4.0, 0.25, "", 1.5),
+            ],
+            actions: vec![ActionSpec::new("reset", "Reset")],
+            readouts: Vec::new(),
+        }
+    }
+}
+
 impl Gizmo for ScatterGizmo {
+    fn capabilities_json(&self) -> Option<String> {
+        Some(Self::capabilities().to_json())
+    }
+
     fn set_ui_value(&mut self, name: &str, value: f32) {
         match name {
             "system" => {

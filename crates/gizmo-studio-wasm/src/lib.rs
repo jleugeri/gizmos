@@ -95,8 +95,7 @@ mod tests {
         assert!(out["keyframes"]["keys"]["active"].is_array());
 
         let csv = b"time,v(x)\n0.0,0.0\n1e-9,1.0\n";
-        let trace_json =
-            convert_trace_impl("sim.csv", csv, r#"{"time_unit":"ns"}"#).unwrap();
+        let trace_json = convert_trace_impl("sim.csv", csv, r#"{"time_unit":"ns"}"#).unwrap();
         let trace: serde_json::Value = serde_json::from_str(&trace_json).unwrap();
         assert_eq!(trace["time_unit"], "ns");
         assert_eq!(trace["channels"][0]["id"], "v_x");

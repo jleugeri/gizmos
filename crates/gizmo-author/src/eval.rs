@@ -53,7 +53,11 @@ pub fn format_svg_attr(attr: &str, value: &Value, template: Option<&str>) -> Str
             parts.join(" ")
         }
         Value::Vec2([x, y]) => format!("{},{}", format_num(*x), format_num(*y)),
-        Value::Coords(v) => v.iter().map(|c| format_num(*c)).collect::<Vec<_>>().join(" "),
+        Value::Coords(v) => v
+            .iter()
+            .map(|c| format_num(*c))
+            .collect::<Vec<_>>()
+            .join(" "),
     }
 }
 

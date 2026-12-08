@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use gizmo_core::{ActionSpec, BasicInput, Gizmo, GizmoCapabilities, ParamSpec, ParamType};
+use gizmo_core::{
+    ActionSpec, BasicInput, Gizmo, GizmoCapabilities, ParamSpec, ParamType, ReadoutSpec, ViewSpec,
+};
 use gizmo_keyframes::{KeyframeView, State};
 use gizmo_timeline::{
     AxisMode, DragPhase, MarkKind, PlaybackMode, Playhead, StopMarker, TimelineAction,
@@ -463,6 +465,7 @@ impl DpcSvgGizmo {
                 default: self.plateau_ms,
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             },
             ParamSpec {
                 id: "psp_ms".into(),
@@ -476,6 +479,7 @@ impl DpcSvgGizmo {
                 default: self.psp_ms,
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             },
             ParamSpec {
                 id: "time_warp".into(),
@@ -489,6 +493,7 @@ impl DpcSvgGizmo {
                 default: 1.0,
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             },
             ParamSpec {
                 id: "jitter_b".into(),
@@ -502,6 +507,7 @@ impl DpcSvgGizmo {
                 default: 0.0,
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             },
             ParamSpec {
                 id: "play_speed".into(),
@@ -515,6 +521,7 @@ impl DpcSvgGizmo {
                 default: 1.0,
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             },
             ParamSpec {
                 id: "rolling".into(),
@@ -523,6 +530,7 @@ impl DpcSvgGizmo {
                 default: 0.0,
                 writable: true,
                 enabled: true,
+                auto_nav: true,
             },
             ParamSpec {
                 id: "stop_at_markers".into(),
@@ -531,6 +539,7 @@ impl DpcSvgGizmo {
                 default: 0.0,
                 writable: true,
                 enabled: has_markers,
+                auto_nav: true,
             },
         ];
         let all_actions = vec![
@@ -561,7 +570,7 @@ impl DpcSvgGizmo {
             },
         ];
         GizmoCapabilities {
-            views: vec!["schema".into(), "activity".into(), "nav".into()],
+            views: vec![ViewSpec::schema(), ViewSpec::activity(), ViewSpec::nav()],
             params: all_params
                 .into_iter()
                 .filter(|p| self.param_allowed(&p.id))
@@ -570,6 +579,7 @@ impl DpcSvgGizmo {
                 .into_iter()
                 .filter(|a| self.action_allowed(&a.id))
                 .collect(),
+            readouts: vec![ReadoutSpec::number("time", "Time", "ms")],
         }
     }
 
@@ -806,7 +816,9 @@ impl Gizmo for DpcSvgGizmo {
                             self.playhead.end_scrub();
                         }
                     },
-                    TimelineAction::DragLane { lane, dt, phase, .. } => {
+                    TimelineAction::DragLane {
+                        lane, dt, phase, ..
+                    } => {
                         if let Some(idx) = self.lane_to_input_idx(lane)
                             && idx < self.user_spikes.len()
                         {
@@ -946,8 +958,10 @@ mod tests {
     #[test]
     fn rolling_mode_and_stop_at_markers_work() {
         let mut g = DpcSvgGizmo::new();
-        g.load_config(include_str!("../../../web/assets/dpc-sequence2.network.json"))
-            .unwrap();
+        g.load_config(include_str!(
+            "../../../web/assets/dpc-sequence2.network.json"
+        ))
+        .unwrap();
         g.set_ui_value("stop_at_markers", 1.0);
         g.set_ui_value("rolling", 1.0);
         let tl: serde_json::Value =
@@ -1008,8 +1022,10 @@ mod tests {
     #[test]
     fn edits_individual_input_spikes_and_rejects_plateau_lanes() {
         let mut g = DpcSvgGizmo::new();
-        g.load_config(include_str!("../../../web/assets/dpc-coincidence1.network.json"))
-            .unwrap();
+        g.load_config(include_str!(
+            "../../../web/assets/dpc-coincidence1.network.json"
+        ))
+        .unwrap();
         assert_eq!(g.sim_res.soma_spike_count, 2);
 
         // Removing the first spike on input 0 leaves only the second coincident spike pair (at 340 ms -> wait: 39+150=189, 40+100=140, 40+300=340, 39+300=339)
@@ -1045,9 +1061,10 @@ mod tests {
 
     #[test]
     fn features_filter_capabilities_and_enforce_params_and_actions() {
-        let mut cfg: serde_json::Value =
-            serde_json::from_str(include_str!("../../../web/assets/dpc-sequence2.network.json"))
-                .unwrap();
+        let mut cfg: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../web/assets/dpc-sequence2.network.json"
+        ))
+        .unwrap();
         cfg["features"] = serde_json::json!({
             "edit_input_spikes": true,
             "edit_input_lanes": true,
@@ -1058,8 +1075,16 @@ mod tests {
         let mut g = DpcSvgGizmo::new();
         g.load_config(&cfg.to_string()).unwrap();
 
-        let caps: serde_json::Value = serde_json::from_str(&g.capabilities_json().unwrap()).unwrap();
-        assert_eq!(caps["views"], serde_json::json!(["schema", "activity", "nav"]));
+        let caps: serde_json::Value =
+            serde_json::from_str(&g.capabilities_json().unwrap()).unwrap();
+        let view_ids: Vec<&str> = caps["views"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(view_ids, ["schema", "activity", "nav"]);
+        assert_eq!(caps["views"][0]["kinds"], serde_json::json!(["svg"]));
         assert_eq!(caps["params"].as_array().unwrap().len(), 2);
         assert_eq!(caps["actions"].as_array().unwrap().len(), 2);
 
