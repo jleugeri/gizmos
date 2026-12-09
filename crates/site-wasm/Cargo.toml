@@ -8,26 +8,14 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Select any subset of gizmos when building a site bundle:
-#   wasm-pack build crates/site-wasm --target web --release -- --no-default-features --features dpc-svg
-default = ["gpu", "domain-color", "wave2d", "scatter", "dpc", "arm2d", "player"]
-gpu = ["gizmo-core/gpu"]
-arm2d = ["gpu", "dep:gizmo-arm2d"]
-domain-color = ["gpu", "dep:gizmo-domain-color"]
-wave2d = ["gpu", "dep:gizmo-wave2d"]
-scatter = ["gpu", "dep:gizmo-scatter"]
-dpc = ["gpu", "dep:gizmo-dpc", "gizmo-dpc/gpu"]
-dpc-svg = ["dep:gizmo-dpc"]
+# The data-driven engines (keyframe-inspector, fsm/stepper, trace-player). Domain engines live in
+# their own gizmo projects (gizmos' `examples/`, dpc-gizmos, …), each with its own WASM module.
+default = ["player"]
 player = ["dep:gizmo-player"]
 
 [dependencies]
-gizmo-arm2d = { path = "../gizmo-arm2d", optional = true }
 gizmo-core = { path = "../gizmo-core", default-features = false, features = ["wasm"] }
-gizmo-domain-color = { path = "../gizmo-domain-color", optional = true }
-gizmo-dpc = { path = "../gizmo-dpc", default-features = false, optional = true }
 gizmo-player = { path = "../gizmo-player", optional = true }
-gizmo-scatter = { path = "../gizmo-scatter", optional = true }
-gizmo-wave2d = { path = "../gizmo-wave2d", optional = true }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys = { workspace = true, features = ["HtmlCanvasElement"] }

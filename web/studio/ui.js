@@ -57,20 +57,6 @@ export function writeConfig(ctx, cfg) {
   ctx.commit({ config: true });
 }
 
-let studioWasmPromise = null;
-
-/** The authoring WASM module (SVG layer compiler, trace conversion), loaded on first use. */
-export function studioWasm() {
-  if (!studioWasmPromise) {
-    studioWasmPromise = (async () => {
-      const mod = await import('../engines/studio/pkg/gizmo_studio_wasm.js');
-      await mod.default();
-      return mod;
-    })();
-  }
-  return studioWasmPromise;
-}
-
 /**
  * Editable table of objects. `columns`: [{ key, label, type: 'text'|'num'|'select'|'bool',
  * options?: [[value, label]], step?, width? }]. Calls `onChange()` after any edit, row removal

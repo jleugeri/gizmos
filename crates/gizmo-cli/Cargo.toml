@@ -5,6 +5,13 @@ edition.workspace = true
 license.workspace = true
 description = "Authoring CLI, validator, bundler, and local visual editor for gizmos"
 
+[features]
+# Embed gizmos' example projects for `gizmo init --example <name>`.
+examples = []
+
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "gizmo"
 path = "src/main.rs"
@@ -13,6 +20,8 @@ path = "src/main.rs"
 gizmo-author = { path = "../gizmo-author" }
 gizmo-core = { path = "../gizmo-core", default-features = false }
 gizmo-keyframes = { path = "../gizmo-keyframes" }
+gizmo-plugin = { path = "../gizmo-plugin" }
+gizmo-studio = { path = "../gizmo-studio" }
 gizmo-timeline = { path = "../gizmo-timeline" }
 serde.workspace = true
 serde_json.workspace = true

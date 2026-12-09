@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebGPU Scientific Gizmos</title>
+  <title>Gizmos</title>
   <link rel="stylesheet" href="gizmo.css">
   <style>
     body {
@@ -22,102 +22,15 @@
   <script type="module" src="gizmo-host.js"></script>
 </head>
 <body>
-  <h1>WebGPU Scientific Gizmos</h1>
+  <h1>Gizmos</h1>
   <p class="lead">
-    Framework-free Rust + WGSL (<code>wgpu</code>) visualizations sharing a single WebAssembly bundle and WebGPU device,
-    with aligned SVG axes, Rust-evaluated SVG keyframes, hover readouts, and presentation exports.
-    See also the <a href="dpc.html">multi-embed DPC article demo</a> (4 preset-configured instances on one page) and <a href="studio.html">Gizmo Studio</a> (preview, configure, upload custom WASM engines, and export bundles).
+    Interactive figures from a Rust/WebAssembly engine, an SVG drawing with Rust-evaluated keyframes,
+    plots and WebGPU canvases, and a control bar. The figures below use gizmos' built-in, data-driven
+    engines; the examples at the end each bring an engine of their own.
+    See also <a href="studio.html">Gizmo Studio</a> (preview, configure, upload custom WASM engines, and export bundles).
   </p>
 
-  <h2 id="arm2d">1. 2-Segment PID Robot Arm (SVG Keyframes + Synced WebGPU Plot)</h2>
-  <script type="application/json" data-gizmo="arm2d#arm">
-  {
-    "wasm": "engines/arm2d/pkg/site_wasm.js",
-    "export": true,
-    "views": {
-      "arm":  { "svg": "assets/arm.svg", "keyframes": "assets/arm.keyframes.json" },
-      "plot": { "xLabel": "t", "xUnit": "s", "yLabel": "θ (deg)" }
-    }
-  }
-  </script>
-  <figure class="gizmo">
-    <div class="gizmo-panels">
-      <div class="gizmo-panel" data-gizmo="arm2d#arm" data-view="arm"></div>
-      <div class="gizmo-stage" data-gizmo="arm2d#arm" data-view="plot">
-        <canvas class="gizmo-canvas"></canvas>
-        <svg class="gizmo-overlay" aria-hidden="true"></svg>
-      </div>
-    </div>
-    <div class="gizmo-controls" data-gizmo="arm2d#arm">
-      <div class="gizmo-controls-group">
-        <span class="gizmo-controls-title">Shoulder (J1)</span>
-        <label>Setpoint <input type="range" data-ui-value="sp1" data-unit="°" min="-170" max="170" step="1" value="35"></label>
-        <label>K<sub>p1</sub> <input type="range" data-ui-value="kp1" min="0" max="80" step="1" value="28"></label>
-        <label>K<sub>i1</sub> <input type="range" data-ui-value="ki1" min="0" max="30" step="0.5" value="12"></label>
-        <label>K<sub>d1</sub> <input type="range" data-ui-value="kd1" min="0" max="20" step="0.5" value="7"></label>
-      </div>
-      <div class="gizmo-controls-group">
-        <span class="gizmo-controls-title">Elbow (J2)</span>
-        <label>Setpoint <input type="range" data-ui-value="sp2" data-unit="°" min="-160" max="160" step="1" value="45"></label>
-        <label>K<sub>p2</sub> <input type="range" data-ui-value="kp2" min="0" max="60" step="1" value="18"></label>
-        <label>K<sub>i2</sub> <input type="range" data-ui-value="ki2" min="0" max="25" step="0.5" value="8"></label>
-        <label>K<sub>d2</sub> <input type="range" data-ui-value="kd2" min="0" max="15" step="0.5" value="4.5"></label>
-      </div>
-      <label><input type="checkbox" data-ui-value="gravity" checked> Gravity</label>
-      <button type="button" data-action="disturb">Disturb</button>
-      <button type="button" data-action="pause">Pause</button>
-      <button type="button" data-action="reset">Reset</button>
-    </div>
-    <figcaption>
-      Two independent views configured centrally via <code>&lt;script type="application/json" data-gizmo="arm2d#arm"&gt;</code>:
-      left is a nested-group SVG capsule arm animated by Rust-evaluated <code>Keyframes</code>;
-      right is a live WebGPU <code>InstancedPlotPass</code> (<code>PlotMode::Segments</code>) tracking θ₁/θ₂ vs. setpoints.
-      Click or drag inside the arm workspace to move the target via inverse kinematics, or zero K<sub>i</sub> to observe gravity sag.
-    </figcaption>
-  </figure>
-
-  <h2 id="dpc-svg">2. DPC / TickTockTokens — Pure-SVG Keyframes (Sequence A → B → C)</h2>
-  <script type="application/json" data-gizmo="dpc-svg#seq">
-  {
-    "wasm": "engines/dpc-svg/pkg/site_wasm.js",
-    "config": "assets/dpc-sequence2.network.json",
-    "export": true,
-    "views": {
-      "schema":   { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
-      "activity": { "kind": "timeline" },
-      "nav": {
-        "kind": "nav",
-        "items": ["pause", "reset", "play_speed", "plateau_ms", "psp_ms", "time_warp", "jitter_b", "rolling", "stop_at_markers", "next_marker", "reverse"]
-      }
-    }
-  }
-  </script>
-  <figure class="gizmo">
-    <div class="gizmo-panels" style="grid-template-columns: minmax(190px, 220fr) minmax(300px, 540fr);">
-      <div
-        class="gizmo-panel"
-        style="aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
-        data-gizmo="dpc-svg#seq"
-        data-view="schema"
-      ></div>
-      <div
-        class="gizmo-panel"
-        style="aspect-ratio: 540 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
-        data-gizmo="dpc-svg#seq"
-        data-view="activity"
-      ></div>
-    </div>
-    <div data-gizmo="dpc-svg#seq" data-view="nav"></div>
-    <figcaption>
-      Canvas-less pure-SVG version of the DPC sequence detector (no WebGPU canvas required):
-      left (<code>schema</code>) is a compartment-by-compartment Inkscape-style dendritic neuron driven by 9 orthogonal keyframe axes;
-      right (<code>activity</code>) is a time-synced SVG raster &amp; plateau timeline;
-      below (<code>nav</code>) is a capability-driven navigation viewer.
-      Drag input lanes or individual input spikes to shift timing, double-click an input lane to add a spike, right-click (or Alt-click) a spike to remove it, or drag a compartment lane to scrub the playhead.
-    </figcaption>
-  </figure>
-
-  <h2 id="inspector">2b. Animated Schematic Inspector (<code>keyframe-inspector</code> + CMOS Inverter)</h2>
+  <h2 id="inspector">1. Animated Schematic Inspector (<code>keyframe-inspector</code> + CMOS Inverter)</h2>
   <script type="application/json" data-gizmo="keyframe-inspector#inv">
   {
     "wasm": "engines/player/pkg/site_wasm.js",
@@ -148,7 +61,7 @@
     </figcaption>
   </figure>
 
-  <h2 id="fsm">2c. Protocol Sequence FSM &amp; Plain-HTML <code>nav</code> Viewer</h2>
+  <h2 id="fsm">2. Protocol Sequence FSM &amp; Plain-HTML <code>nav</code> Viewer</h2>
   <script type="application/json" data-gizmo="fsm#proto">
   {
     "wasm": "engines/player/pkg/site_wasm.js",
@@ -180,7 +93,7 @@
     </figcaption>
   </figure>
 
-  <h2 id="trace">2d. Pre-Recorded SPICE Trace with Pause-Frame Captions (<code>trace-player</code>)</h2>
+  <h2 id="trace">3. Pre-Recorded SPICE Trace with Pause-Frame Captions (<code>trace-player</code>)</h2>
   <script type="application/json" data-gizmo="trace-player#cmos">
   {
     "wasm": "engines/player/pkg/site_wasm.js",
@@ -216,7 +129,7 @@
     </figcaption>
   </figure>
 
-  <h2 id="stepper">2e. Step-by-Step Keyframe Walkthrough (<code>stepper</code>)</h2>
+  <h2 id="stepper">4. Step-by-Step Keyframe Walkthrough (<code>stepper</code>)</h2>
   <script type="application/json" data-gizmo="stepper#dpc">
   {
     "wasm": "engines/player/pkg/site_wasm.js",
@@ -240,139 +153,18 @@
     </figcaption>
   </figure>
 
-  <h2 id="dpc">3. DPC / TickTockTokens — WebGPU Split-Pane Explorer (All 5 Scenarios)</h2>
-  <figure
-    class="gizmo"
-    data-gizmo="dpc"
-    data-wasm="engines/dpc/pkg/site_wasm.js"
-    data-zoom="true"
-    data-export="true"
-  >
-    <div class="gizmo-stage" style="aspect-ratio: 16 / 9;">
-      <canvas class="gizmo-canvas"></canvas>
-      <svg class="gizmo-overlay" aria-hidden="true"></svg>
-    </div>
-    <div class="gizmo-controls">
-      <label>
-        Scenario
-        <select data-ui-value="preset">
-          <option value="0">Coincidence 1 (Point Neuron)</option>
-          <option value="1">Coincidence 2 (Plateau Memory)</option>
-          <option value="2">Sequence 1 (A → B)</option>
-          <option value="3" selected>Sequence 2 (A → B → C)</option>
-          <option value="4">TTT Gating + Lateral Veto</option>
-        </select>
-      </label>
-      <label>Plateau <input type="range" data-ui-value="plateau_ms" data-unit="ms" min="15" max="220" step="5" value="100"></label>
-      <label>PSP <input type="range" data-ui-value="psp_ms" data-unit="ms" min="1" max="15" step="0.5" value="3"></label>
-      <label>Time warp <input type="range" data-ui-value="time_warp" min="0.4" max="2.0" step="0.05" value="1.0"></label>
-      <label>Shift B <input type="range" data-ui-value="jitter_b" data-unit="ms" min="-100" max="100" step="2" value="0"></label>
-      <label><input type="checkbox" data-ui-value="rolling"> Rolling</label>
-      <label><input type="checkbox" data-ui-value="stop_at_markers"> Stop at spikes</label>
-      <button type="button" data-action="next_marker">Next Spike</button>
-      <button type="button" data-action="reverse">Reverse Order</button>
-      <button type="button" data-action="pause">Pause</button>
-      <button type="button" data-action="reset">Reset</button>
-    </div>
-    <figcaption>
-      Exact continuous-time Dendritic Plateau Computation &amp; TickTockTokens event simulator.
-      Drag any input lane (<em>a₁, a₂, b₁, b₂, c₁, c₂</em>) left/right to shift spike timing, drag a compartment lane to scrub the live playhead, or scroll to zoom the time axis.
-    </figcaption>
-  </figure>
-
-  <h2 id="domain-color">4. Complex Domain Coloring (Pixel Shader)</h2>
-  <figure
-    class="gizmo"
-    data-gizmo="domain-color"
-    data-wasm="engines/domain-color/pkg/site_wasm.js"
-    data-x-label="Re(z)"
-    data-y-label="Im(z)"
-    data-zoom="true"
-    data-export="true"
-  >
-    <div class="gizmo-stage">
-      <canvas class="gizmo-canvas"></canvas>
-      <svg class="gizmo-overlay" aria-hidden="true"></svg>
-    </div>
-    <div class="gizmo-controls">
-      <label>
-        Function
-        <select data-ui-value="preset">
-          <option value="0" selected>Rational (zeros &amp; poles)</option>
-          <option value="1">Essential exp(0.7 / (z − p₁))</option>
-          <option value="2">sin(2(z − p₁)) / (z² + 1)</option>
-        </select>
-      </label>
-      <label>Contours <input type="range" data-ui-value="contours" min="0" max="1.6" step="0.05" value="1.0"></label>
-      <label>Orbit <input type="range" data-ui-value="orbit_speed" min="0" max="2.5" step="0.05" value="0.45"></label>
-      <button type="button" data-action="pause">Pause</button>
-      <button type="button" data-action="reset">Reset</button>
-    </div>
-    <figcaption>
-      Drag anywhere to move pole <em>p₁</em> (white ring); scroll to zoom around the cursor.
-      Hue encodes arg(<em>f(z)</em>) and brightness encodes log|<em>f(z)</em>|.
-    </figcaption>
-  </figure>
-
-  <h2 id="wave2d">5. 2D Damped Wave Equation (Compute + Pixel Shader)</h2>
-  <figure
-    class="gizmo"
-    data-gizmo="wave2d"
-    data-wasm="engines/wave2d/pkg/site_wasm.js"
-    data-x-label="x"
-    data-y-label="y"
-    data-export="true"
-  >
-    <div class="gizmo-stage">
-      <canvas class="gizmo-canvas"></canvas>
-      <svg class="gizmo-overlay" aria-hidden="true"></svg>
-    </div>
-    <div class="gizmo-controls">
-      <label>Wave speed <em>c</em> <input type="range" data-ui-value="c" min="0.2" max="1.5" step="0.05" value="1.0"></label>
-      <label>Damping <input type="range" data-ui-value="damping" min="0" max="0.15" step="0.005" value="0.012"></label>
-      <label>Brush <input type="range" data-ui-value="brush" min="2" max="16" step="0.5" value="5.5"></label>
-      <label><input type="checkbox" data-ui-value="absorbing" checked> Absorbing border</label>
-      <button type="button" data-action="pulse">Drop Pulse</button>
-      <button type="button" data-action="pause">Pause</button>
-      <button type="button" data-action="reset">Clear</button>
-    </div>
-    <figcaption>
-      Click or drag to inject Gaussian disturbances into a 256×160 ping-pong WebGPU compute grid using a 9-point isotropic Laplacian.
-    </figcaption>
-  </figure>
-
-  <h2 id="scatter">6. 50,000-Particle Dynamical Flow (Compute + Instanced SDF Plot + SVG Axes)</h2>
-  <figure
-    class="gizmo"
-    data-gizmo="scatter"
-    data-wasm="engines/scatter/pkg/site_wasm.js"
-    data-x-label="x"
-    data-y-label="z / ẋ"
-    data-zoom="true"
-    data-export="true"
-  >
-    <div class="gizmo-stage">
-      <canvas class="gizmo-canvas"></canvas>
-      <svg class="gizmo-overlay" aria-hidden="true"></svg>
-    </div>
-    <div class="gizmo-controls">
-      <label>
-        System
-        <select data-ui-value="system">
-          <option value="0" selected>Lorenz Attractor</option>
-          <option value="1">Driven Duffing Phase Space</option>
-          <option value="2">Van der Pol Limit Cycle</option>
-        </select>
-      </label>
-      <label>Control ρ / γ / μ <input type="range" data-ui-value="param_a" min="4" max="45" step="0.5" value="28"></label>
-      <label>Speed <input type="range" data-ui-value="speed" min="0" max="2.5" step="0.05" value="1.0"></label>
-      <label>Point px <input type="range" data-ui-value="point_size" min="0.75" max="4" step="0.25" value="1.5"></label>
-      <button type="button" data-action="pause">Pause</button>
-      <button type="button" data-action="reset">Reset</button>
-    </div>
-    <figcaption>
-      50,000 trajectories integrated via RK2 in WGSL and rendered directly from GPU storage buffers via anti-aliased SDF instancing (zero CPU readback). Drag to pan, scroll to zoom.
-    </figcaption>
-  </figure>
+  <h2 id="examples">Examples: engines of your own</h2>
+  <p>
+    Each of these is a complete gizmo project in <code>examples/</code> of the gizmos repository
+    (a Rust engine crate plus <code>instances/</code>). Start your own from one with
+    <code>gizmo init --example &lt;name&gt;</code> (a <code>gizmo</code> installed with
+    <code>--features examples</code>).
+  </p>
+  <ul>
+    <li><a href="examples/arm2d/instances/arm/"><code>arm2d</code></a>: a two-segment PID robot arm, SVG keyframes next to a synced WebGPU plot.</li>
+    <li><a href="examples/domain-color/instances/domain-color/"><code>domain-color</code></a>: complex domain coloring in a pixel shader.</li>
+    <li><a href="examples/wave2d/instances/wave2d/"><code>wave2d</code></a>: a damped 2D wave equation (compute + pixel shader).</li>
+    <li><a href="examples/scatter/instances/flow/"><code>scatter</code></a>: 50,000-particle dynamical flows (compute + instanced SDF plot).</li>
+  </ul>
 </body>
 </html>

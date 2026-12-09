@@ -1,6 +1,6 @@
 //! Live-reload development server for `gizmo dev`. Serves the project as the deployed tree
 //! (`/runtime/`, `/engines/<id>/pkg/`, `/instances/<slug>/`), watches `src/**/*.rs`,
-//! `Cargo.toml` and `instances/**`, rebuilds the dev WASM or compiles `view.src.svg` on save,
+//! `Cargo.toml` and `instances/**`, rebuilds the dev WASM or regenerates files from their sources on save,
 //! and reloads the open instance pages (with inline compiler error reporting).
 
 use std::collections::BTreeMap;
@@ -13,10 +13,9 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use crate::project::{
-    EMBEDDED_GIZMO_CSS, EMBEDDED_GIZMO_HOST_JS, build_dev_wasm, instance_dirs,
-    instance_index_html, read_manifest,
+    EMBEDDED_GIZMO_CSS, EMBEDDED_GIZMO_HOST_JS, build_dev_wasm, instance_dirs, instance_index_html,
+    read_manifest,
 };
-use crate::svg_xml::compile_multilayer_svg;
 
 #[derive(Clone, Debug, Default)]
 struct DevState {
@@ -123,7 +122,6 @@ fn watcher_loop(root: PathBuf, state: Arc<Mutex<DevState>>) {
         thread::sleep(Duration::from_millis(350));
         let cur = collect_mtimes(&root);
         let mut changed_rust = false;
-        let mut changed_src_svgs = Vec::new();
         let mut changed_assets = false;
 
         for (p, mt) in &cur {
@@ -133,8 +131,6 @@ fn watcher_loop(root: PathBuf, state: Arc<Mutex<DevState>>) {
                     || p.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml")
                 {
                     changed_rust = true;
-                } else if s.ends_with("view.src.svg") {
-                    changed_src_svgs.push(p.clone());
                 } else {
                     changed_assets = true;
                 }
@@ -151,25 +147,26 @@ fn watcher_loop(root: PathBuf, state: Arc<Mutex<DevState>>) {
             }
         }
 
-        if !changed_rust && changed_src_svgs.is_empty() && !changed_assets {
+        if !changed_rust && !changed_assets {
             continue;
         }
 
-        for src_p in changed_src_svgs {
-            if let Ok(src_str) = fs::read_to_string(&src_p)
-                && let Ok((runtime_svg, kf_json)) = compile_multilayer_svg(&src_str)
-            {
-                let dir = src_p.parent().unwrap_or(Path::new("."));
-                let _ = fs::write(dir.join("view.svg"), runtime_svg);
-                let _ = fs::write(
-                    dir.join("keyframes.json"),
-                    serde_json::to_string_pretty(&kf_json).unwrap() + "\n",
+        if changed_assets {
+            // Regenerate files whose sources changed (writes only what differs).
+            let (written, errors) = crate::sources::sync_project(&root);
+            for p in written {
+                eprintln!(
+                    "Generated {}",
+                    p.strip_prefix(&root).unwrap_or(&p).display()
                 );
-                changed_assets = true;
+            }
+            for e in errors {
+                eprintln!("Generate failed: {e}");
             }
         }
 
-        let rebuild_id = engine_id(&root).filter(|_| changed_rust && root.join("Cargo.toml").exists());
+        let rebuild_id =
+            engine_id(&root).filter(|_| changed_rust && root.join("Cargo.toml").exists());
         if let Some(id) = rebuild_id {
             {
                 let mut st = state.lock().unwrap();
@@ -196,7 +193,7 @@ fn watcher_loop(root: PathBuf, state: Arc<Mutex<DevState>>) {
             st.build_id += 1;
         }
 
-        // Re-snapshot after any compile-svg writes
+        // Re-snapshot after generated writes
         prev = collect_mtimes(&root);
     }
 }
@@ -271,7 +268,13 @@ fn handle_connection(
                 "<!doctype html><meta charset=\"utf-8\"><title>gizmo dev</title>\
                  <body style=\"font:15px system-ui;margin:2em\">{body}{LIVE_RELOAD_SNIPPET}</body>"
             );
-            write_http(&mut stream, 200, "OK", "text/html; charset=utf-8", html.as_bytes())
+            write_http(
+                &mut stream,
+                200,
+                "OK",
+                "text/html; charset=utf-8",
+                html.as_bytes(),
+            )
         }
         "/__dev_status" => {
             let st = state.lock().unwrap().clone();
@@ -318,7 +321,13 @@ fn handle_connection(
                 }
                 let html = instance_index_html(slug)
                     .replace("</body>", &format!("{LIVE_RELOAD_SNIPPET}</body>"));
-                return write_http(&mut stream, 200, "OK", "text/html; charset=utf-8", html.as_bytes());
+                return write_http(
+                    &mut stream,
+                    200,
+                    "OK",
+                    "text/html; charset=utf-8",
+                    html.as_bytes(),
+                );
             }
             let inst = root.join("instances").join(slug);
             if rest == "engine/config.json" && !inst.join(rest).exists() {
@@ -331,11 +340,17 @@ fn handle_connection(
 }
 
 pub(crate) fn redirect(stream: &mut TcpStream, to: &str) -> Result<(), String> {
-    let hdr = format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let hdr = format!(
+        "HTTP/1.1 301 Moved Permanently\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
     stream.write_all(hdr.as_bytes()).map_err(|e| e.to_string())
 }
 
-pub(crate) fn serve_safe_file(stream: &mut TcpStream, base: &Path, rel: &str) -> Result<(), String> {
+pub(crate) fn serve_safe_file(
+    stream: &mut TcpStream,
+    base: &Path,
+    rel: &str,
+) -> Result<(), String> {
     let rel_path = Path::new(rel);
     for c in rel_path.components() {
         if !matches!(c, Component::Normal(_)) {
@@ -344,20 +359,22 @@ pub(crate) fn serve_safe_file(stream: &mut TcpStream, base: &Path, rel: &str) ->
     }
     let full = base.join(rel_path);
     match fs::read(&full) {
-        Ok(bytes) => {
-            let ct = match full.extension().and_then(|e| e.to_str()).unwrap_or("") {
-                "js" | "mjs" => "application/javascript; charset=utf-8",
-                "wasm" => "application/wasm",
-                "svg" => "image/svg+xml; charset=utf-8",
-                "json" => "application/json; charset=utf-8",
-                "css" => "text/css; charset=utf-8",
-                "html" => "text/html; charset=utf-8",
-                "png" => "image/png",
-                _ => "application/octet-stream",
-            };
-            write_http(stream, 200, "OK", ct, &bytes)
-        }
+        Ok(bytes) => write_http(stream, 200, "OK", content_type(&full), &bytes),
         Err(_) => write_http(stream, 404, "Not Found", "text/plain", b"Not Found"),
+    }
+}
+
+/// The Content-Type for a file served by its extension.
+pub(crate) fn content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
+        "svg" => "image/svg+xml; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "png" => "image/png",
+        _ => "application/octet-stream",
     }
 }
 

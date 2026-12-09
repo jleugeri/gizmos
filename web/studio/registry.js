@@ -1,70 +1,10 @@
-// Gizmo Studio registries: engines, engine editors, view editors, and capability lookup.
+// Gizmo Studio registries: engine editors, view editors, and capability lookup. The engines
+// themselves come from the backend's plugin list (`engine` roles, see studio.js `loadPlugins`).
 //
 // The shell never branches on an engine id or a view kind. Engines describe themselves through
 // `capabilities` (views, params, actions, readouts) and per-engine/per-kind editors plug in here.
 
 import { probeCapabilities, getMountedGizmo } from '../gizmo-host.js';
-
-const PLAYER = 'engines/player/pkg/site_wasm.js';
-
-/**
- * Built-in engines: id (the gizmo type), label, WASM glue, and the demo used the first time an
- * instance switches to the engine: `config` (text) or `configUrl`, and per-view `assets` / `props`.
- */
-const INVERTER = { svgUrl: 'assets/cmos-inverter.svg', keyframesUrl: 'assets/cmos-inverter.keyframes.json' };
-
-export const BUILTIN_ENGINES = [
-  {
-    id: 'keyframe-inspector',
-    label: 'Direct Input',
-    wasm: PLAYER,
-    demo: {
-      slug: 'cmos-inverter',
-      config: JSON.stringify({ units: { 'v(x)': 'V', 'i(Mp:d)': 'mA' } }, null, 2),
-      views: { schema: { assets: INVERTER } },
-    },
-  },
-  {
-    id: 'fsm',
-    label: 'State Machine',
-    wasm: PLAYER,
-    demo: {
-      slug: 'cmos-inverter-states',
-      config: JSON.stringify(
-        {
-          initial: 'low',
-          transition_s: 0.3,
-          states: {
-            low: { label: 'Input low', caption: 'x is low, so y is pulled high.', set: { 'v(x)': { op: '=', value: 0 } }, transitions: { raise_x: { to: 'high' } } },
-            high: { label: 'Input high', caption: 'x is high, so y is pulled low.', set: { 'v(x)': { op: '=', value: 1 } }, transitions: { lower_x: { to: 'low' } } },
-          },
-        },
-        null,
-        2
-      ),
-      views: { schema: { assets: INVERTER } },
-    },
-  },
-  {
-    id: 'trace-player',
-    label: 'Trace Player',
-    wasm: PLAYER,
-    demo: {
-      slug: 'cmos-inverter-trace', configUrl: 'assets/cmos-inverter.trace.json', views: { schema: { assets: INVERTER } } },
-  },
-  {
-    id: 'dpc-svg',
-    label: 'Dendrites',
-    wasm: 'engines/dpc-svg/pkg/site_wasm.js',
-    demo: {
-      slug: 'dpc-sequence',
-      configUrl: 'assets/dpc-sequence1.network.json',
-      views: { schema: { assets: { svgUrl: 'assets/dpc-sequence1-neuron.svg', keyframesUrl: 'assets/dpc-sequence1-neuron.keyframes.json' } } },
-    },
-  },
-  // Not offered yet (still being worked out): dpc, arm2d, domain-color, wave2d, scatter (their
-  // WASM and gallery demos remain); stepper is superseded by fsm `sequence`.
-];
 
 // ---------------------------------------------------------------------------
 // Editors
@@ -78,6 +18,9 @@ const viewEditors = new Map();
  *   label                       – section title
  *   render(container, ctx)      – build the engine-specific sidebar UI
  *   importFile(file, ctx)       – claim a dropped file; return true if handled
+ *   demo                        – the instance a session starts from the first time it switches
+ *                                 to the engine: `slug`, `config` (text) or `configUrl`, and per
+ *                                 view slot `assets` / `props`
  */
 export function registerEngineEditor(engineId, editor) {
   engineEditors.set(engineId, editor);

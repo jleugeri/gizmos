@@ -1,5 +1,8 @@
 [workspace]
 members = ["crates/*"]
+# Example gizmo projects are projects of their own (see examples/README.md); studio/ (the
+# Studio served on Pages) is a workspace of its own too.
+exclude = ["examples", "studio"]
 resolver = "2"
 
 [workspace.package]
@@ -23,3 +26,4 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+

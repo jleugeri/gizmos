@@ -40,14 +40,14 @@ This creates:
 - `examples/probe.rs` (native headless simulation probe; never compiled into WASM)
 - `instances/<slug>/gizmo.json` (`{ "version": 1, "engine": { "id", "wasm" }, "caption", "views" }`)
 - `instances/<slug>/engine/config.json` (`{}` until the engine takes a config)
-- `instances/<slug>/views/main/view.src.svg`, `view.svg` and `keyframes.json`
+- `instances/<slug>/views/main/view.src.svg` (the source) and the `view.svg` + `keyframes.json` generated from it (`sources` in `gizmo.json`)
 
 The project mirrors the deployed tree; more instances are more `instances/<slug>/` folders.
 
 ### 3. Author Assets (Keyframes & Waveform Traces)
 - **Multi-layer Inkscape SVG** (layers named `key:<key_name>[:<stop_name>]=<coord>`):
   ```bash
-  gizmo compile-svg instances/<slug>/views/main/view.src.svg      # writes view.svg + keyframes.json next to it
+  gizmo generate      # rewrites view.svg + keyframes.json from view.src.svg (any `sources` entry)
   ```
 - **Plain SVG** (no Inkscape `key:` layers): edit `instances/<slug>/views/main/keyframes.json` directly using only verified `#id`s from `gizmo inspect`.
 - **Circuit / Simulation Waveforms** (`.csv`, SPICE `.raw` ASCII/binary, PSF ASCII):
@@ -117,7 +117,7 @@ Always verify interpolated values and simulation output directly from the termin
    ```
 
 ### 6. Live Dev Loop & Bundle
-- **Live-reload dev server** (serves `/instances/<slug>/`; watches `Cargo.toml`, `src/**/*.rs`, `instances/**` and recompiles `view.src.svg`):
+- **Live-reload dev server** (serves `/instances/<slug>/`; watches `Cargo.toml`, `src/**/*.rs`, `instances/**` and regenerates files from changed sources):
   ```bash
   gizmo dev --port 4173
   ```

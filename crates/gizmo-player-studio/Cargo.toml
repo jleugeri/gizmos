@@ -1,0 +1,12 @@
+[package]
+name = "gizmo-player-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Studio tabs for the data-driven engines: fsm, trace-player, keyframe-inspector"
+
+[dependencies]
+gizmo-plugin = { path = "../gizmo-plugin" }
+serde_json.workspace = true
+gizmo-author = { path = "../gizmo-author" }
+serde.workspace = true

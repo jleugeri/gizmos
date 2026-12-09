@@ -1,4 +1,4 @@
-name: Deploy Gizmos Gallery
+name: Deploy gallery and Studio
 
 on:
   push:
@@ -26,7 +26,17 @@ jobs:
         run: |
           cargo install wasm-pack --locked
           sudo apt-get update && sudo apt-get install -y binaryen
-      - name: Build gallery WASM
+      # Studio's plugins come from other repositories by git, and they depend on gizmos by git.
+      # Private ones need a token that can read them (a fine-grained PAT with read access to
+      # their contents), stored as the secret PLUGIN_REPOS_TOKEN.
+      - name: Access to private plugin repositories
+        env:
+          TOKEN: ${{ secrets.PLUGIN_REPOS_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+      - name: Build gallery and Studio
         run: ./scripts/build-gallery.sh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

@@ -1,6 +1,8 @@
 pub mod efsm;
 pub mod fsm;
 pub mod inspector;
+#[cfg(feature = "plugin")]
+pub mod plugin;
 pub mod trace_player;
 
 use std::collections::BTreeMap;

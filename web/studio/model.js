@@ -5,7 +5,9 @@
 //     configText,                       // engine config JSON (as edited)
 //     values: { id: number },           // initial UI values (`set_ui_value`), any engine
 //     layout: { columns },              // CSS grid columns for the panel row ('' = auto)
-//     views: [{ slot, channel, kind, props, assets: { svg, keyframes } }]
+//     views: [{ slot, channel, kind, props, assets: { svg, keyframes } }],
+//     sources: [{ editor, file, roles, generates }],   // see sources.js
+//     sourceFiles: { file: text },
 //   }
 //
 // A session holds several instances of one engine. They share the engine, the panel columns and
@@ -22,9 +24,11 @@
 //   instances/<slug>/engine/config.json          engine config ({} = none)
 //   instances/<slug>/views/<slot>/view.svg       svg views: drawing …
 //   instances/<slug>/views/<slot>/keyframes.json … and its keyframes
+//   instances/<slug>/<source file>               instance editor sources (`sources` in gizmo.json)
 //   instances/<slug>/index.html                  standalone page
 
 import { viewEditorFor } from './registry.js';
+import { liveSources } from './sources.js';
 
 export const FORMAT_VERSION = 1;
 
@@ -45,6 +49,8 @@ export function newInstance(slug, engineId, caps, extra = {}) {
     values: {},
     layout: { columns: '' },
     views: caps ? composeDefaultViews(caps) : [],
+    sources: [],
+    sourceFiles: {},
     ...extra,
   };
 }
@@ -137,9 +143,12 @@ function viewEntry(view) {
 
 const NO_URLS = { svg: () => null, keyframes: () => null };
 
-/** Site-root path of an engine's JS glue: `engines/<pkg>/pkg/<file>.js`. */
+/**
+ * Site-root path of the engine module an export ships: `engines/<pkg>/pkg/<file>.js`. A plugin
+ * engine's own `runtime` module if it has one, else the module Studio runs it in.
+ */
 export function enginePath(eng) {
-  return eng.upload ? `engines/${eng.upload.dir}/pkg/${eng.upload.jsName}` : eng.wasm.replace(/^\.?\//, '');
+  return eng.upload ? `engines/${eng.upload.dir}/pkg/${eng.upload.jsName}` : (eng.runtime || eng.wasm).replace(/^\.?\//, '');
 }
 
 /** Standalone page for an instance folder unpacked under `<site>/instances/<slug>/`. */
@@ -172,6 +181,8 @@ export async function instanceFiles(inst, eng) {
     for (const f of (await ed?.exportFiles?.(view)) || []) files.push({ path: `views/${view.slot}/${f.name}`, data: f.data });
     views[view.slot] = viewEntry(view);
   }
+  const sources = liveSources(inst);
+  for (const src of sources) files.push({ path: src.file, data: inst.sourceFiles[src.file] });
   const manifest = {
     version: FORMAT_VERSION,
     engine: { id: eng.id, wasm: `../../${enginePath(eng)}` },
@@ -179,6 +190,7 @@ export async function instanceFiles(inst, eng) {
     ...(inst.layout?.columns ? { panel_columns: inst.layout.columns } : {}),
     ...(Object.keys(inst.values || {}).length ? { values: { ...inst.values } } : {}),
     views,
+    ...(sources.length ? { sources: sources.map((s) => ({ ...s, roles: { ...s.roles }, generates: [...s.generates] })) } : {}),
   };
   return {
     manifest,
@@ -215,7 +227,7 @@ export async function sessionFiles(instances, eng, { instancesOnly = false } = {
   if (eng.upload) {
     files.push({ path: js, data: eng.upload.jsText }, { path: wasm, data: eng.upload.wasmBytes });
   } else {
-    files.push({ path: js, data: await fetchBytes(eng.wasm) }, { path: wasm, data: await fetchBytes(eng.wasm.replace(/\.js$/, '_bg.wasm')) });
+    files.push({ path: js, data: await fetchBytes(js) }, { path: wasm, data: await fetchBytes(wasm) });
   }
   files.push(
     { path: 'runtime/gizmo-host.js', data: await fetchBytes(new URL('../gizmo-host.js', import.meta.url)) },
@@ -248,6 +260,13 @@ export function readSessionTar(entries) {
       }
     }
     const config = text(`${base}engine/config.json`);
+    const sources = manifest.sources || [];
+    const sourceFiles = {};
+    for (const s of sources) {
+      const t = text(`${base}${s.file}`);
+      if (t == null) throw new Error(`${slug}: missing source file ${s.file}`);
+      sourceFiles[s.file] = t;
+    }
     return {
       engineId: manifest.engine.id,
       wasmPath: manifest.engine.wasm.replace(/^(\.\.\/)+/, ''),
@@ -259,6 +278,8 @@ export function readSessionTar(entries) {
         values: manifest.values || {},
         layout: { columns: manifest.panel_columns || '' },
         views,
+        sources,
+        sourceFiles,
       },
     };
   });

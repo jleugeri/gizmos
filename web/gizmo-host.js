@@ -43,7 +43,7 @@ export function registerViewer(kind, factory) {
 }
 
 /**
- * Register the resolved manifest of a page-authored gizmo group (e.g. `'dpc-svg#seq'`):
+ * Register the resolved manifest of a page-authored gizmo group (e.g. `'fsm#proto'`):
  * `{ wasm, config, values, export, zoom, poster, views: { [slot]: { kind, ... } } }` with URLs
  * resolved against the page. Instance folders (`data-gizmo-src`) are resolved by the host itself.
  */

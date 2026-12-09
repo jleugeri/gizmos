@@ -211,10 +211,14 @@ fn check_view_entry(
         ));
     }
     if kind != "nav" && (vdef.html.is_some() || vdef.items.is_some()) {
-        warnings.push(format!("[{label}] `html` / `items` only apply to `nav` views"));
+        warnings.push(format!(
+            "[{label}] `html` / `items` only apply to `nav` views"
+        ));
     }
     if kind == "nav" && vdef.html.is_some() && vdef.items.is_some() {
-        warnings.push(format!("[{label}] Both `html` and `items` set; `html` wins"));
+        warnings.push(format!(
+            "[{label}] Both `html` and `items` set; `html` wins"
+        ));
     }
     if let Some(m) = vdef.html.as_ref().filter(|_| kind == "nav")
         && !["data-ui-value", "data-action", "data-readout"]
@@ -258,13 +262,70 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
         let cfg_path = inst_dir.join("engine/config.json");
         match std::fs::read_to_string(&cfg_path) {
             Ok(s) => {
-                if let Err(e) = serde_json::from_str::<serde_json::Value>(&s) {
-                    errors.push(format!("[{slug}] Invalid engine/config.json: {e}"));
+                match serde_json::from_str::<serde_json::Value>(&s) {
+                    Err(e) => errors.push(format!("[{slug}] Invalid engine/config.json: {e}")),
+                    // A built-in engine checks its config the way its runtime loads it.
+                    Ok(cfg) => {
+                        if let Some((p, _)) = crate::sources::plugins().engine(&manifest.engine.id)
+                        {
+                            for issue in p.validate_engine_config(&manifest.engine.id, &cfg) {
+                                errors.push(format!(
+                                    "[{slug}] engine/config.json: {}",
+                                    issue.message
+                                ));
+                            }
+                        }
+                    }
                 }
             }
             Err(_) => warnings.push(format!(
                 "[{slug}] No engine/config.json (bundles write `{{}}`)"
             )),
+        }
+        // Sources: entries, editors, and generated files up to date.
+        errors.extend(
+            crate::sources::check_sources(&manifest)
+                .into_iter()
+                .map(|e| format!("[{slug}] {e}")),
+        );
+        for src in &manifest.sources {
+            if !inst_dir.join(&src.file).is_file() {
+                errors.push(format!("[{slug}] Missing source file {}", src.file));
+                continue;
+            }
+            match crate::sources::generate(inst_dir, src) {
+                Ok(None) => warnings.push(format!(
+                    "[{slug}] Instance editor `{}` is not in this gizmo build; {} not checked against {}",
+                    src.editor,
+                    src.generates.join(", "),
+                    src.file
+                )),
+                Ok(Some(files)) => {
+                    for (rel, data) in files {
+                        if std::fs::read(inst_dir.join(&rel)).ok().as_deref() != Some(data.as_slice()) {
+                            errors.push(format!(
+                                "[{slug}] {rel} is out of date with {} (run `gizmo generate`)",
+                                src.file
+                            ));
+                        }
+                    }
+                }
+                Err(e) => errors.push(format!("[{slug}] {e}")),
+            }
+        }
+        for vname in manifest.views.keys() {
+            for p in std::fs::read_dir(inst_dir.join("views").join(vname))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let rel = format!("views/{vname}/{}", p.file_name().to_string_lossy());
+                if rel.ends_with(".src.svg") && !manifest.sources.iter().any(|s| s.file == rel) {
+                    warnings.push(format!(
+                        "[{slug}] {rel} is not a source in gizmo.json (add a `layered-svg` entry to `sources` to have it generate the view)"
+                    ));
+                }
+            }
         }
         for (vname, vdef) in &manifest.views {
             let label = format!("{slug}/{vname}");
@@ -273,20 +334,13 @@ pub fn validate_project_dir(dir: &Path, run_cargo_tests: bool) -> ValidationRepo
             if vdef.kind != "svg" {
                 continue;
             }
-            let drawing = match crate::project::read_view_drawing(&inst_dir.join("views").join(vname)) {
-                Ok(Some(d)) => d,
-                Ok(None) => {
-                    errors.push(format!(
-                        "[{label}] Missing views/{vname}/view.svg (or view.src.svg)"
-                    ));
-                    continue;
-                }
-                Err(e) => {
-                    errors.push(format!("[{label}] {e}"));
-                    continue;
-                }
+            let view_dir = inst_dir.join("views").join(vname);
+            let Ok(svg_str) = std::fs::read_to_string(view_dir.join("view.svg")) else {
+                errors.push(format!("[{label}] Missing views/{vname}/view.svg"));
+                continue;
             };
-            let (svg_str, kf_str) = drawing;
+            let kf_str = std::fs::read_to_string(view_dir.join("keyframes.json"))
+                .unwrap_or_else(|_| crate::project::EMPTY_KEYFRAMES.to_string());
             if let Ok((_, _, filters, _)) = collect_svg_ids(&svg_str) {
                 for f in filters {
                     filter_owners.entry(f).or_default().push(label.clone());
@@ -339,6 +393,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn builtin_engine_checks_its_config() {
+        let dir = std::env::temp_dir().join(format!("gizmo-cfg-validate-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("engine")).unwrap();
+        std::fs::write(
+            dir.join("gizmo.json"),
+            r#"{"version":1,"engine":{"id":"fsm","wasm":"x.js"},"views":{}}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("engine/config.json"), "[1, 2]").unwrap();
+        let rep = validate_project_dir(&dir, false);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(
+            rep.errors
+                .iter()
+                .any(|e| e.contains("engine/config.json: Invalid FSM")),
+            "{:?}",
+            rep.errors
+        );
+    }
+
+    #[test]
     fn checks_nav_views_channels_and_version() {
         let dir = std::env::temp_dir().join(format!("gizmo-nav-validate-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("engine")).unwrap();
@@ -352,7 +427,12 @@ mod tests {
                 "caption":{{"kind":"nav","channel":"nav","items":["caption"]}}}}}}"#
         ));
         let rep = validate_project_dir(&dir, false);
-        assert!(rep.ok && rep.warnings.is_empty(), "{:?} {:?}", rep.errors, rep.warnings);
+        assert!(
+            rep.ok && rep.warnings.is_empty(),
+            "{:?} {:?}",
+            rep.errors,
+            rep.warnings
+        );
 
         write(&format!(
             r#"{{{head},"views":{{
@@ -361,7 +441,11 @@ mod tests {
         ));
         let rep = validate_project_dir(&dir, false);
         let all = format!("{:?} {:?}", rep.errors, rep.warnings);
-        for needle in ["views/main/view.svg", "only apply to `nav`", "must not be empty"] {
+        for needle in [
+            "views/main/view.svg",
+            "only apply to `nav`",
+            "must not be empty",
+        ] {
             assert!(all.contains(needle), "expected `{needle}` in {all}");
         }
         std::fs::remove_dir_all(&dir).ok();

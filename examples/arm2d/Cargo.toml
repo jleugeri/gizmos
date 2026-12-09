@@ -1,0 +1,36 @@
+# Example gizmo project (`gizmo dev`, `gizmo bundle`). Scaffold a copy with
+# `gizmo init --example arm2d <dir>` (a `gizmo` installed with `--features examples`); the copy
+# depends on gizmos by git instead of these paths.
+[package]
+name = "gizmo-arm2d"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+gizmo-core = { path = "../../crates/gizmo-core", default-features = false, features = ["gpu"] }
+gizmo-keyframes = { path = "../../crates/gizmo-keyframes" }
+gizmo-plot = { path = "../../crates/gizmo-plot" }
+wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gizmo-core = { path = "../../crates/gizmo-core", default-features = false, features = ["gpu", "wasm"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+# A project of its own, not part of the gizmos workspace.
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

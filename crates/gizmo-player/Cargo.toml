@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# The engines as a `gizmo-plugin` (for Studio and `gizmo validate`).
+plugin = ["dep:gizmo-plugin"]
+
 [dependencies]
+gizmo-plugin = { path = "../gizmo-plugin", optional = true }
 gizmo-core = { path = "../gizmo-core", default-features = false }
 gizmo-keyframes = { path = "../gizmo-keyframes" }
 gizmo-timeline = { path = "../gizmo-timeline" }

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "engine": {
+    "id": "wave2d",
+    "wasm": "../../engines/wave2d/pkg/wave2d.js"
+  },
+  "caption": "A damped 2D wave equation on a 256×160 ping-pong WebGPU compute grid (9-point isotropic Laplacian). Click or drag to inject Gaussian disturbances.",
+  "views": {
+    "main": {
+      "kind": "gpu",
+      "aspect_ratio": "16 / 10",
+      "xLabel": "x",
+      "yLabel": "y"
+    },
+    "nav": {
+      "kind": "nav"
+    }
+  }
+}

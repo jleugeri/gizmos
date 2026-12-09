@@ -1,0 +1,56 @@
+# Johannes' Gizmo Studio: gizmos' plugins plus the ones below, served on gizmos' Pages next to
+# the gallery and installed locally as `gizmo`. Anyone can assemble their own the same way.
+#
+#   scripts/build-studio.sh             # the hosted Studio's module into web/
+#   scripts/build-studio.sh --install   # … and this `gizmo` into ~/.cargo/bin
+#
+# Adding a plugin: a dependency below and a `register` line in src/lib.rs.
+[package]
+name = "studio"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "gizmo"
+path = "src/main.rs"
+
+[dependencies]
+gizmo-plugin = { path = "../crates/gizmo-plugin" }
+gizmo-studio = { path = "../crates/gizmo-studio" }
+# Plugins, each from its own repository.
+schem-gizmo-editor = { git = "https://github.com/jleugeri/schem-gizmo" }
+gizmo-dpc = { git = "https://github.com/jleugeri/dpc-gizmos", default-features = false, features = ["plugin"] }
+gizmo-dpc-studio = { git = "https://github.com/jleugeri/dpc-gizmos" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+gizmo-cli = { path = "../crates/gizmo-cli" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+# The plugins depend on gizmos by git: use the crates of this checkout instead, so there is one
+# plugin interface. (Working on a plugin repository side by side: patch it the same way in a
+# local `.cargo/config.toml` here, which is gitignored.)
+[patch."https://github.com/jleugeri/gizmos"]
+gizmo-core = { path = "../crates/gizmo-core" }
+gizmo-keyframes = { path = "../crates/gizmo-keyframes" }
+gizmo-plugin = { path = "../crates/gizmo-plugin" }
+gizmo-timeline = { path = "../crates/gizmo-timeline" }
+
+# A workspace of its own: building gizmos itself never fetches the plugin repositories.
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

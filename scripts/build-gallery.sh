@@ -4,13 +4,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-ENGINES=(player dpc-svg dpc arm2d domain-color wave2d scatter)
+# gizmos' built-in engines, one site-wasm build each: "feature engine-dir out-name". Engines from
+# other repositories come from studio.toml (below).
+ENGINES=(
+  "player player site_wasm"
+)
 
-for engine in "${ENGINES[@]}"; do
-  out="web/engines/${engine}/pkg"
-  rel_out="../../${out}"
-  echo "==> Building ${engine} -> ${out}"
-  wasm-pack build crates/site-wasm --target web --release --out-dir "${rel_out}" -- --no-default-features --features "${engine}"
+for spec in "${ENGINES[@]}"; do
+  read -r feature dir name <<<"$spec"
+  out="web/engines/${dir}/pkg"
+  echo "==> Building ${feature} -> ${out}/${name}.js"
+  wasm-pack build crates/site-wasm --target web --release --out-dir "../../${out}" --out-name "${name}" \
+    -- --no-default-features --features "${feature}"
   wasm-opt -Oz \
     --enable-bulk-memory \
     --enable-nontrapping-float-to-int \
@@ -18,19 +23,18 @@ for engine in "${ENGINES[@]}"; do
     --enable-mutable-globals \
     --enable-reference-types \
     --enable-multivalue \
-    -o "${out}/site_wasm_bg.wasm" "${out}/site_wasm_bg.wasm"
-  echo "    ${engine}: $(du -h "${out}/site_wasm_bg.wasm" | cut -f1)"
+    -o "${out}/${name}_bg.wasm" "${out}/${name}_bg.wasm"
+  echo "    ${feature}: $(du -h "${out}/${name}_bg.wasm" | cut -f1)"
 done
 
-studio_out="web/engines/studio/pkg"
-echo "==> Building studio -> ${studio_out}"
-wasm-pack build crates/gizmo-studio-wasm --target web --release --out-dir "../../${studio_out}"
-wasm-opt -Oz \
-  --enable-bulk-memory \
-  --enable-nontrapping-float-to-int \
-  --enable-sign-ext \
-  --enable-mutable-globals \
-  --enable-reference-types \
-  --enable-multivalue \
-  -o "${studio_out}/gizmo_studio_wasm_bg.wasm" "${studio_out}/gizmo_studio_wasm_bg.wasm"
-echo "    studio: $(du -h "${studio_out}/gizmo_studio_wasm_bg.wasm" | cut -f1)"
+# Example projects (examples/<name>/): each bundled as a deploy tree under web/examples/<name>/.
+for ex in examples/*/; do
+  name="$(basename "$ex")"
+  echo "==> Bundling example ${name}"
+  rm -rf "web/examples/${name}" && mkdir -p "web/examples/${name}"
+  cargo run -q -p gizmo-cli -- bundle "$ex" --tar "web/examples/${name}.tar"
+  tar -xf "web/examples/${name}.tar" -C "web/examples/${name}" && rm "web/examples/${name}.tar"
+done
+
+# Studio (studio/): its WASM module and the plugins' UI files.
+"$ROOT/scripts/build-studio.sh"

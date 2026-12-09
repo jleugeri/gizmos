@@ -60,11 +60,18 @@ pub fn read(bytes: &[u8]) -> Vec<Entry> {
         }
         let base = field(&hdr[..100]);
         let prefix = field(&hdr[345..500]);
-        let name = if prefix.is_empty() { base } else { format!("{prefix}/{base}") };
+        let name = if prefix.is_empty() {
+            base
+        } else {
+            format!("{prefix}/{base}")
+        };
         let size = usize::from_str_radix(field(&hdr[124..136]).trim(), 8).unwrap_or(0);
         off += 512;
         if matches!(hdr[156], 0 | b'0') && off + size <= bytes.len() {
-            out.push((name.trim_start_matches("./").to_string(), bytes[off..off + size].to_vec()));
+            out.push((
+                name.trim_start_matches("./").to_string(),
+                bytes[off..off + size].to_vec(),
+            ));
         }
         off += size.div_ceil(512) * 512;
     }
@@ -76,7 +83,10 @@ mod tests {
     #[test]
     fn round_trips_long_paths() {
         let long = format!("instances/{}/views/main/keyframes.json", "x".repeat(90));
-        let entries = vec![("a.txt".to_string(), b"hi".to_vec()), (long.clone(), vec![7; 700])];
+        let entries = vec![
+            ("a.txt".to_string(), b"hi".to_vec()),
+            (long.clone(), vec![7; 700]),
+        ];
         let back = super::read(&super::write(&entries).unwrap());
         assert_eq!(back, entries);
     }

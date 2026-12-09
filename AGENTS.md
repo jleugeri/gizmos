@@ -11,7 +11,7 @@ When creating, editing, validating, or bundling gizmos in or with this repositor
 3. **Read `skills/create-gizmo/SKILL.md`** before creating or modifying a gizmo. It documents the required tool-first pipeline:
    - `gizmo inspect <file.svg>` to read verified element IDs, layers, and filters.
    - `gizmo init <slug> [--mode svg|gpu|hybrid] [--svg <file.svg>]` to scaffold a standalone gizmo (`--core-path` for local workspace testing).
-   - `gizmo compile-svg <src.svg> -o <stem>` for multi-layer Inkscape SVGs.
+   - `gizmo generate [project-dir]` to regenerate files from their sources (`gizmo.json` `sources`, e.g. a layered `view.src.svg`).
    - `gizmo convert-trace <input.{raw,csv,psf}> -o <out.trace.json>` to convert SPICE/CSV/PSF waveforms into `TraceSet` assets.
    - `gizmo dev [project-dir] [--port 4173]` for live-reload WASM/SVG development.
    - `gizmo eval`, `gizmo render-svg`, and `gizmo probe` to check interpolated values and simulation states headlessly without needing a browser.

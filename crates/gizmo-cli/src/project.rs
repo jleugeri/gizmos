@@ -5,11 +5,14 @@
 //!
 //! ```text
 //! <project>/Cargo.toml, src/, examples/probe.rs    the engine crate (optional)
-//! <project>/instances/<slug>/gizmo.json             { version: 2, engine: { id, wasm }, … }
+//! <project>/instances/<slug>/gizmo.json             { version: 1, engine: { id, wasm }, … }
 //! <project>/instances/<slug>/engine/config.json     the engine's config ({} = none)
-//! <project>/instances/<slug>/views/<slot>/view.svg  svg views: drawing (or view.src.svg, a
-//! <project>/instances/<slug>/views/<slot>/keyframes.json   layered source compiled into both)
+//! <project>/instances/<slug>/views/<slot>/view.svg  svg views: the drawing …
+//! <project>/instances/<slug>/views/<slot>/keyframes.json   … and its keyframes
 //! ```
+//!
+//! Files an instance editor generates from a source (`gizmo.json` `sources`) live at the same
+//! paths; see `sources.rs`.
 //!
 //! `gizmo bundle` writes the same `.tar` Gizmo Studio exports: `runtime/`, `engines/<id>/pkg/`
 //! and `instances/<slug>/` (plus a standalone `index.html` each), to unpack into a site's gizmo
@@ -21,7 +24,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::svg_xml::{compile_multilayer_svg, inspect_svg};
+use crate::sources::generated_files;
+use crate::svg_xml::inspect_svg;
 
 pub const DEFAULT_GIT_URL: &str = "https://github.com/jleugeri/gizmos";
 pub const EMBEDDED_GIZMO_CSS: &str = include_str!("../../../web/gizmo.css");
@@ -45,6 +49,22 @@ pub struct GizmoManifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, f32>,
     pub views: BTreeMap<String, ViewManifest>,
+    /// Source files owned by instance editor plugins, and the files they generate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceEntry>,
+}
+
+/// One `sources` entry: `editor` (an instance editor plugin) owns `file` and generates
+/// `generates` from it; `roles` attaches the editor's view roles to the instance's slots.
+/// Paths are relative to the instance folder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceEntry {
+    pub editor: String,
+    pub file: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<String, String>,
+    pub generates: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,8 +118,7 @@ pub fn engine_wasm_path(id: &str) -> String {
 pub fn read_manifest(instance_dir: &Path) -> Result<GizmoManifest, String> {
     let p = instance_dir.join("gizmo.json");
     let s = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let m: GizmoManifest =
-        serde_json::from_str(&s).map_err(|e| format!("{}: {e}", p.display()))?;
+    let m: GizmoManifest = serde_json::from_str(&s).map_err(|e| format!("{}: {e}", p.display()))?;
     if m.version != FORMAT_VERSION {
         return Err(format!(
             "{}: format version {}, this CLI reads version {FORMAT_VERSION}",
@@ -141,25 +160,6 @@ pub fn instance_dirs(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
         ));
     }
     Ok(out)
-}
-
-/// A view folder's drawing: `view.src.svg` compiled, else `view.svg` + `keyframes.json`.
-/// `None` when the folder has no drawing.
-pub fn read_view_drawing(view_dir: &Path) -> Result<Option<(String, String)>, String> {
-    let src = view_dir.join("view.src.svg");
-    if src.is_file() {
-        let s = std::fs::read_to_string(&src).map_err(|e| format!("{}: {e}", src.display()))?;
-        let (svg, kf) = compile_multilayer_svg(&s)?;
-        return Ok(Some((svg, serde_json::to_string_pretty(&kf).unwrap() + "\n")));
-    }
-    let svg_p = view_dir.join("view.svg");
-    if !svg_p.is_file() {
-        return Ok(None);
-    }
-    let svg = std::fs::read_to_string(&svg_p).map_err(|e| format!("{}: {e}", svg_p.display()))?;
-    let kf = std::fs::read_to_string(view_dir.join("keyframes.json"))
-        .unwrap_or_else(|_| EMPTY_KEYFRAMES.to_string());
-    Ok(Some((svg, kf)))
 }
 
 pub const EMPTY_KEYFRAMES: &str = "{ \"base\": {}, \"keys\": {} }\n";
@@ -298,6 +298,7 @@ pub fn init_project(opts: &InitOptions<'_>) -> Result<Vec<PathBuf>, String> {
 
     // 1. Views: a layered drawing (compiled to view.svg + keyframes.json) and/or a GPU canvas.
     let mut views = BTreeMap::new();
+    let mut sources = Vec::new();
     let mut key_names: Vec<String> = Vec::new();
     if opts.mode == "svg" || opts.mode == "hybrid" {
         let src_svg_str = if let Some(svg_file) = opts.import_svg {
@@ -306,7 +307,9 @@ pub fn init_project(opts: &InitOptions<'_>) -> Result<Vec<PathBuf>, String> {
         } else {
             starter_src_svg(&pascal)
         };
-        let (runtime_svg, kf_json) = compile_multilayer_svg(&src_svg_str)?;
+        let (runtime_svg, kf_text) = gizmo_studio::LayeredSvg::compile(&src_svg_str)?;
+        let kf_json: serde_json::Value =
+            serde_json::from_str(&kf_text).map_err(|e| e.to_string())?;
         if let Some(obj) = kf_json.get("keys").and_then(|k| k.as_object()) {
             key_names.extend(obj.keys().cloned());
         }
@@ -316,15 +319,21 @@ pub fn init_project(opts: &InitOptions<'_>) -> Result<Vec<PathBuf>, String> {
         for (name, data) in [
             ("view.src.svg", src_svg_str.clone()),
             ("view.svg", runtime_svg),
-            (
-                "keyframes.json",
-                serde_json::to_string_pretty(&kf_json).unwrap() + "\n",
-            ),
+            ("keyframes.json", kf_text),
         ] {
             let p = view_dir.join(name);
             std::fs::write(&p, data).map_err(|e| e.to_string())?;
             written.push(p);
         }
+        sources.push(SourceEntry {
+            editor: "layered-svg".into(),
+            file: "views/main/view.src.svg".into(),
+            roles: BTreeMap::from([("drawing".into(), "main".into())]),
+            generates: vec![
+                "views/main/keyframes.json".into(),
+                "views/main/view.svg".into(),
+            ],
+        });
         let mut v = ViewManifest::of_kind("svg");
         v.aspect_ratio =
             aspect_from_viewbox(insp.view_box.as_deref()).or_else(|| Some("320 / 220".into()));
@@ -334,7 +343,12 @@ pub fn init_project(opts: &InitOptions<'_>) -> Result<Vec<PathBuf>, String> {
         let mut v = ViewManifest::of_kind("gpu");
         v.aspect_ratio = Some("16 / 10".to_string());
         views.insert(
-            if opts.mode == "hybrid" { "plot" } else { "main" }.to_string(),
+            if opts.mode == "hybrid" {
+                "plot"
+            } else {
+                "main"
+            }
+            .to_string(),
             v,
         );
     }
@@ -682,6 +696,7 @@ fn main() {{
         panel_columns: None,
         values: BTreeMap::new(),
         views,
+        sources,
     };
     let manifest_path = inst_dir.join("gizmo.json");
     std::fs::write(
@@ -693,7 +708,6 @@ fn main() {{
     let cfg_path = inst_dir.join("engine/config.json");
     std::fs::write(&cfg_path, "{}\n").map_err(|e| e.to_string())?;
     written.push(cfg_path);
-
 
     let gitignore_path = opts.dir.join(".gitignore");
     if !gitignore_path.exists() {
@@ -769,9 +783,12 @@ pub struct EntryOptions<'a> {
 }
 
 /// The files of a project in the deployed layout (the layout Gizmo Studio exports):
-/// `instances/<slug>/{gizmo.json, engine/…, views/<slot>/…, index.html}`, with
-/// layered `view.src.svg` sources compiled and left out, plus the runtime and engine if asked.
-pub fn project_entries(dir: &Path, opts: &EntryOptions<'_>) -> Result<Vec<crate::tarball::Entry>, String> {
+/// `instances/<slug>/{gizmo.json, engine/…, views/<slot>/…, sources, index.html}`, with generated
+/// files regenerated from their sources, plus the runtime and engine if asked.
+pub fn project_entries(
+    dir: &Path,
+    opts: &EntryOptions<'_>,
+) -> Result<Vec<crate::tarball::Entry>, String> {
     let instances = instance_dirs(dir)?;
     let mut manifests = Vec::new();
     for (slug, p) in &instances {
@@ -788,13 +805,22 @@ pub fn project_entries(dir: &Path, opts: &EntryOptions<'_>) -> Result<Vec<crate:
     let mut out: Vec<crate::tarball::Entry> = Vec::new();
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     if opts.runtime {
-        out.push(("runtime/gizmo-host.js".into(), EMBEDDED_GIZMO_HOST_JS.as_bytes().to_vec()));
-        out.push(("runtime/gizmo.css".into(), EMBEDDED_GIZMO_CSS.as_bytes().to_vec()));
+        out.push((
+            "runtime/gizmo-host.js".into(),
+            EMBEDDED_GIZMO_HOST_JS.as_bytes().to_vec(),
+        ));
+        out.push((
+            "runtime/gizmo.css".into(),
+            EMBEDDED_GIZMO_CSS.as_bytes().to_vec(),
+        ));
     }
     if let Some((id, pkg_dir)) = opts.engine {
         let snake = to_snake(id);
         for name in [format!("{snake}.js"), format!("{snake}_bg.wasm")] {
-            out.push((format!("engines/{id}/pkg/{name}"), read(&pkg_dir.join(&name))?));
+            out.push((
+                format!("engines/{id}/pkg/{name}"),
+                read(&pkg_dir.join(&name))?,
+            ));
         }
     }
 
@@ -807,34 +833,50 @@ pub fn project_entries(dir: &Path, opts: &EntryOptions<'_>) -> Result<Vec<crate:
             format!("{base}/gizmo.json"),
             (serde_json::to_string_pretty(&m).unwrap() + "\n").into_bytes(),
         ));
-        // engine/: every file, with an empty config when there is none.
-        let mut has_config = false;
-        for p in files_in(&inst_dir.join("engine")) {
-            let name = p.file_name().unwrap().to_string_lossy().into_owned();
-            has_config |= name == "config.json";
-            out.push((format!("{base}/engine/{name}"), read(&p)?));
-        }
-        if !has_config {
-            out.push((format!("{base}/engine/config.json"), b"{}\n".to_vec()));
-        }
-        // views/<slot>/: drawings (compiled from view.src.svg when present) and other files.
-        for (slot, v) in &m.views {
-            let view_dir = inst_dir.join("views").join(slot);
-            if v.kind == "svg" {
-                let (svg, kf) = read_view_drawing(&view_dir)?.ok_or_else(|| {
-                    format!("{slug}: svg view `{slot}` has no view.svg or view.src.svg")
-                })?;
-                out.push((format!("{base}/views/{slot}/view.svg"), svg.into_bytes()));
-                out.push((format!("{base}/views/{slot}/keyframes.json"), kf.into_bytes()));
-            }
-            for p in files_in(&view_dir) {
+        // engine/ and views/<slot>/: every file; sources; then generated files, fresh from their
+        // sources where the editor is installed.
+        let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        let mut dirs = vec!["engine".to_string()];
+        dirs.extend(m.views.keys().map(|slot| format!("views/{slot}")));
+        for d in dirs {
+            for p in files_in(&inst_dir.join(&d)) {
                 let name = p.file_name().unwrap().to_string_lossy().into_owned();
-                if !matches!(name.as_str(), "view.src.svg" | "view.svg" | "keyframes.json") {
-                    out.push((format!("{base}/views/{slot}/{name}"), read(&p)?));
-                }
+                files.insert(format!("{d}/{name}"), read(&p)?);
             }
         }
-        out.push((format!("{base}/index.html"), instance_index_html(&slug).into_bytes()));
+        for src in &m.sources {
+            if !crate::sources::safe_instance_path(&src.file) {
+                return Err(format!("{slug}: unsafe source path `{}`", src.file));
+            }
+            files.insert(src.file.clone(), read(&inst_dir.join(&src.file))?);
+        }
+        let (generated, errors) = generated_files(&inst_dir, &m);
+        if let Some(e) = errors.first() {
+            return Err(format!("{slug}: {e}"));
+        }
+        files.extend(generated);
+        files
+            .entry("engine/config.json".into())
+            .or_insert_with(|| b"{}\n".to_vec());
+        for (slot, v) in &m.views {
+            if v.kind == "svg" {
+                if !files.contains_key(&format!("views/{slot}/view.svg")) {
+                    return Err(format!("{slug}: svg view `{slot}` has no view.svg"));
+                }
+                files
+                    .entry(format!("views/{slot}/keyframes.json"))
+                    .or_insert_with(|| EMPTY_KEYFRAMES.as_bytes().to_vec());
+            }
+        }
+        out.extend(
+            files
+                .into_iter()
+                .map(|(rel, data)| (format!("{base}/{rel}"), data)),
+        );
+        out.push((
+            format!("{base}/index.html"),
+            instance_index_html(&slug).into_bytes(),
+        ));
     }
     Ok(out)
 }
@@ -842,7 +884,12 @@ pub fn project_entries(dir: &Path, opts: &EntryOptions<'_>) -> Result<Vec<crate:
 /// Regular files directly inside `dir` (sorted; none if it does not exist).
 fn files_in(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file())
+                .collect()
+        })
         .unwrap_or_default();
     v.sort();
     v

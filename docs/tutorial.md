@@ -9,7 +9,7 @@ Most interactive figures and animated schematics do **not** require writing cust
 Use `keyframe-inspector` when you want sliders for every key in a drawing's `keyframes.json` (voltages, currents, compartment activations) with automatic `*:phase` dash animation.
 
 1. **From `cmos-gizmos`:** Draw your circuit, attach voltage/current/state probes, and click **Open in Studio →** (or export a view folder, `view.svg` + `keyframes.json`, and drop both into Studio).
-2. **From Inkscape:** Name layers `key:<name>[:<stop>]=<coord>` on top of a `base` layer, save as `view.src.svg`, and load it into **Gizmo Studio** with **Load file…** (it compiles in the browser via `gizmo-studio-wasm`; locally, `gizmo compile-svg view.src.svg` writes `view.svg` + `keyframes.json` next to it).
+2. **From Inkscape:** Name layers `key:<name>[:<stop>]=<coord>` on top of a `base` layer, save as `view.src.svg`, and load it into **Gizmo Studio** with **Load file…** (Studio compiles it with its `layered-svg` plugin, natively under `gizmo studio` and as WASM when hosted; it becomes the view's source in `gizmo.json` `sources`, and `view.svg` + `keyframes.json` are generated from it; locally, `gizmo generate` does the same).
 3. In Studio, keep **Engine** set to **Direct Input** (`keyframe-inspector`). Every non-`:phase` key appears automatically as a slider in the `nav` viewer.
 4. Optionally restrict or label controls in the **Engine** tab (Sliders editor, or **Config JSON (advanced)**):
    ```json
@@ -121,7 +121,7 @@ Studio shows the instance tabs and live preview on the left and five tabs on the
 | **Controls** | the control bar(s) | `gizmo.json` `views.<nav slot>` (`items`, `html`, or nothing for auto) |
 | **Outputs** | read-only: every file of the .tar, download, embed snippet | |
 
-Studio currently offers **Direct Input** (`keyframe-inspector`), **State Machine** (`fsm`), **Trace Player** (`trace-player`) and **Dendrites** (`dpc-svg`); the GPU engines (`dpc`, `arm2d`, `domain-color`, `wave2d`, `scatter`) still run in the gallery but are hidden from Studio until their editors are worked out.
+Studio offers gizmos' built-in engines: **Direct Input** (`keyframe-inspector`), **State Machine** (`fsm`) and **Trace Player** (`trace-player`). Engines from other repositories come with their plugins (dependencies of the Studio crate, e.g. **Dendrites** from dpc-gizmos in gizmos' `studio/`), and a project's own engine is listed first.
 
 Studio has no per-engine layout code. Each engine describes itself through `capabilities_json()` (also available before mounting via the WASM export `gizmo_capabilities(type)`):
 
@@ -139,7 +139,7 @@ Studio has no per-engine layout code. Each engine describes itself through `capa
 - The **Views** tab lists every figure view *slot* of the instance (the **Controls** tab holds the `nav` ones). Required views are added automatically; optional ones (and extra copies of `multiple` ones) come from **+ Add…**. A slot shows one engine *channel*; a second slot on the same channel gets its own id and a `channel` field in `gizmo.json`, e.g. a toolbar and a separate caption line both driven by `nav`.
 - Selecting a view opens its **view editor**: SVG/keyframe assets for `svg`, props such as axis labels for `gpu`, and the drag-and-drop layout editor for `nav`.
 - **Initial values** lists every parameter the engine offers. Moving a control updates the preview at once and stores the value in `gizmo.json` as `"values": { "<param>": <number> }` . Pages apply these after the views mount, so they work for any engine, GPU ones included. **Capture current** stores whatever the preview shows now.
-- Engines with authoring needs add an **engine editor** to the Engine tab: slider labels, units and visibility for `keyframe-inspector`; pause markers for `trace-player`; the state machine (tables + drawn graph) for `fsm`; presets, inputs, compartments, synapses and visitor interactions for `dpc-svg`.
+- Engines with authoring needs add an **engine editor** to the Engine tab: slider labels, units and visibility for `keyframe-inspector`; pause markers for `trace-player`; the state machine (tables + drawn graph) for `fsm`. Plugins from other repositories bring their own (e.g. presets, inputs, compartments and synapses for `dpc-svg` in dpc-gizmos).
 - The **Controls** layout editor lists everything the engine offers (items already placed stay listed even if the current config stops offering them, struck through) and stores groups of actions, params and readouts and stores them in `gizmo.json` as the nav view's `items`: ids, `{ "id", "label" }` for a renamed control, `{ "readout": … }`, and groups `{ "group": "Title", "items": [...] }`. The page's `nav` viewer draws exactly that, so `gizmo.json` is all Studio needs to reopen an instance. **Customize layout** starts from the bar the engine would build on its own.
 
 New editors plug in from JS:

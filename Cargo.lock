@@ -136,17 +136,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gizmo-arm2d"
-version = "0.4.0"
-dependencies = [
- "bytemuck",
- "gizmo-core",
- "gizmo-keyframes",
- "gizmo-plot",
- "wgpu",
-]
-
-[[package]]
 name = "gizmo-author"
 version = "0.4.0"
 dependencies = [
@@ -163,6 +152,8 @@ dependencies = [
  "gizmo-author",
  "gizmo-core",
  "gizmo-keyframes",
+ "gizmo-plugin",
+ "gizmo-studio",
  "gizmo-timeline",
  "serde",
  "serde_json",
@@ -183,28 +174,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gizmo-domain-color"
-version = "0.4.0"
-dependencies = [
- "bytemuck",
- "gizmo-core",
- "wgpu",
-]
-
-[[package]]
-name = "gizmo-dpc"
-version = "0.4.0"
-dependencies = [
- "bytemuck",
- "gizmo-core",
- "gizmo-keyframes",
- "gizmo-timeline",
- "serde",
- "serde_json",
- "wgpu",
-]
-
-[[package]]
 name = "gizmo-keyframes"
 version = "0.4.0"
 dependencies = [
@@ -218,7 +187,18 @@ version = "0.4.0"
 dependencies = [
  "gizmo-core",
  "gizmo-keyframes",
+ "gizmo-plugin",
  "gizmo-timeline",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gizmo-player-studio"
+version = "0.4.0"
+dependencies = [
+ "gizmo-author",
+ "gizmo-plugin",
  "serde",
  "serde_json",
 ]
@@ -233,24 +213,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "gizmo-scatter"
+name = "gizmo-plugin"
 version = "0.4.0"
 dependencies = [
- "bytemuck",
  "gizmo-core",
- "gizmo-plot",
- "wgpu",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
-name = "gizmo-studio-wasm"
+name = "gizmo-studio"
 version = "0.4.0"
 dependencies = [
  "gizmo-author",
- "gizmo-timeline",
- "serde",
+ "gizmo-core",
+ "gizmo-player",
+ "gizmo-player-studio",
+ "gizmo-plugin",
+ "gizmo-views-studio",
  "serde_json",
- "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -262,12 +244,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "gizmo-wave2d"
+name = "gizmo-views-studio"
 version = "0.4.0"
 dependencies = [
- "bytemuck",
- "gizmo-core",
- "wgpu",
+ "gizmo-plugin",
+ "serde_json",
 ]
 
 [[package]]
@@ -574,13 +555,8 @@ dependencies = [
 name = "site-wasm"
 version = "0.4.0"
 dependencies = [
- "gizmo-arm2d",
  "gizmo-core",
- "gizmo-domain-color",
- "gizmo-dpc",
  "gizmo-player",
- "gizmo-scatter",
- "gizmo-wave2d",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

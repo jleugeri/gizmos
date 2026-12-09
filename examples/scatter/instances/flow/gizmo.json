@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "engine": {
+    "id": "scatter",
+    "wasm": "../../engines/scatter/pkg/scatter.js"
+  },
+  "caption": "50,000 trajectories of a dynamical system integrated via RK2 in WGSL and drawn straight from GPU storage buffers with anti-aliased SDF instancing. Drag to pan, scroll to zoom.",
+  "views": {
+    "main": {
+      "kind": "gpu",
+      "aspect_ratio": "16 / 10",
+      "xLabel": "x",
+      "yLabel": "z / ẋ",
+      "zoom": true
+    },
+    "nav": {
+      "kind": "nav"
+    }
+  }
+}

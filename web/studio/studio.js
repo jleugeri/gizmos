@@ -4,7 +4,6 @@
 
 import { defineGizmo, initGizmos, unmountGizmos, loadWasmFromBlobs, getMountedGizmo } from '../gizmo-host.js';
 import {
-  BUILTIN_ENGINES,
   capabilitiesFor,
   forgetCapabilities,
   engineEditorFor,
@@ -21,21 +20,45 @@ import {
   readSessionTar,
   safeSlug,
 } from './model.js';
-import { el, studioWasm } from './ui.js';
+import { el } from './ui.js';
+import { ownerOf, viewSource, setSource, detachSource, dropSourcesForSlot, sourceEditorFor, attachEditor } from './sources.js';
 import { parseTar, buildTar } from './tar.js';
 import { renderParamsEditor } from './params.js';
-import { paletteItems } from './views/nav.js';
-import './views/basic.js';
-import './views/nav.js';
-import './engines/player.js';
-import './engines/inspector.js';
-import './engines/dpc.js';
-import './engines/fsm.js';
+import { backend } from './backend.js';
+
+/**
+ * Import every installed plugin's Studio UI (it registers its editors), then list the engines the
+ * plugins provide (`engine` roles), each with its editor's demo instance.
+ */
+/** Studio's WASM module (site-root path): the backend, and every plugin engine. */
+const STUDIO_MODULE = 'engines/studio/pkg/gizmo_studio.js';
+
+async function loadPlugins() {
+  const b = await backend();
+  for (const p of b.plugins) {
+    if (!p.ui) continue;
+    try {
+      await import(`./plugins/${p.id}/${p.ui}`);
+    } catch (e) {
+      console.error(`Studio plugin ${p.id}:`, e);
+    }
+  }
+  // Every plugin engine runs in Studio's own WASM module (the backend's); `runtime` is a smaller
+  // module with just that engine, which exports ship instead when the plugin names one.
+  studio.engines = b.plugins.flatMap((p) =>
+    p.roles
+      .filter((r) => r.role === 'engine')
+      .map((r) => ({ id: r.id, label: r.label, wasm: STUDIO_MODULE, runtime: r.runtime, demo: engineEditorFor(r.id)?.demo }))
+  );
+}
+
+const paletteItems = (caps) => viewEditorFor('nav')?.paletteItems?.(caps) || [];
 
 const $ = (id) => document.getElementById(id);
 
 const studio = {
-  engines: [...BUILTIN_ENGINES],
+  // Engines from the plugins (loadPlugins), then custom ones uploaded in this session.
+  engines: [],
   instances: [],
   activeIdx: 0,
   // Whether the instances share one set of views and panel layout (see shareLayout).
@@ -246,6 +269,7 @@ function viewRows(inst, views, activeSlot, onPick) {
     del.addEventListener('click', (ev) => {
       ev.stopPropagation();
       inst.views.splice(inst.views.indexOf(view), 1);
+      dropSourcesForSlot(inst, view.slot);
       commit();
     });
     const ready = viewEditorFor(view.kind)?.ready?.(view) ?? true;
@@ -804,7 +828,8 @@ async function registerUploadedEngine(up, { quiet = false } = {}) {
   }
   for (const id of types) {
     const existing = studio.engines.find((e) => e.id === id);
-    const entry = { id, label: `${id} (custom)`, wasm: urlKey, upload: up };
+    // A plugin's engine rebuilt by a project keeps the plugin's label and demo.
+    const entry = { id, label: existing && !existing.upload ? existing.label : `${id} (custom)`, wasm: urlKey, upload: up };
     if (existing) {
       forgetCapabilities(existing);
       Object.assign(existing, entry);
@@ -814,9 +839,10 @@ async function registerUploadedEngine(up, { quiet = false } = {}) {
 }
 
 /**
- * Load files into the active instance: drawings (view.svg / .svg, keyframes.json, layered .src.svg) into an
- * svg view (`target`, else the active or first one), anything the engine's editor claims (traces,
- * networks, state machines) into its config, other .json as the config itself.
+ * Load files into the active instance: an instance editor's source (by its suffix: layered
+ * `.src.svg`, `.schematic.json`, …) attached to the instance's views; drawings (view.svg / .svg,
+ * keyframes.json) into an svg view (`target`, else the active or first one); anything the engine's
+ * editor claims (traces, networks, state machines) into its config; other .json as the config.
  */
 async function importAssets(fileList, target = null) {
   const inst = curInst();
@@ -828,7 +854,18 @@ async function importAssets(fileList, target = null) {
     inst.views.find((v) => v.slot === studio.activeSlot && v.kind === 'svg') ||
     inst.views.find((v) => v.kind === 'svg');
 
+  const pick = (kind) => (kind === 'svg' ? svgView() : inst.views.find((v) => v.kind === kind));
+
   for (const f of Array.from(fileList)) {
+    const srcEd = await sourceEditorFor(f.name);
+    if (srcEd) {
+      try {
+        await setSource(inst, attachEditor(srcEd, inst, pick), await f.text());
+      } catch (e) {
+        setStatus(`${f.name}: ${e.message}`, true);
+      }
+      continue;
+    }
     if (engEd?.importFile && (await engEd.importFile(f, ctx))) continue;
     const name = f.name.toLowerCase();
     if (name.endsWith('.svg') || name.endsWith('keyframes.json')) {
@@ -837,9 +874,10 @@ async function importAssets(fileList, target = null) {
         setStatus(`${inst.engineId} has no SVG view for ${f.name}`, true);
         continue;
       }
-      if (name.endsWith('.src.svg')) {
-        const res = JSON.parse((await studioWasm()).compile_multilayer_svg_wasm(await f.text()));
-        v.assets = { svg: res.svg, keyframes: JSON.stringify(res.keyframes, null, 2) };
+      const owner = viewSource(inst, v.slot);
+      if (owner) {
+        setStatus(`“${v.slot}” is generated from ${owner.file} (${owner.editor}): load a new source, or detach it first`, true);
+        continue;
       } else if (name.endsWith('.svg')) {
         v.assets = { ...v.assets, svg: await f.text() };
         delete v.assets.svgUrl;
@@ -848,6 +886,11 @@ async function importAssets(fileList, target = null) {
         delete v.assets.keyframesUrl;
       }
     } else if (name.endsWith('.json')) {
+      const owner = ownerOf(inst, 'engine/config.json');
+      if (owner) {
+        setStatus(`The engine config is generated from ${owner.file} (${owner.editor}); detach it first`, true);
+        continue;
+      }
       inst.configText = await f.text();
     } else {
       setStatus(`${f.name}: not a drawing or config this engine reads`, true);
@@ -894,8 +937,9 @@ async function openSessionArchive(name, buf, { keepSlug = null } = {}) {
     return false;
   }
   let eng = studio.engines.find((e) => e.id === read.engineId);
-  if (!eng || (read.engineFiles && eng.upload)) {
-    // Not built in (or a custom engine again): load the engine shipped in the archive.
+  if (!eng || read.engineFiles) {
+    // The archive ships its engine (a custom one, or a project's own build of an engine a plugin
+    // also provides): load that one.
     if (!read.engineFiles) {
       setStatus(`${name}: engine “${read.engineId}” is not built in and not in the archive`, true);
       return false;
@@ -1186,7 +1230,15 @@ window.addEventListener('message', async (ev) => {
     const empty = !cur.views.some((v) => v.kind === 'svg' && viewEditorFor('svg').ready(v));
     if (empty) cur.slug = slug;
     else {
-      studio.instances.push({ ...structuredClone(cur), slug, configText: '', values: {}, views: cur.views.map((v) => ({ ...v, assets: {} })) });
+      studio.instances.push({
+        ...structuredClone(cur),
+        slug,
+        configText: '',
+        values: {},
+        views: cur.views.map((v) => ({ ...v, assets: {} })),
+        sources: [],
+        sourceFiles: {},
+      });
       shareLayout(cur, studio.instances);
     }
     idx = studio.instances.findIndex((x) => x.slug === slug);
@@ -1197,7 +1249,23 @@ window.addEventListener('message', async (ev) => {
     setStatus(`${curInst().engineId} has no SVG view for the drawing from the schematic editor`, true);
     return;
   }
-  v.assets = { svg: msg.svg || '', keyframes };
+  // With its source (`sourceName` + `source`) and that source's editor installed, the drawing is
+  // generated from the source; otherwise it replaces the view's drawing as plain files.
+  const srcEd = msg.source && msg.sourceName ? await sourceEditorFor(msg.sourceName) : null;
+  let attached = false;
+  if (srcEd) {
+    try {
+      await setSource(curInst(), attachEditor(srcEd, curInst(), (kind) => (kind === 'svg' ? v : null)), msg.source);
+      attached = true;
+    } catch (e) {
+      console.warn(`Hand-off: ${e.message}; keeping the drawing as plain files`);
+    }
+  }
+  if (!attached) {
+    const owner = viewSource(curInst(), v.slot);
+    if (owner) detachSource(curInst(), owner);
+    v.assets = { svg: msg.svg || '', keyframes };
+  }
   await commit();
   setStatus(`Drawing “${slug}” from the schematic editor`);
 });
@@ -1281,6 +1349,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     else setStatus('Drop a .tar exported by Studio', true);
   });
 
+  await loadPlugins();
   if (!(await startProjectMode()) && !(await restoreSession())) {
     renderSidebar();
     showTab('overview');
