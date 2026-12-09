@@ -317,6 +317,13 @@ Implemented in `web/studio.html` (`web/studio/`):
 | `editors/` | the preinstalled editors (`keyed-svg.html`, `fsm/`) and `protocol.js` |
 | `doc.js` | JSON Pointers, issue routing |
 
+**Opening an instance from another page**: a page that opens Studio (`window.open`) gets
+`{ gizmoStudio: 1, type: 'ready' }` and answers `{ gizmoStudio: 1, type: 'open', slug, doc,
+assets? }`; Studio adds the document as a new instance (the version in `"gizmo"` may be left out;
+required blocks left out get their defaults). Only the opener is listened to. schem's
+"Open in Studio →" sends a `keyframe-inspector` instance whose drawing is adapted from the
+schematic.
+
 Packages run as WASM in the page, also under `gizmo studio`. The export is both a project and a
 bundle (below). One session, one IndexedDB store; the session keeps uploaded packages and package
 URLs.
@@ -422,8 +429,8 @@ adaptor yet).
    editor; schem as `schem/schematic@1` with its editor (by URL) and the adaptor to keyed-svg;
    dpc-svg with `dpc/network@1` and the network editor (by URL). gizmos' gallery and examples,
    dpc-gizmos and the blog's figures are instance documents. `gizmo.json`, the plugin crates, the
-   old Studio and its engine editors are gone; `package-studio.html` is `studio.html`. Loose end:
-   schem's standalone "Open in Studio →" button still speaks the old Studio's handshake.
+   old Studio and its engine editors are gone; `package-studio.html` is `studio.html`. schem's
+   "Open in Studio →" hands its schematic over as an instance (Studio, above).
 6. **Acceptance test**: the multi-neuron trace replay (network editor or hand-drawn neuron, trace
    asset with bindings, raster settings, play/pause), built as a package outside gizmos, uploaded
    to the hosted Studio, published to the blog.

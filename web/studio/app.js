@@ -526,6 +526,47 @@ function newInstanceDialog() {
   $('newDialog').showModal();
 }
 
+// --- instances from the page that opened Studio -----------------------------------------------
+//
+// A page that opens Studio (`window.open`) can hand it an instance: Studio posts
+// `{ gizmoStudio: 1, type: 'ready' }` to its opener, which answers with
+// `{ gizmoStudio: 1, type: 'open', slug, doc }` (an instance document; `"gizmo"` may leave out the
+// version, which then is the one this Studio has; required blocks it leaves out get their
+// defaults; `assets`, path → bytes, is optional).
+// Studio adds it as a new instance and shows it. Only the opener is listened to.
+
+const HANDOFF = 1;
+
+function openHandedOff(msg) {
+  const doc = msg.doc;
+  const id = idOf(doc);
+  const m = manifestOf(id);
+  if (!m) return status(`Cannot open what was sent: this Studio has no package \`${id}\``, true);
+  if (!String(doc.gizmo).includes('@')) doc.gizmo = `${m.id}@${m.version}`;
+  // Required blocks the sender left out start from their defaults, as in a new instance.
+  let full = doc;
+  for (const b of m.blocks) {
+    if (!b.optional && b.schema && getAt(full, b.at) == null) full = setAt(full, b.at, initialValue(b.schema));
+  }
+  const assets = new Map(Object.entries(msg.assets || {}).map(([k, v]) => [k, v instanceof Uint8Array ? v : new Uint8Array(v)]));
+  S.instances.push({ slug: uniqueSlug(String(msg.slug || m.id).replace(/[^A-Za-z0-9_-]+/g, '-') || m.id), doc: full, assets });
+  S.tab = 'preview';
+  status(`Opened ${S.instances.at(-1).slug} (${m.label})`);
+  return selectInstance(S.instances.length - 1);
+}
+
+function listenToOpener(started) {
+  if (!window.opener) return;
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window.opener) return;
+    const msg = ev.data;
+    if (!msg || msg.gizmoStudio !== HANDOFF || msg.type !== 'open' || !msg.doc?.gizmo) return;
+    await started;
+    openHandedOff(msg)?.catch?.((e) => status(`Open failed: ${e.message || e}`, true));
+  });
+  started.then(() => window.opener?.postMessage({ gizmoStudio: HANDOFF, type: 'ready' }, '*'));
+}
+
 // --- packages dialog ---------------------------------------------------------------------------
 
 function renderPackageList() {
@@ -731,4 +772,6 @@ async function start() {
   else renderSide();
 }
 
-start().catch((e) => status(`Studio failed to start: ${e.message || e}`, true));
+const started = start();
+started.catch((e) => status(`Studio failed to start: ${e.message || e}`, true));
+listenToOpener(started.catch(() => {}));
