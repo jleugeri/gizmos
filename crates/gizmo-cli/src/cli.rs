@@ -33,6 +33,7 @@ fn usage() {
 Usage:
   gizmo new <slug> [--gizmo <id>] [--dir <project>]   (an instance, from the package's demo)
   gizmo packages [--json]           (the gizmo packages compiled into this `gizmo`)
+  gizmo editors <dir>               (write the editors those packages bring into <dir>/<id>/)
   gizmo validate [project-dir] [--json]
   gizmo validate <base.svg> <keyframes.json> [--json]
   gizmo generate [project-dir]
@@ -70,6 +71,7 @@ pub fn run() -> ExitCode {
     let result = match args[0].as_str() {
         "new" => cmd_new(&args[1..]),
         "packages" => cmd_packages(&args[1..]),
+        "editors" => cmd_editors(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "generate" => cmd_generate(&args[1..]),
@@ -155,7 +157,6 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-
 /// Rewrite every instance's `generated/` from its document (through the instance's package).
 fn cmd_generate(args: &[String]) -> Result<(), String> {
     let dir = match args {
@@ -205,6 +206,40 @@ fn cmd_packages(args: &[String]) -> Result<(), String> {
         [] => println!("{}", packages::list(false)),
         [f] if f == "--json" => println!("{}", packages::list(true)),
         _ => return Err("Usage: gizmo packages [--json]".into()),
+    }
+    Ok(())
+}
+
+/// Write the editors the packages bring into `<dir>/<editor id>/` (a Studio's build does this next
+/// to its module).
+fn cmd_editors(args: &[String]) -> Result<(), String> {
+    let [dir] = args else {
+        return Err("Usage: gizmo editors <dir>".into());
+    };
+    let dir = PathBuf::from(dir);
+    let editors = packages::packages().editors();
+    for e in &editors {
+        let base = dir.join(e.id);
+        if base.exists() {
+            fs::remove_dir_all(&base).map_err(|err| format!("{}: {err}", base.display()))?;
+        }
+        for (path, bytes) in e.files {
+            let out = base.join(path);
+            if let Some(parent) = out.parent() {
+                fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
+            }
+            fs::write(&out, bytes).map_err(|err| format!("{}: {err}", out.display()))?;
+        }
+        println!(
+            "{} ({}): {} file(s) in {}",
+            e.id,
+            e.types.join(", "),
+            e.files.len(),
+            base.display()
+        );
+    }
+    if editors.is_empty() {
+        println!("No editors in this `gizmo`'s packages.");
     }
     Ok(())
 }
@@ -283,13 +318,17 @@ fn cmd_validate(args: &[String]) -> Result<(), String> {
 
     // A drawing and its keyframes.
     if let [svg, kf] = positional[..] {
-        let svg_str = fs::read_to_string(svg).map_err(|e| format!("Failed to read `{svg}`: {e}"))?;
+        let svg_str =
+            fs::read_to_string(svg).map_err(|e| format!("Failed to read `{svg}`: {e}"))?;
         let kf_str = fs::read_to_string(kf).map_err(|e| format!("Failed to read `{kf}`: {e}"))?;
         let report = validate_svg_keyframes_pair(svg, &svg_str, &kf_str);
         if json_out {
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
         } else {
-            println!("Checked {svg} with {kf}: {}", if report.ok { "OK" } else { "FAILED" });
+            println!(
+                "Checked {svg} with {kf}: {}",
+                if report.ok { "OK" } else { "FAILED" }
+            );
             for w in &report.warnings {
                 println!("  warning: {w}");
             }
@@ -300,7 +339,10 @@ fn cmd_validate(args: &[String]) -> Result<(), String> {
         return if report.ok {
             Ok(())
         } else {
-            Err(format!("Validation failed with {} error(s)", report.errors.len()))
+            Err(format!(
+                "Validation failed with {} error(s)",
+                report.errors.len()
+            ))
         };
     }
 
@@ -308,7 +350,9 @@ fn cmd_validate(args: &[String]) -> Result<(), String> {
     let dir = match positional[..] {
         [] => PathBuf::from("."),
         [d] => PathBuf::from(d),
-        _ => return Err("Usage: gizmo validate [project-dir] | <base.svg> <keyframes.json>".into()),
+        _ => {
+            return Err("Usage: gizmo validate [project-dir] | <base.svg> <keyframes.json>".into());
+        }
     };
     if packages::instance_dirs(&dir).is_empty() {
         return Err(format!(
@@ -336,11 +380,12 @@ fn cmd_validate(args: &[String]) -> Result<(), String> {
     if pr.errors.is_empty() {
         Ok(())
     } else {
-        Err(format!("Validation failed with {} error(s)", pr.errors.len()))
+        Err(format!(
+            "Validation failed with {} error(s)",
+            pr.errors.len()
+        ))
     }
 }
-
-
 
 fn cmd_bundle(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {

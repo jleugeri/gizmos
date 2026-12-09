@@ -36,6 +36,16 @@ function wrap(mod, key, label, origin) {
     origin,
     module: mod,
     manifests: json(mod.package_manifests()),
+    // Editors the packages bring: built next to the module (`<module dir>/../editors/<id>/`, see
+    // scripts/build-studio.sh), opened with the module's URL so they can use its exports.
+    editors:
+      typeof mod.package_editors === 'function' && origin !== 'upload'
+        ? json(mod.package_editors()).map((e) => {
+            const url = new URL(`../editors/${e.id}/${e.entry}`, key);
+            url.searchParams.set('module', key);
+            return { ...e, url: url.href };
+          })
+        : [],
     demo(id) {
       const d = mod.package_demo(id);
       return d == null ? null : json(d);
@@ -67,9 +77,18 @@ function wrap(mod, key, label, origin) {
 
 /** The packages compiled into Studio's module (none if it has no `export!`). */
 export async function studioPackages() {
-  const mod = await import(STUDIO_MODULE_URL);
-  await mod.default();
-  if (typeof mod.package_manifests !== 'function') return null;
+  let mod;
+  try {
+    mod = await import(STUDIO_MODULE_URL);
+  } catch (e) {
+    throw new Error(`no module at ${STUDIO_MODULE_URL} (build it with scripts/build-studio.sh): ${e.message || e}`);
+  }
+  try {
+    await mod.default();
+  } catch (e) {
+    throw new Error(`its module failed to start (a stale cached file? reload without the cache): ${e.message || e}`);
+  }
+  if (typeof mod.package_manifests !== 'function') throw new Error('its module has no packages (no `gizmo_package::export!`)');
   registerWasmModule(STUDIO_MODULE_URL, mod);
   return wrap(mod, STUDIO_MODULE_URL, 'Studio', 'studio');
 }

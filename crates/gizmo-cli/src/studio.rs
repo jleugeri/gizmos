@@ -21,7 +21,10 @@ pub fn run_studio_server(web: PathBuf, port: u16) -> Result<(), String> {
     }
     let addr = format!("127.0.0.1:{port}");
     let listener = TcpListener::bind(&addr).map_err(|e| format!("Failed to bind `{addr}`: {e}"))?;
-    println!("Gizmo Studio at http://{addr}/studio.html (files from {})", web.display());
+    println!(
+        "Gizmo Studio at http://{addr}/studio.html (files from {})",
+        web.display()
+    );
     println!("Press Ctrl+C to stop.");
     for stream in listener.incoming().flatten() {
         let web = web.clone();
@@ -43,8 +46,16 @@ fn handle(mut stream: TcpStream, web: &Path) -> Result<(), String> {
     let path = path.split('?').next().unwrap_or("/");
     match path {
         "/" => redirect(&mut stream, "/studio.html"),
-        p if p.ends_with('/') => serve_safe_file(&mut stream, web, &format!("{}index.html", &p[1..])),
+        p if p.ends_with('/') => {
+            serve_safe_file(&mut stream, web, &format!("{}index.html", &p[1..]))
+        }
         p if p.starts_with('/') => serve_safe_file(&mut stream, web, &p[1..]),
-        _ => write_http(&mut stream, 400, "Bad Request", "text/plain", b"Bad Request"),
+        _ => write_http(
+            &mut stream,
+            400,
+            "Bad Request",
+            "text/plain",
+            b"Bad Request",
+        ),
     }
 }

@@ -592,10 +592,7 @@ pub fn bundle(dir: &Path, module: &ModuleSource) -> Result<Vec<(String, Vec<u8>)
         "gizmo-host.js".into(),
         EMBEDDED_GIZMO_HOST_JS.as_bytes().to_vec(),
     ));
-    entries.push((
-        "gizmo.css".into(),
-        EMBEDDED_GIZMO_CSS.as_bytes().to_vec(),
-    ));
+    entries.push(("gizmo.css".into(), EMBEDDED_GIZMO_CSS.as_bytes().to_vec()));
     entries.push(("index.html".into(), index_html(&slugs, "").into_bytes()));
     Ok(entries)
 }

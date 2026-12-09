@@ -13,6 +13,11 @@ pub trait GizmoPackage: Send + Sync {
     /// The blocks of an instance, their types and editors, and the views.
     fn manifest(&self) -> Manifest;
 
+    /// Editors it brings for its blocks' types (served by a Studio built with it).
+    fn editors(&self) -> Vec<crate::Editor> {
+        Vec::new()
+    }
+
     /// The instance a new session starts from.
     fn demo(&self) -> Option<Instance> {
         None
@@ -99,6 +104,24 @@ impl Packages {
     }
 
     // JSON-level entry points (shared by the WASM exports and the native CLI) -----------------
+
+    /// The editors of all packages, each once (by id).
+    pub fn editors(&self) -> Vec<crate::Editor> {
+        let mut out: Vec<crate::Editor> = Vec::new();
+        for p in self.iter() {
+            for e in p.editors() {
+                if !out.iter().any(|x| x.id == e.id) {
+                    out.push(e);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn editors_json(&self) -> String {
+        let infos: Vec<_> = self.editors().iter().map(|e| e.info()).collect();
+        serde_json::to_string(&infos).expect("editors serialize")
+    }
 
     pub fn manifests_json(&self) -> String {
         serde_json::to_string(&self.manifests()).expect("manifests serialize")

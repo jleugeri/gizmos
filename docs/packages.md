@@ -19,8 +19,9 @@ the end.
   instance from the package's demo or defaults, and shows the editors the manifest names: big ones
   as tabs in the main pane next to **Preview**, small ones as boxes in the sidebar. A form from the
   block's JSON Schema is always available.
-- **Editors are chosen by type**: any editor that handles a block's type can edit it. Packages
-  suggest editors (by name if preinstalled, else by URL) for types Studio does not know.
+- **Editors are chosen by type**: any editor that handles a block's type can edit it. The crate
+  that defines a type brings its editor along (its files embedded), so a Studio built with that
+  crate serves the editor itself; packages may also suggest editors by URL.
 - **Adaptors** let a block of one type serve where another is required (a `dpc/neuron` where a
   `gizmo/keyed-svg` is needed). Editing a block through an adaptor converts it.
 - **The package validates**, Studio routes each problem to the editor that owns its block.
@@ -217,8 +218,9 @@ One authored document per instance, `instances/<slug>/instance.json`:
 - **Names** are namespaced and versioned: core types under `gizmo/` (`keyed-svg`, `controls`,
   `form`, `asset`), domain types under their crate (`schem/schematic`, `dpc/network`).
 - **Editors declare** the types and version ranges they handle (`dpc/network@1.x`).
-- **The editor dropdown** of a block lists, in order: preinstalled editors for its type, the
-  package's `suggested_editors`, editors the user added by URL (remembered by Studio). Each entry
+- **The editor dropdown** of a block lists, in order: Studio's own editors for its type, the
+  editors its packages bring, the package's `suggested_editors`, editors the user added by URL
+  (remembered by Studio). Each entry
   shows where it loads from. The schema form is always the last option.
 - **The choice is a preference** (stored per project or in Studio), not instance data: the same
   instance opens in a Studio with other editors.
@@ -288,9 +290,18 @@ frame it opened (and its origin), and sends to that origin only. An editor uses
 `web/studio/editors/protocol.js` (`connect({ types, load, issues, context })` → `change(value)`,
 `requestContext()`), or the same few lines of its own. Issue pointers are relative to the block.
 Studio's preinstalled editors: the svg keyframe editor (`gizmo/keyed-svg@1`), the state-machine
-editor (`player/fsm@1`), a file picker (`gizmo/asset@1`) and the schema form (any type). Editors
-of domain types live with their crates and are suggested by URL: schem's (`schem/schematic@1`,
-cmos-gizmos' Pages) and the dpc network editor (`dpc/network@1`, dpc-gizmos' Pages).
+editor (`player/fsm@1`), a file picker (`gizmo/asset@1`) and the schema form (any type).
+
+**Editors that come with packages.** Editors of domain types live with the crates that define
+the types: a `gizmo_package::Editor` (`id`, `label`, `types`, `entry`, and its `files` embedded in
+the crate), returned by a component's `editors()`. The module exports them
+(`package_editors()`), and a Studio's build writes their files next to its module
+(`gizmo editors web/engines/studio/editors`, in scripts/build-studio.sh). Studio opens
+`editors/<id>/<entry>` with `?module=<its module's URL>`, so an editor that needs Rust uses the
+module's exports: schem's editor (`schem/schematic@1`, schem-gizmo feature `editor`) runs its
+layout session `SchemSession` from Studio's module. The dpc network editor (`dpc/network@1`,
+gizmo-dpc feature `editor`) is plain JS. Neither is hosted anywhere else: Studio is the online
+editor. Leave the `editor` features off in a published runtime module.
 
 ## Studio
 
@@ -393,13 +404,16 @@ with a feature.
 |---|---|---|
 | `keyframe-inspector`, `fsm`, `trace-player` | `gizmo_player::package` (feature `package`) | a drawing, a nav bar; `fsm`: the machine (`player/fsm@1`); `trace-player`: a recording (asset, imported into `/trace` by an adaptor), the trace, player settings |
 | `arm2d`, `domain-color`, `scatter`, `wave2d` | `examples/` | GPU views (`gpu_engine`), a nav bar; `arm2d` also a drawing |
-| `dpc-svg` | dpc-gizmos, `gizmo_dpc::package` | the network (`dpc/network@1`, network editor by URL), a drawing, the activity timeline, a nav bar |
+| `dpc-svg` | dpc-gizmos, `gizmo_dpc::package` | the network (`dpc/network@1`, with the network editor), a drawing, the activity timeline, a nav bar |
+| `circuit-fsm` | cmos-gizmos, `schem_gizmo::circuit_fsm` (feature `packages`) | a schematic (`schem/schematic@1`, with schem's editor), the drawing generated from it, the machine (`player/fsm@1`), a nav bar |
 | `dpc` (explorer) | dpc-gizmos, `explorer/` | GPU view |
 
-`schem_gizmo` (cmos-gizmos, `crates/schem-gizmo`) is a component, not a package:
-`SchemDrawing::new(slot)` adds an optional `/schematics/<slot>` block (`schem/schematic@1`, schem's
-editor by URL) and the adaptor `schem/keyed-svg@1` that makes `/views/<slot>` from it. The Studio
-crate adds it to each of its packages. dpc drawings are still made by hand (no network → drawing
+`schem_gizmo` (cmos-gizmos, `crates/schem-gizmo`) also has a component:
+`SchemDrawing::new(slot)` adds an optional `/schematics/<slot>` block (`schem/schematic@1`,
+`.required()` for a package that always draws from one; schem's editor comes with it) and the
+adaptor `schem/keyed-svg@1` that makes `/views/<slot>` from it. The Studio crate adds it to each
+of its packages; `circuit-fsm` is the player's `fsm` (`gizmo_player::package::state_machine`) with
+a required schematic. dpc drawings are still made by hand (no network → drawing
 adaptor yet).
 
 ## Work plan
@@ -426,8 +440,9 @@ adaptor yet).
    - ✓ converting an adapted block into a held value (`package_resolve`);
    - ✓ GPU views of package instances (`package_create_gpu`).
 5. ✓ **Port the existing gizmos** (above): the player engines as packages, with the state-machine
-   editor; schem as `schem/schematic@1` with its editor (by URL) and the adaptor to keyed-svg;
-   dpc-svg with `dpc/network@1` and the network editor (by URL). gizmos' gallery and examples,
+   editor; schem as `schem/schematic@1` with its editor and the adaptor to keyed-svg;
+   dpc-svg with `dpc/network@1` and the network editor (both editors embedded in their crates
+   and served by Studio). gizmos' gallery and examples,
    dpc-gizmos and the blog's figures are instance documents. `gizmo.json`, the plugin crates, the
    old Studio and its engine editors are gone; `package-studio.html` is `studio.html`. schem's
    "Open in Studio →" hands its schematic over as an instance (Studio, above).

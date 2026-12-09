@@ -190,6 +190,10 @@ pub trait Component: Send + Sync {
     fn adaptors(&self) -> Vec<(String, String, Arc<dyn Adaptor>)> {
         Vec::new()
     }
+    /// Editors it brings for its blocks' types.
+    fn editors(&self) -> Vec<crate::Editor> {
+        Vec::new()
+    }
     /// What this component adds to the instance's interface (signals it provides or consumes).
     fn interface(&self, _inst: &Instance, _iface: &mut Interface) {}
     /// Checks that need more than one block (or more than the block's type).
@@ -413,6 +417,10 @@ impl Package {
 }
 
 impl GizmoPackage for Package {
+    fn editors(&self) -> Vec<crate::Editor> {
+        self.components.iter().flat_map(|c| c.editors()).collect()
+    }
+
     fn resolve(&self, inst: &Instance) -> Result<Instance, Vec<Issue>> {
         self.ready(inst).map(|(resolved, _, _)| resolved)
     }
@@ -577,7 +585,11 @@ impl GizmoPackage for Package {
     fn create(&self, inst: &Instance) -> Result<Box<dyn Gizmo>, Vec<Issue>> {
         let (resolved, _, _) = self.ready(inst)?;
         let engine = self.engine.as_ref().ok_or_else(|| {
-            let why = if self.caps.is_some() { "runs only on a WebGPU canvas" } else { "has no engine" };
+            let why = if self.caps.is_some() {
+                "runs only on a WebGPU canvas"
+            } else {
+                "has no engine"
+            };
             vec![Issue::error("", format!("`{}` {why}", self.id))]
         })?;
         engine(&resolved)

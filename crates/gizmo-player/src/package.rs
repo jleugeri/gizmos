@@ -108,8 +108,19 @@ fn create_inspector(inst: &Instance) -> Result<Box<dyn Gizmo>, Vec<gizmo_package
 
 /// `fsm`: a drawing driven by a state machine (buttons, timers, conditions, variables).
 pub fn fsm() -> Package {
-    Package::new("fsm", "State machine", env!("CARGO_PKG_VERSION"))
-        .component(SvgView::new("schema").label("Drawing"))
+    state_machine(Package::new(
+        "fsm",
+        "State machine",
+        env!("CARGO_PKG_VERSION"),
+    ))
+    .with_demo(&fsm_demo().to_string())
+}
+
+/// The parts of `fsm` on package `p`: the drawing (`/views/schema`), a nav bar, the machine
+/// (`/engine`, `player/fsm@1`) and its engine. Another package adds where the drawing comes from
+/// (e.g. a schematic) and a demo.
+pub fn state_machine(p: Package) -> Package {
+    p.component(SvgView::new("schema").label("Drawing"))
         .component(NavBar::new("nav"))
         .block(
             Block::opaque("/engine", FSM, "State machine")
@@ -123,7 +134,6 @@ pub fn fsm() -> Package {
                 issues.push(Issue::error("/engine", e));
             }
         })
-        .with_demo(&fsm_demo().to_string())
         .engine(|inst| {
             let cfg = inst
                 .get("/engine")
@@ -153,7 +163,13 @@ fn fsm_demo() -> serde_json::Value {
     json!({
         "caption": "Raise and lower the inverter's input.",
         "views": { "schema": inverter() },
-        "engine": {
+        "engine": inverter_machine(),
+    })
+}
+
+/// A machine for a CMOS inverter's drawing (SPICE keys): raise and lower `v(x)`.
+pub fn inverter_machine() -> serde_json::Value {
+    json!({
             "initial": "low",
             "transition_s": 0.3,
             "states": {
@@ -170,7 +186,6 @@ fn fsm_demo() -> serde_json::Value {
                     "transitions": { "lower_x": { "to": "low" } }
                 }
             }
-        }
     })
 }
 
@@ -320,9 +335,12 @@ pub fn trace_player() -> Package {
 fn import_trace(v: &serde_json::Value, inst: &Instance) -> Result<serde_json::Value, Vec<Issue>> {
     let r: gizmo_package::AssetRef = serde_json::from_value(v.clone())
         .map_err(|e| vec![Issue::error("/recording", e.to_string())])?;
-    let bytes = inst
-        .asset(&r)
-        .ok_or_else(|| vec![Issue::error("/recording/asset", format!("no file {}", r.asset))])?;
+    let bytes = inst.asset(&r).ok_or_else(|| {
+        vec![Issue::error(
+            "/recording/asset",
+            format!("no file {}", r.asset),
+        )]
+    })?;
     let o: ImportSettings = match inst.get("/import") {
         Some(_) => inst.typed("/import")?,
         None => ImportSettings::default(),
@@ -401,7 +419,11 @@ mod tests {
         for p in [super::fsm(), super::trace_player()] {
             let inst = p.demo().unwrap();
             let issues = p.validate(&inst);
-            assert!(issues.iter().all(|i| !i.is_error()), "{}: {issues:?}", p.manifest().id);
+            assert!(
+                issues.iter().all(|i| !i.is_error()),
+                "{}: {issues:?}",
+                p.manifest().id
+            );
             let files = p.generate(&inst).unwrap().files;
             assert!(files.contains_key("views/nav/controls.json"));
             let mut g = p.create(&inst).unwrap();
@@ -409,8 +431,13 @@ mod tests {
         }
         let p = super::fsm();
         let mut inst = p.demo().unwrap();
-        inst.set("/engine/initial", serde_json::json!("nowhere")).unwrap();
-        assert!(p.validate(&inst).iter().any(|i| i.is_error() && i.at == "/engine"));
+        inst.set("/engine/initial", serde_json::json!("nowhere"))
+            .unwrap();
+        assert!(
+            p.validate(&inst)
+                .iter()
+                .any(|i| i.is_error() && i.at == "/engine")
+        );
     }
 
     #[test]
@@ -421,8 +448,13 @@ mod tests {
             "assets/run.csv".into(),
             b"time,v(x),v(y)\n0,0,1\n1e-9,1,0\n2e-9,0,1\n".to_vec(),
         );
-        inst.set("/recording", serde_json::json!({ "asset": "assets/run.csv" })).unwrap();
-        inst.set("/import", serde_json::json!({ "time_unit": "ns" })).unwrap();
+        inst.set(
+            "/recording",
+            serde_json::json!({ "asset": "assets/run.csv" }),
+        )
+        .unwrap();
+        inst.set("/import", serde_json::json!({ "time_unit": "ns" }))
+            .unwrap();
         inst.set(
             "/trace",
             serde_json::json!({ "adapted": { "by": "player/import@1", "from": "/recording" } }),

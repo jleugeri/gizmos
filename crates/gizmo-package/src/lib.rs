@@ -10,8 +10,12 @@
 //! - `generate`: the files derived from an instance, with their provenance;
 //! - `interface`: what an instance provides and consumes;
 //! - `create`: run an instance.
+//!
+//! A package may also bring editors for its blocks' types ([`Editor`]), which a Studio built with
+//! it serves itself.
 
 mod builder;
+mod editor;
 mod export;
 pub mod instance;
 pub mod interface;
@@ -21,6 +25,7 @@ mod package;
 pub mod types;
 
 pub use builder::{Adaptor, Block, Component, Package, adaptor};
+pub use editor::{Editor, EditorInfo};
 pub use instance::{Adapted, AssetRef, Generated, Instance, Provenance};
 pub use interface::Interface;
 pub use issue::{Issue, Severity};

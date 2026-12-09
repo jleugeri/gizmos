@@ -24,7 +24,7 @@ domain; they ask the package. The design: [docs/packages.md](docs/packages.md).
 | `crates/gizmo-plot` | Instanced WebGPU scatter and segment plotting (`InstancedPlotPass`). |
 | `crates/gizmo-cli` | The native `gizmo` CLI (`new`, `packages`, `validate`, `generate`, `dev`, `bundle`, `studio`, `init --example`, `convert-trace`, `inspect`, `eval`, `render-svg`), also a library: a gizmo's repository builds its own `gizmo` with `gizmo_cli::run_with_packages`. |
 | `crates/site-wasm` | The player packages' module for the gallery (`web/packages/player/`). |
-| `studio/` | Johannes' Studio: the player packages plus schem drawings (cmos-gizmos) and `dpc-svg` (dpc-gizmos), by git; one crate for the hosted Studio's module and the local `gizmo`. `scripts/build-studio.sh [--install]`. A workspace of its own. |
+| `studio/` | Johannes' Studio: the player packages plus schem drawings and `circuit-fsm` (cmos-gizmos) and `dpc-svg` (dpc-gizmos), by git, with their editors (schem's, the dpc network editor); one crate for the hosted Studio's module and the local `gizmo`. `scripts/build-studio.sh [--install]`. A workspace of its own. |
 | `examples/` | Gizmos with engines of their own: `arm2d`, `domain-color`, `wave2d`, `scatter` (WebGPU). See [examples/README.md](examples/README.md). |
 | `integrations/astro/` | `<Gizmo instance=… />` (`Gizmo.astro`), a one-line `data-gizmo-src` figure. |
 | `web/` | `gizmo-host.js` (the page runtime: package instances, the `svg`, `timeline`, `gpu` and `nav` viewers, annotations, see [docs/annotations.md](docs/annotations.md)), `gizmo.css`, `studio.html` (Gizmo Studio, `web/studio/`), the gallery (`index.html`). |

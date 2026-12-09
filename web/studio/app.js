@@ -245,6 +245,11 @@ function editorsFor(block) {
   const list = [];
   if (block.type === 'gizmo/asset@1') list.push({ id: FILE_EDITOR, label: 'File', from: 'Studio' });
   for (const e of PREINSTALLED) if (e.types.includes(block.type)) list.push({ id: e.url, url: e.url, label: e.label, from: 'Studio' });
+  for (const src of S.sources) {
+    for (const e of src.editors || []) {
+      if (e.types.includes(block.type) && !list.some((x) => x.id === e.url)) list.push({ id: e.url, url: e.url, label: e.label, from: src.label });
+    }
+  }
   for (const u of block.suggested_editors || []) if (!list.some((e) => e.id === u)) list.push({ id: u, url: u, label: hostOf(u), from: 'suggested by the package' });
   for (const u of userEditors(block.type)) if (!list.some((e) => e.id === u)) list.push({ id: u, url: u, label: hostOf(u), from: 'added by you' });
   list.push({ id: FORM_EDITOR, label: 'Form', from: 'Studio, from the type’s schema' });
@@ -756,7 +761,6 @@ async function restore() {
 
 async function start() {
   const studioSrc = await addSource(studioPackages, 'Studio');
-  if (!studioSrc) status('This Studio has no compiled-in packages; add one under Packages…');
   // `?package=<url>` adds a package module by URL (e.g. a gizmo repository's published build).
   const pkgParam = new URLSearchParams(location.search).get('package');
   if (pkgParam) {
