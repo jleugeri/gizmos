@@ -16,6 +16,7 @@ pub fn packages() -> Packages {
         ps.add(drawn_by_schem(p));
     }
     ps.add(drawn_by_schem(gizmo_dpc::package::svg_package()));
+    ps.add(schem_gizmo::circuit_fsm());
     ps
 }
 
@@ -29,12 +30,24 @@ mod tests {
     fn packages_fit_together() {
         let ps = packages();
         let ids: Vec<String> = ps.manifests().into_iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["keyframe-inspector", "fsm", "trace-player", "dpc-svg"]);
+        assert_eq!(
+            ids,
+            [
+                "keyframe-inspector",
+                "fsm",
+                "trace-player",
+                "dpc-svg",
+                "circuit-fsm"
+            ]
+        );
         // Every drawing can come from a schematic.
         for m in ps.manifests() {
             let view = m.block("/views/schema").expect("a drawing");
             assert_eq!(view.adaptors[0].id, "schem/keyed-svg@1", "{}", m.id);
         }
+        // The editors of schem and dpc come along.
+        let editors: Vec<&str> = ps.editors().iter().map(|e| e.id).collect();
+        assert_eq!(editors, ["schem", "dpc-network"]);
         // … and every demo is valid.
         for id in ids {
             let p = ps.get(&id).unwrap();

@@ -95,7 +95,7 @@ dependencies = [
 [[package]]
 name = "gizmo-dpc"
 version = "0.1.0"
-source = "git+https://github.com/jleugeri/dpc-gizmos#486735a63185dd3850f872a27cd2740ee06a1e95"
+source = "git+https://github.com/jleugeri/dpc-gizmos#a143e753f70554c25a0025004b28f3362fe63da8"
 dependencies = [
  "gizmo-components",
  "gizmo-core",
@@ -228,20 +228,33 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "schem-gizmo"
 version = "0.5.0"
-source = "git+https://github.com/jleugeri/schem-gizmo#8ba6838c0b555149584276f3315e6ec31e9be9d7"
+source = "git+https://github.com/jleugeri/schem-gizmo#c2c89dd3cc3c9a1c19d0b9357128d41d7627b572"
 dependencies = [
  "gizmo-package",
+ "gizmo-player",
  "schem-layout",
+ "schem-wasm",
  "serde_json",
 ]
 
 [[package]]
 name = "schem-layout"
 version = "0.5.0"
-source = "git+https://github.com/jleugeri/schem-gizmo#8ba6838c0b555149584276f3315e6ec31e9be9d7"
+source = "git+https://github.com/jleugeri/schem-gizmo#c2c89dd3cc3c9a1c19d0b9357128d41d7627b572"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "schem-wasm"
+version = "0.5.0"
+source = "git+https://github.com/jleugeri/schem-gizmo#c2c89dd3cc3c9a1c19d0b9357128d41d7627b572"
+dependencies = [
+ "schem-layout",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

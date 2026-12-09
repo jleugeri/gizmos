@@ -24,8 +24,9 @@ path = "src/main.rs"
 gizmo-package = { path = "../crates/gizmo-package" }
 gizmo-player = { path = "../crates/gizmo-player", features = ["package"] }
 # Packages and components, each from its own repository.
-schem-gizmo = { git = "https://github.com/jleugeri/schem-gizmo" }
-gizmo-dpc = { git = "https://github.com/jleugeri/dpc-gizmos", default-features = false, features = ["package"] }
+# Their editors (`editor`) come along: Studio serves them itself (scripts/build-studio.sh).
+schem-gizmo = { git = "https://github.com/jleugeri/schem-gizmo", features = ["editor", "packages"] }
+gizmo-dpc = { git = "https://github.com/jleugeri/dpc-gizmos", default-features = false, features = ["package", "editor"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gizmo-cli = { path = "../crates/gizmo-cli" }
@@ -38,6 +39,7 @@ gizmo-components = { path = "../crates/gizmo-components" }
 gizmo-core = { path = "../crates/gizmo-core" }
 gizmo-keyframes = { path = "../crates/gizmo-keyframes" }
 gizmo-package = { path = "../crates/gizmo-package" }
+gizmo-player = { path = "../crates/gizmo-player" }
 gizmo-timeline = { path = "../crates/gizmo-timeline" }
 
 # A workspace of its own: building gizmos itself never fetches the other repositories.
