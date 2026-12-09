@@ -317,38 +317,55 @@ impl Gizmo for Arm2dGizmo {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-mod wasm_entry {
-    use gizmo_core::wasm::{GizmoHandle, create_gizmo_with};
-    use wasm_bindgen::prelude::*;
+// The gizmo package (docs/packages.md): its views, a demo instance, and the engine, which runs on
+// a WebGPU canvas.
 
-    use crate::Arm2dGizmo;
-
-    /// Gizmo types this module creates (Gizmo Studio lists them as engines).
-    #[wasm_bindgen]
-    pub fn gizmo_types() -> Vec<String> {
-        vec!["arm2d".to_string()]
-    }
-
-    /// Capabilities JSON without a GPU device.
-    #[wasm_bindgen]
-    pub fn gizmo_capabilities(name: String) -> Option<String> {
-        (name == "arm2d").then(|| Arm2dGizmo::capabilities().to_json())
-    }
-
-    #[wasm_bindgen]
-    pub async fn create_gizmo(
-        name: String,
-        view_id: Option<String>,
-        canvas: Option<web_sys::HtmlCanvasElement>,
-    ) -> Result<GizmoHandle, JsValue> {
-        match (name.as_str(), canvas) {
-            ("arm2d", Some(c)) => {
-                let vid = view_id.unwrap_or_else(|| "main".to_string());
-                create_gizmo_with(vid, c, |gpu| Ok(Box::new(Arm2dGizmo::new(gpu)))).await
-            }
-            ("arm2d", None) => Err(JsValue::from_str("arm2d needs a WebGPU canvas")),
-            (other, _) => Err(JsValue::from_str(&format!("Unknown gizmo '{other}'"))),
-        }
-    }
+/// `arm2d`: Robot arm.
+pub fn package() -> gizmo_package::Package {
+    use gizmo_components::{NavBar, SvgView, gpu};
+    gizmo_package::Package::new("arm2d", "Robot arm", env!("CARGO_PKG_VERSION"))
+        .component(
+            SvgView::new("arm")
+                .label("Arm")
+                .prop("aspect_ratio", "1 / 1"),
+        )
+        .view(
+            gpu("plot")
+                .prop("aspect_ratio", "4 / 3")
+                .prop("xLabel", "t")
+                .prop("xUnit", "s")
+                .prop("yLabel", "θ (deg)"),
+        )
+        .component(NavBar::new("nav"))
+        .with_demo(&demo().to_string())
+        .gpu_engine(
+            |_| Ok(Arm2dGizmo::capabilities()),
+            |_, gpu| Ok(Box::new(Arm2dGizmo::new(gpu))),
+        )
 }
+
+/// The instance `gizmo new` starts from.
+fn demo() -> serde_json::Value {
+    #[allow(unused_mut)]
+    let mut doc = serde_json::json!({
+        "caption": "A two-segment robot arm under PID control. Left: the arm (SVG, Rust-evaluated keyframes); right: a live WebGPU plot of θ₁/θ₂ against their setpoints. Click or drag inside the arm workspace to move the target via inverse kinematics, or zero Kᵢ to watch gravity sag.",
+        "layout": {
+            "columns": "1fr 1fr"
+        }
+    });
+    doc["views"]["arm"] = serde_json::json!({
+        "svg": include_str!("../assets/arm.svg"),
+        "keyframes": serde_json::from_str::<serde_json::Value>(include_str!("../assets/arm.keyframes.json"))
+            .expect("keyframes JSON"),
+    });
+    doc
+}
+
+/// This crate's packages: the one above.
+pub fn packages() -> gizmo_package::Packages {
+    let mut ps = gizmo_package::Packages::new();
+    ps.add(package());
+    ps
+}
+
+gizmo_package::export!(packages);

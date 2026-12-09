@@ -1,0 +1,59 @@
+{
+  "items": [
+    {
+      "id": "sp1",
+      "kind": "input",
+      "label": "Setpoint 1"
+    },
+    {
+      "id": "kp1",
+      "kind": "input",
+      "label": "Kp1"
+    },
+    {
+      "id": "ki1",
+      "kind": "input",
+      "label": "Ki1"
+    },
+    {
+      "id": "kd1",
+      "kind": "input",
+      "label": "Kd1"
+    },
+    {
+      "id": "sp2",
+      "kind": "input",
+      "label": "Setpoint 2"
+    },
+    {
+      "id": "kp2",
+      "kind": "input",
+      "label": "Kp2"
+    },
+    {
+      "id": "ki2",
+      "kind": "input",
+      "label": "Ki2"
+    },
+    {
+      "id": "kd2",
+      "kind": "input",
+      "label": "Kd2"
+    },
+    {
+      "id": "gravity",
+      "kind": "input",
+      "label": "Gravity"
+    },
+    {
+      "id": "disturb",
+      "kind": "action",
+      "label": "Disturb"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Reset"
+    }
+  ]
+}

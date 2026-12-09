@@ -100,6 +100,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -137,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "gizmo-author"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gizmo-keyframes",
  "gizmo-timeline",
@@ -147,21 +153,35 @@ dependencies = [
 
 [[package]]
 name = "gizmo-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gizmo-author",
+ "gizmo-components",
  "gizmo-core",
  "gizmo-keyframes",
- "gizmo-plugin",
- "gizmo-studio",
+ "gizmo-package",
+ "gizmo-player",
  "gizmo-timeline",
  "serde",
  "serde_json",
 ]
 
 [[package]]
+name = "gizmo-components"
+version = "0.5.0"
+dependencies = [
+ "gizmo-author",
+ "gizmo-core",
+ "gizmo-keyframes",
+ "gizmo-package",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gizmo-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bytemuck",
  "js-sys",
@@ -175,37 +195,45 @@ dependencies = [
 
 [[package]]
 name = "gizmo-keyframes"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gizmo-package"
+version = "0.5.0"
+dependencies = [
+ "gizmo-core",
+ "js-sys",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
 name = "gizmo-player"
-version = "0.4.0"
-dependencies = [
- "gizmo-core",
- "gizmo-keyframes",
- "gizmo-plugin",
- "gizmo-timeline",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gizmo-player-studio"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gizmo-author",
- "gizmo-plugin",
+ "gizmo-components",
+ "gizmo-core",
+ "gizmo-keyframes",
+ "gizmo-package",
+ "gizmo-timeline",
+ "schemars",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "gizmo-plot"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bytemuck",
  "gizmo-core",
@@ -213,41 +241,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "gizmo-plugin"
-version = "0.4.0"
-dependencies = [
- "gizmo-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gizmo-studio"
-version = "0.4.0"
-dependencies = [
- "gizmo-author",
- "gizmo-core",
- "gizmo-player",
- "gizmo-player-studio",
- "gizmo-plugin",
- "gizmo-views-studio",
- "serde_json",
- "web-sys",
-]
-
-[[package]]
 name = "gizmo-timeline"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gizmo-views-studio"
-version = "0.4.0"
-dependencies = [
- "gizmo-plugin",
  "serde_json",
 ]
 
@@ -485,6 +482,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ref-cast"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e440fb4e4b4147295338efb76001ab9e4efc0e5839df2c47fc5ac2381d365c3"
+dependencies = [
+ "ref-cast-impl",
+]
+
+[[package]]
+name = "ref-cast-impl"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92ecd8964f8453721699a1ed72037b0db49ce2f5a5138486ee89bed6f67cdf3a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -501,6 +518,31 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "schemars"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
+dependencies = [
+ "dyn-clone",
+ "ref-cast",
+ "schemars_derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "scopeguard"
@@ -539,6 +581,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "serde_json"
 version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -552,14 +605,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "site-wasm"
-version = "0.4.0"
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
 dependencies = [
- "gizmo-core",
+ "itoa",
+ "serde",
+ "serde_core",
+]
+
+[[package]]
+name = "site-wasm"
+version = "0.5.0"
+dependencies = [
+ "gizmo-package",
  "gizmo-player",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]

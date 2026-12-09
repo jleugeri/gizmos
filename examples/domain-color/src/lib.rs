@@ -173,38 +173,42 @@ impl Gizmo for DomainColorGizmo {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-mod wasm_entry {
-    use gizmo_core::wasm::{GizmoHandle, create_gizmo_with};
-    use wasm_bindgen::prelude::*;
+// The gizmo package (docs/packages.md): its views, a demo instance, and the engine, which runs on
+// a WebGPU canvas.
 
-    use crate::DomainColorGizmo;
-
-    /// Gizmo types this module creates (Gizmo Studio lists them as engines).
-    #[wasm_bindgen]
-    pub fn gizmo_types() -> Vec<String> {
-        vec!["domain-color".to_string()]
-    }
-
-    /// Capabilities JSON without a GPU device.
-    #[wasm_bindgen]
-    pub fn gizmo_capabilities(name: String) -> Option<String> {
-        (name == "domain-color").then(|| DomainColorGizmo::capabilities().to_json())
-    }
-
-    #[wasm_bindgen]
-    pub async fn create_gizmo(
-        name: String,
-        view_id: Option<String>,
-        canvas: Option<web_sys::HtmlCanvasElement>,
-    ) -> Result<GizmoHandle, JsValue> {
-        match (name.as_str(), canvas) {
-            ("domain-color", Some(c)) => {
-                let vid = view_id.unwrap_or_else(|| "main".to_string());
-                create_gizmo_with(vid, c, |gpu| Ok(Box::new(DomainColorGizmo::new(gpu)))).await
-            }
-            ("domain-color", None) => Err(JsValue::from_str("domain-color needs a WebGPU canvas")),
-            (other, _) => Err(JsValue::from_str(&format!("Unknown gizmo '{other}'"))),
-        }
-    }
+/// `domain-color`: Domain coloring.
+pub fn package() -> gizmo_package::Package {
+    use gizmo_components::{NavBar, gpu};
+    gizmo_package::Package::new("domain-color", "Domain coloring", env!("CARGO_PKG_VERSION"))
+        .view(
+            gpu("main")
+                .prop("aspect_ratio", "16 / 10")
+                .prop("xLabel", "Re(z)")
+                .prop("yLabel", "Im(z)")
+                .prop("zoom", true),
+        )
+        .component(NavBar::new("nav"))
+        .with_demo(&demo().to_string())
+        .gpu_engine(
+            |_| Ok(DomainColorGizmo::capabilities()),
+            |_, gpu| Ok(Box::new(DomainColorGizmo::new(gpu))),
+        )
 }
+
+/// The instance `gizmo new` starts from.
+fn demo() -> serde_json::Value {
+    #[allow(unused_mut)]
+    let mut doc = serde_json::json!({
+        "caption": "Complex domain coloring: hue encodes arg f(z), brightness log|f(z)|. Drag to move pole p₁ (white ring); scroll to zoom around the cursor."
+    });
+    doc
+}
+
+/// This crate's packages: the one above.
+pub fn packages() -> gizmo_package::Packages {
+    let mut ps = gizmo_package::Packages::new();
+    ps.add(package());
+    ps
+}
+
+gizmo_package::export!(packages);

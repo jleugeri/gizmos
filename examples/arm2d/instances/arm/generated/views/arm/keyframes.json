@@ -1,0 +1,264 @@
+{
+  "base": {
+    "elbow.transform": {
+      "px": 0,
+      "py": 0,
+      "rot": 0,
+      "sx": 1,
+      "sy": 1,
+      "tx": 100,
+      "ty": 0
+    },
+    "link1-body.stroke": [
+      0.22,
+      0.74,
+      0.97,
+      1.0
+    ],
+    "link1-glow.opacity": 0.0,
+    "link1-glow.stroke": [
+      0.22,
+      0.74,
+      0.97,
+      1.0
+    ],
+    "link2-body.stroke": [
+      0.65,
+      0.55,
+      0.98,
+      1.0
+    ],
+    "link2-glow.opacity": 0.0,
+    "link2-glow.stroke": [
+      0.65,
+      0.55,
+      0.98,
+      1.0
+    ],
+    "shoulder.transform": {
+      "px": 0,
+      "py": 0,
+      "rot": 0,
+      "sx": 1,
+      "sy": 1,
+      "tx": 200,
+      "ty": 200
+    },
+    "target-elbow.transform": {
+      "px": 0,
+      "py": 0,
+      "rot": 0,
+      "sx": 1,
+      "sy": 1,
+      "tx": 100,
+      "ty": 0
+    },
+    "target-shoulder.transform": {
+      "px": 0,
+      "py": 0,
+      "rot": 0,
+      "sx": 1,
+      "sy": 1,
+      "tx": 200,
+      "ty": 200
+    }
+  },
+  "keys": {
+    "effort1": [
+      {
+        "coord": 0.0,
+        "name": "idle",
+        "values": {
+          "link1-body.stroke": [
+            0.22,
+            0.74,
+            0.97,
+            1.0
+          ],
+          "link1-glow.opacity": 0.0,
+          "link1-glow.stroke": [
+            0.22,
+            0.74,
+            0.97,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "peak",
+        "values": {
+          "link1-body.stroke": [
+            0.98,
+            0.57,
+            0.24,
+            1.0
+          ],
+          "link1-glow.opacity": 0.85,
+          "link1-glow.stroke": [
+            0.98,
+            0.57,
+            0.24,
+            1.0
+          ]
+        }
+      }
+    ],
+    "effort2": [
+      {
+        "coord": 0.0,
+        "name": "idle",
+        "values": {
+          "link2-body.stroke": [
+            0.65,
+            0.55,
+            0.98,
+            1.0
+          ],
+          "link2-glow.opacity": 0.0,
+          "link2-glow.stroke": [
+            0.65,
+            0.55,
+            0.98,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "peak",
+        "values": {
+          "link2-body.stroke": [
+            0.96,
+            0.25,
+            0.37,
+            1.0
+          ],
+          "link2-glow.opacity": 0.85,
+          "link2-glow.stroke": [
+            0.96,
+            0.25,
+            0.37,
+            1.0
+          ]
+        }
+      }
+    ],
+    "elbow": [
+      {
+        "coord": -180,
+        "name": "neg180",
+        "values": {
+          "elbow.transform": {
+            "rot": 180
+          }
+        }
+      },
+      {
+        "coord": 0,
+        "name": "zero",
+        "values": {
+          "elbow.transform": {
+            "rot": 0
+          }
+        }
+      },
+      {
+        "coord": 180,
+        "name": "pos180",
+        "values": {
+          "elbow.transform": {
+            "rot": -180
+          }
+        }
+      }
+    ],
+    "shoulder": [
+      {
+        "coord": -180,
+        "name": "neg180",
+        "values": {
+          "shoulder.transform": {
+            "rot": 180
+          }
+        }
+      },
+      {
+        "coord": 0,
+        "name": "zero",
+        "values": {
+          "shoulder.transform": {
+            "rot": 0
+          }
+        }
+      },
+      {
+        "coord": 180,
+        "name": "pos180",
+        "values": {
+          "shoulder.transform": {
+            "rot": -180
+          }
+        }
+      }
+    ],
+    "target_elbow": [
+      {
+        "coord": -180,
+        "name": "neg180",
+        "values": {
+          "target-elbow.transform": {
+            "rot": 180
+          }
+        }
+      },
+      {
+        "coord": 0,
+        "name": "zero",
+        "values": {
+          "target-elbow.transform": {
+            "rot": 0
+          }
+        }
+      },
+      {
+        "coord": 180,
+        "name": "pos180",
+        "values": {
+          "target-elbow.transform": {
+            "rot": -180
+          }
+        }
+      }
+    ],
+    "target_shoulder": [
+      {
+        "coord": -180,
+        "name": "neg180",
+        "values": {
+          "target-shoulder.transform": {
+            "rot": 180
+          }
+        }
+      },
+      {
+        "coord": 0,
+        "name": "zero",
+        "values": {
+          "target-shoulder.transform": {
+            "rot": 0
+          }
+        }
+      },
+      {
+        "coord": 180,
+        "name": "pos180",
+        "values": {
+          "target-shoulder.transform": {
+            "rot": -180
+          }
+        }
+      }
+    ]
+  }
+}

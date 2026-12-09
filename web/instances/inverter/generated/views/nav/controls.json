@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "id": "i(Mp:d)",
+      "kind": "input",
+      "label": "i(Mp:d)"
+    },
+    {
+      "id": "state(Mn:switch)",
+      "kind": "input",
+      "label": "Mn switch"
+    },
+    {
+      "id": "v(x)",
+      "kind": "input",
+      "label": "v(x)"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Reset"
+    }
+  ]
+}

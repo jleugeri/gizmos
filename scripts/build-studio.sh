@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Build the Studio in studio/ (gizmos' plugins plus the ones it lists):
-#   - its WASM module (Studio backend + every plugin engine) → web/engines/studio/pkg/
-#   - the plugins' UI files                                   → web/studio/plugins/
-#   - with --install: the native `gizmo` with the same plugins → ~/.cargo/bin/gizmo
+# Build the Studio in studio/ (the gizmo packages it has built in):
+#   - its WASM module                                   → web/engines/studio/pkg/
+#   - with --install: the native `gizmo` with the same packages → ~/.cargo/bin/gizmo
 # web/ is then the whole site: the gallery and Studio (Pages serves it; `gizmo studio` too).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/studio"
-# Fetch the plugin repositories with the git CLI (your ssh keys / credential helper).
+# Fetch the other repositories with the git CLI (your ssh keys / credential helper).
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
 
 out="$ROOT/web/engines/studio/pkg"
@@ -21,9 +20,6 @@ if command -v wasm-opt >/dev/null; then
     -o "$out/gizmo_studio_bg.wasm" "$out/gizmo_studio_bg.wasm"
 fi
 echo "    $(du -h "$out/gizmo_studio_bg.wasm" | cut -f1)"
-
-echo "==> Plugin UI files -> web/studio/plugins"
-cargo run -q --bin gizmo -- export-plugins "$ROOT/web/studio/plugins"
 
 if [ "${1:-}" = "--install" ]; then
   echo "==> Installing gizmo"

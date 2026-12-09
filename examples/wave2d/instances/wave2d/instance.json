@@ -1,0 +1,4 @@
+{
+  "caption": "A damped 2D wave equation on a 256×160 ping-pong WebGPU compute grid (9-point isotropic Laplacian). Click or drag to inject Gaussian disturbances.",
+  "gizmo": "wave2d@0.1.0"
+}

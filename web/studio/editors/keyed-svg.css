@@ -1,0 +1,29 @@
+:root { color-scheme: light dark; --bd: #cbd5e1; --dim: #64748b; --err: #dc2626; --warn: #d97706; --sel: #2563eb; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+button { font: inherit; padding: 2px 8px; }
+input, textarea { font: inherit; }
+textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
+.ks-bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--bd); }
+.ks-dim { color: var(--dim); }
+.ks-right { margin-left: auto; font-family: ui-monospace, monospace; }
+.ks-main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); min-height: 0; }
+.ks-drawing { padding: 12px; overflow: auto; border-right: 1px solid var(--bd); display: flex; align-items: center; justify-content: center; }
+.ks-svg { width: 100%; }
+.ks-svg svg { width: 100%; height: auto; max-height: 70vh; }
+.ks-svg [id]:hover { outline: 1px dashed var(--sel); }
+.ks-keys { overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ks-head { display: flex; justify-content: space-between; align-items: center; }
+.ks-key { border: 1px solid var(--bd); border-radius: 6px; padding: 6px; }
+.ks-key.ks-bad, .ks-stop.ks-bad { border-color: var(--err); }
+.ks-key-head { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.ks-key-head input { flex: 1; font-weight: 600; }
+.ks-stop { display: grid; grid-template-columns: 1fr 70px auto auto; gap: 4px; align-items: start; border: 1px solid transparent; border-radius: 4px; padding: 2px; }
+.ks-stop.ks-on { border-color: var(--sel); }
+.ks-stop textarea { grid-column: 1 / -1; }
+.ks-adv summary { cursor: pointer; color: var(--dim); }
+.ks-issues { border-top: 1px solid var(--bd); padding: 4px 8px; max-height: 25vh; overflow: auto; }
+.ks-issues:empty { display: none; }
+.ks-issue.error { color: var(--err); }
+.ks-issue.warning { color: var(--warn); }
+.ks-note { color: var(--dim); padding: 24px; text-align: center; }

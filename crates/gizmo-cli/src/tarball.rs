@@ -45,7 +45,8 @@ pub fn write(entries: &[Entry]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Unpack the regular files of a tar archive.
+/// Unpack the regular files of a tar archive (the tests read back what `write` made).
+#[cfg(test)]
 pub fn read(bytes: &[u8]) -> Vec<Entry> {
     let field = |b: &[u8]| {
         let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());

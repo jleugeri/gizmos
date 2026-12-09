@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "id": "pause",
+      "kind": "action",
+      "label": "Pause"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Reset"
+    },
+    {
+      "id": "prev_marker",
+      "kind": "action",
+      "label": "Prev Marker"
+    },
+    {
+      "id": "next_marker",
+      "kind": "action",
+      "label": "Next Marker"
+    },
+    {
+      "id": "stop_at_markers",
+      "kind": "input",
+      "label": "Stop at markers"
+    },
+    {
+      "id": "play_speed",
+      "kind": "input",
+      "label": "Speed"
+    },
+    {
+      "id": "caption",
+      "kind": "output",
+      "label": "Caption"
+    }
+  ]
+}

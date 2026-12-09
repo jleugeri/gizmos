@@ -1,0 +1,25 @@
+[package]
+name = "gizmo-package"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The gizmo package contract: what a compiled gizmo tells Studio (docs/packages.md)"
+
+[features]
+# GPU engines (`Package::gpu_engine`, `package_create_gpu`): WebGPU canvases.
+gpu = ["gizmo-core/gpu"]
+
+[dependencies]
+gizmo-core = { path = "../gizmo-core", default-features = false }
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error = "0.1"
+
+# `export!` builds on these in a package's WASM module.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gizmo-core = { path = "../gizmo-core", default-features = false, features = ["wasm"] }
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = ["HtmlCanvasElement"] }

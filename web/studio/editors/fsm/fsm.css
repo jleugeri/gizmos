@@ -1,0 +1,159 @@
+/* The state-machine editor (rules from the old Studio stylesheet). */
+@import url("../../../gizmo.css");
+
+.studio-btn-row {
+  display: flex;
+  gap: 4px;
+}
+.studio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--gizmo-muted);
+}
+.studio-badge {
+  font-family: var(--gizmo-mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--gizmo-border);
+  background: var(--gizmo-bg);
+}
+.studio-hint {
+  font-size: 12px;
+  color: var(--gizmo-muted);
+}
+.studio-json-small {
+  width: 100%;
+  min-height: 70px;
+  font-family: var(--gizmo-mono);
+  font-size: 11.5px;
+  padding: 6px;
+  border: 1px solid var(--gizmo-border);
+  border-radius: 6px;
+  background: var(--gizmo-bg);
+  color: var(--gizmo-text);
+}
+.studio-json-small.err {
+  border-color: #dc2626;
+}
+.studio-table {
+  display: grid;
+  gap: 3px 4px;
+  align-items: center;
+  font-size: 12px;
+}
+.studio-table button {
+  padding: 1px 6px !important;
+}
+.studio-th {
+  font-size: 11px;
+  color: var(--gizmo-muted);
+  white-space: nowrap;
+}
+.studio-table-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.studio-sub > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.studio-table input[type="number"] {
+  -moz-appearance: textfield;
+}
+.studio-table input[type="number"]::-webkit-inner-spin-button,
+.studio-table input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.studio-row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.studio-row2 > .studio-field {
+  min-width: 0;
+}
+.studio-state {
+  border: 1px solid var(--gizmo-border);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.studio-state[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.studio-state > summary code {
+  color: var(--gizmo-muted);
+  font-size: 11px;
+}
+.studio-state-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--gizmo-border);
+  vertical-align: middle;
+}
+.studio-state.live {
+  border-color: var(--gizmo-accent);
+}
+.studio-state.live .studio-state-dot {
+  background: var(--gizmo-accent);
+}
+.studio-fsm-graph {
+  border: 1px solid var(--gizmo-border);
+  border-radius: 8px;
+  background: var(--gizmo-bg);
+  padding: 4px;
+  overflow-x: auto;
+}
+.studio-fsm-svg { display: block; font-family: system-ui, sans-serif; }
+.studio-fsm-svg .fsm-arrowhead { fill: var(--gizmo-muted); }
+.studio-fsm-svg .fsm-edge { fill: none; stroke: var(--gizmo-muted); stroke-width: 1.3; }
+.studio-fsm-svg .fsm-edge.after { stroke-dasharray: 5 3; stroke: #2563eb; }
+.studio-fsm-svg .fsm-edge.always { stroke-dasharray: 1.5 3; stroke: #9333ea; }
+.studio-fsm-svg .fsm-edge.broken { stroke: #dc2626; }
+.studio-fsm-svg .fsm-edge-label {
+  font-size: 10px;
+  fill: var(--gizmo-text);
+  paint-order: stroke;
+  stroke: var(--gizmo-bg);
+  stroke-width: 3px;
+}
+.studio-fsm-svg .fsm-edge-label.after { fill: #2563eb; }
+.studio-fsm-svg .fsm-edge-label.always { fill: #9333ea; }
+.studio-fsm-svg .fsm-node { cursor: pointer; }
+.studio-fsm-svg .fsm-node rect { fill: var(--gizmo-surface); stroke: var(--gizmo-border); stroke-width: 1.3; }
+.studio-fsm-svg .fsm-node.initial rect { stroke: var(--gizmo-text); stroke-width: 1.8; }
+.studio-fsm-svg .fsm-node.unreachable rect { stroke-dasharray: 4 3; opacity: 0.7; }
+.studio-fsm-svg .fsm-node:hover rect { stroke: var(--gizmo-accent); }
+.studio-fsm-svg .fsm-node.live rect { fill: var(--gizmo-accent); stroke: var(--gizmo-accent); }
+.studio-fsm-svg .fsm-node.live text { fill: #fff; }
+.studio-fsm-svg .fsm-node-label { font-size: 12px; font-weight: 600; fill: var(--gizmo-text); }
+.studio-fsm-svg .fsm-node-id { font-size: 9.5px; font-family: var(--gizmo-mono); fill: var(--gizmo-muted); }
+.studio-table input.err {
+  border-color: #dc2626;
+  background: color-mix(in srgb, #dc2626 8%, var(--gizmo-bg));
+}
+.studio-cell-pair {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.studio-cell-pair select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.studio-cell-pair .studio-secs {
+  flex: 0 0 52px;
+  width: 52px;
+}

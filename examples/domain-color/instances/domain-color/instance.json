@@ -1,0 +1,4 @@
+{
+  "caption": "Complex domain coloring: hue encodes arg f(z), brightness log|f(z)|. Drag to move pole p₁ (white ring); scroll to zoom around the cursor.",
+  "gizmo": "domain-color@0.1.0"
+}

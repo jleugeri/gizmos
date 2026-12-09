@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "id": "preset",
+      "kind": "input",
+      "label": "Function"
+    },
+    {
+      "id": "contours",
+      "kind": "input",
+      "label": "Contours"
+    },
+    {
+      "id": "orbit_speed",
+      "kind": "input",
+      "label": "Orbit"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Reset"
+    }
+  ]
+}

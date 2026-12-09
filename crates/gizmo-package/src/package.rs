@@ -1,0 +1,180 @@
+//! The contract a compiled gizmo exposes, and a set of packages in one module.
+
+use std::collections::BTreeMap;
+
+use gizmo_core::Gizmo;
+use serde_json::Value;
+
+use crate::{Generated, Instance, Interface, Issue, Manifest};
+
+/// A gizmo package: one gizmo, described to Studio. Implement it directly, or build one from
+/// components with [`crate::Package`].
+pub trait GizmoPackage: Send + Sync {
+    /// The blocks of an instance, their types and editors, and the views.
+    fn manifest(&self) -> Manifest;
+
+    /// The instance a new session starts from.
+    fn demo(&self) -> Option<Instance> {
+        None
+    }
+
+    /// Problems in `inst`, each at a JSON Pointer.
+    fn validate(&self, inst: &Instance) -> Vec<Issue>;
+
+    /// The files derived from `inst` (adapted blocks, drawings, keyframes), with provenance.
+    fn generate(&self, inst: &Instance) -> Result<Generated, Vec<Issue>>;
+
+    /// What `inst` provides and consumes.
+    fn interface(&self, inst: &Instance) -> Result<Interface, Vec<Issue>>;
+
+    /// `inst` with its adapted blocks filled in (what the engine and components see). Studio
+    /// uses it to turn an adapted block into a held copy.
+    fn resolve(&self, inst: &Instance) -> Result<Instance, Vec<Issue>> {
+        Ok(inst.clone())
+    }
+
+    /// Run `inst` (an engine without a GPU).
+    fn create(&self, inst: &Instance) -> Result<Box<dyn Gizmo>, Vec<Issue>>;
+
+    /// Run `inst` with a WebGPU canvas (`gpu` feature); engines that need no GPU ignore it.
+    #[cfg(feature = "gpu")]
+    fn create_gpu(
+        &self,
+        inst: &Instance,
+        _gpu: &gizmo_core::GpuContext,
+    ) -> Result<Box<dyn Gizmo>, Vec<Issue>> {
+        self.create(inst)
+    }
+}
+
+/// The packages of one module (one for an uploaded gizmo, several for a Studio). The exported
+/// functions (see [`crate::export`]) and the native `gizmo` go through this.
+#[derive(Default)]
+pub struct Packages {
+    packages: Vec<Box<dyn GizmoPackage>>,
+}
+
+impl Packages {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a package; panics if one with the same id is already there.
+    pub fn add(&mut self, p: impl GizmoPackage + 'static) -> &mut Self {
+        let id = p.manifest().id;
+        assert!(self.get(&id).is_none(), "package `{id}` added twice");
+        self.packages.push(Box::new(p));
+        self
+    }
+
+    pub fn get(&self, id: &str) -> Option<&dyn GizmoPackage> {
+        self.packages
+            .iter()
+            .find(|p| p.manifest().id == id)
+            .map(|p| p.as_ref())
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &dyn GizmoPackage> {
+        self.packages.iter().map(|p| p.as_ref())
+    }
+
+    pub fn manifests(&self) -> Vec<Manifest> {
+        self.iter().map(|p| p.manifest()).collect()
+    }
+
+    fn package(&self, id: &str) -> Result<&dyn GizmoPackage, Vec<Issue>> {
+        self.get(id)
+            .ok_or_else(|| vec![Issue::error("/gizmo", format!("no package `{id}` here"))])
+    }
+
+    /// The package `inst` names in its `gizmo` field.
+    pub fn for_instance(&self, inst: &Instance) -> Result<&dyn GizmoPackage, Vec<Issue>> {
+        let (id, _) = inst.package().ok_or_else(|| {
+            vec![Issue::error(
+                "/gizmo",
+                "expected `\"gizmo\": \"<package>@<version>\"`",
+            )]
+        })?;
+        self.package(id)
+    }
+
+    // JSON-level entry points (shared by the WASM exports and the native CLI) -----------------
+
+    pub fn manifests_json(&self) -> String {
+        serde_json::to_string(&self.manifests()).expect("manifests serialize")
+    }
+
+    pub fn demo_json(&self, id: &str) -> Option<String> {
+        self.get(id)?.demo().map(|i| i.doc.to_string())
+    }
+
+    /// Issues as JSON (an empty list when the instance is fine).
+    pub fn validate_json(&self, id: &str, inst: &Instance) -> String {
+        let issues = match self.package(id) {
+            Ok(p) => p.validate(inst),
+            Err(e) => e,
+        };
+        issues_json(&issues)
+    }
+
+    /// Generated files (with `provenance.json`), or the issues as JSON.
+    pub fn generate(&self, id: &str, inst: &Instance) -> Result<BTreeMap<String, Vec<u8>>, String> {
+        self.package(id)
+            .and_then(|p| p.generate(inst))
+            .map(Generated::into_files)
+            .map_err(|e| issues_json(&e))
+    }
+
+    /// The interface as JSON, or the issues as JSON.
+    pub fn interface_json(&self, id: &str, inst: &Instance) -> Result<String, String> {
+        self.package(id)
+            .and_then(|p| p.interface(inst))
+            .map(|i| serde_json::to_string(&i).expect("interface serializes"))
+            .map_err(|e| issues_json(&e))
+    }
+
+    /// The resolved instance document (JSON text).
+    pub fn resolve_json(&self, id: &str, inst: &Instance) -> Result<String, String> {
+        self.package(id)
+            .and_then(|p| p.resolve(inst))
+            .map(|r| r.doc.to_string())
+            .map_err(|e| issues_json(&e))
+    }
+
+    pub fn create(&self, id: &str, inst: &Instance) -> Result<Box<dyn Gizmo>, String> {
+        self.package(id)
+            .and_then(|p| p.create(inst))
+            .map_err(|e| issues_json(&e))
+    }
+
+    #[cfg(feature = "gpu")]
+    pub fn create_gpu(
+        &self,
+        id: &str,
+        inst: &Instance,
+        gpu: &gizmo_core::GpuContext,
+    ) -> Result<Box<dyn Gizmo>, String> {
+        self.package(id)
+            .and_then(|p| p.create_gpu(inst, gpu))
+            .map_err(|e| issues_json(&e))
+    }
+}
+
+/// Issues as a JSON array.
+pub fn issues_json(issues: &[Issue]) -> String {
+    serde_json::to_string(issues).expect("issues serialize")
+}
+
+/// An instance from a document's JSON text and its assets.
+pub fn instance_from(
+    doc_json: &str,
+    assets: BTreeMap<String, Vec<u8>>,
+) -> Result<Instance, String> {
+    let doc: Value = serde_json::from_str(doc_json).map_err(|e| {
+        issues_json(&[Issue::error(
+            "",
+            format!("instance document is not JSON: {e}"),
+        )])
+    })?;
+    Ok(Instance { doc, assets })
+}

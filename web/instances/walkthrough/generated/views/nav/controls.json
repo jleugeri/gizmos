@@ -1,0 +1,34 @@
+{
+  "items": [
+    {
+      "id": "step",
+      "kind": "input",
+      "label": "Step"
+    },
+    {
+      "id": "prev_step",
+      "kind": "action",
+      "label": "Prev"
+    },
+    {
+      "id": "next_step",
+      "kind": "action",
+      "label": "Next"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Reset"
+    },
+    {
+      "id": "caption",
+      "kind": "output",
+      "label": "Caption"
+    },
+    {
+      "id": "state",
+      "kind": "output",
+      "label": "State"
+    }
+  ]
+}

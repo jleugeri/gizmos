@@ -1,22 +1,20 @@
-//! The `gizmo` CLI as a library, so a composing crate can build its own `gizmo` with more plugins:
+//! The `gizmo` CLI as a library. A gizmo's repository builds its own `gizmo` with its packages
+//! compiled in (`src/bin/gizmo.rs`, see docs/packages.md):
 //!
 //! ```ignore
 //! fn main() -> std::process::ExitCode {
-//!     let mut reg = gizmo_studio::builtin_registry();
-//!     reg.register(my_editor::MyEditor);
-//!     gizmo_cli::run_with(reg)
+//!     gizmo_cli::run_with_packages(my_gizmo::packages())
 //! }
 //! ```
 //!
-//! `gizmo generate`, `validate`, `studio`, `dev`, `bundle` and `export-plugins` then use that
-//! registry; `gizmo studio` serves the Studio web files of the gizmos checkout this crate was built
-//! from (or `--web <dir>`).
+//! Any `gizmo` run on such a repository hands `new`, `packages`, `validate`, `generate`, `dev` and
+//! `bundle` to that one. `gizmo studio` serves the Studio web files of the gizmos checkout this
+//! crate was built from (or `--web <dir>`).
 
 mod cli;
 mod dev;
 mod examples;
-mod project;
-mod sources;
+mod packages;
 mod studio;
 mod tarball;
 mod validate;
@@ -25,15 +23,16 @@ use gizmo_author::{eval, svg_xml, trace_convert};
 
 use std::process::ExitCode;
 
-use gizmo_plugin::Registry;
+use gizmo_package::Packages;
 
-/// Run `gizmo` (process arguments) with gizmos' built-in plugins.
+/// Run `gizmo` (process arguments) without packages of its own.
 pub fn run() -> ExitCode {
     cli::run()
 }
 
-/// Run `gizmo` (process arguments) with `plugins` instead of the built-in set.
-pub fn run_with(plugins: Registry) -> ExitCode {
-    sources::set_plugins(plugins);
+/// Run `gizmo` with `packages` compiled in: a gizmo's own `gizmo` (`src/bin/gizmo.rs`), or a
+/// Studio's. `validate`, `generate`, `new`, `dev` and `bundle` then work on their instances.
+pub fn run_with_packages(packages: Packages) -> ExitCode {
+    packages::set_packages(packages);
     cli::run()
 }

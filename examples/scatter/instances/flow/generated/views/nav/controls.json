@@ -1,0 +1,29 @@
+{
+  "items": [
+    {
+      "id": "system",
+      "kind": "input",
+      "label": "System"
+    },
+    {
+      "id": "param_a",
+      "kind": "input",
+      "label": "Control ρ / γ / μ"
+    },
+    {
+      "id": "speed",
+      "kind": "input",
+      "label": "Speed"
+    },
+    {
+      "id": "point_size",
+      "kind": "input",
+      "label": "Point px"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Reset"
+    }
+  ]
+}

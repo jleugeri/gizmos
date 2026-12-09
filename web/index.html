@@ -25,146 +25,35 @@
   <h1>Gizmos</h1>
   <p class="lead">
     Interactive figures from a Rust/WebAssembly engine, an SVG drawing with Rust-evaluated keyframes,
-    plots and WebGPU canvases, and a control bar. The figures below use gizmos' built-in, data-driven
-    engines; the examples at the end each bring an engine of their own.
-    See also <a href="studio.html">Gizmo Studio</a> (preview, configure, upload custom WASM engines, and export bundles).
+    plots and WebGPU canvases, and a control bar. The figures below are instances of gizmos' player
+    packages (<code>instances/</code>, made in <a href="studio.html">Gizmo Studio</a>); the examples
+    at the end each bring an engine of their own.
   </p>
 
-  <h2 id="inspector">1. Animated Schematic Inspector (<code>keyframe-inspector</code> + CMOS Inverter)</h2>
-  <script type="application/json" data-gizmo="keyframe-inspector#inv">
-  {
-    "wasm": "engines/player/pkg/site_wasm.js",
-    "config": {
-      "labels": {
-        "v(x)": "v(x)",
-        "i(Mp:d)": "i(Mp:d)",
-        "state(Mn:switch)": "Mn switch"
-      },
-      "units": { "v(x)": "V", "i(Mp:d)": "mA" }
-    },
-    "views": {
-      "schema": { "kind": "svg", "svg": "assets/cmos-inverter.svg", "keyframes": "assets/cmos-inverter.keyframes.json" },
-      "nav":    { "kind": "nav" }
-    }
-  }
-  </script>
-  <figure class="gizmo">
-    <div
-      class="gizmo-panel"
-      style="max-width: 420px; margin: 0 auto; aspect-ratio: 420 / 280; background: #ffffff; border: 1px solid var(--gizmo-border);"
-      data-gizmo="keyframe-inspector#inv"
-      data-view="schema"
-    ></div>
-    <div data-gizmo="keyframe-inspector#inv" data-view="nav"></div>
-    <figcaption>
-      Zero-code schematic animation via <code>keyframe-inspector</code>: inspects <code>cmos-inverter.keyframes.json</code>, exposes every non-<code>:phase</code> signal as a slider, and automatically animates marching current dashes (<code>i(Mp:d):phase</code>).
-    </figcaption>
-  </figure>
+  <h2 id="inspector">1. Animated schematic inspector (<code>keyframe-inspector</code>)</h2>
+  <figure class="gizmo" style="max-width: 460px; margin-inline: auto" data-gizmo-src="instances/inverter/" data-package="packages/player/package.js"></figure>
 
-  <h2 id="fsm">2. Protocol Sequence FSM &amp; Plain-HTML <code>nav</code> Viewer</h2>
-  <script type="application/json" data-gizmo="fsm#proto">
-  {
-    "wasm": "engines/player/pkg/site_wasm.js",
-    "config": "assets/dpc-protocol.fsm.json",
-    "views": {
-      "schema": { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
-      "nav":    { "kind": "nav" }
-    }
-  }
-  </script>
-  <figure class="gizmo">
-    <div
-      class="gizmo-panel"
-      style="max-width: 260px; margin: 0 auto; aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
-      data-gizmo="fsm#proto"
-      data-view="schema"
-    ></div>
-    <div class="gizmo-controls" data-gizmo="fsm#proto" data-view="nav">
-      <button type="button" data-action="pulse_a">Pulse A (a₁+a₂)</button>
-      <button type="button" data-action="pulse_b">Pulse B (b₁+b₂)</button>
-      <button type="button" data-action="pulse_c">Pulse C (c₁+c₂)</button>
-      <button type="button" data-action="reset">Reset</button>
-      <button type="button" data-action="pause" title="Intentionally unsupported by FSM">Pause</button>
-      <span class="gizmo-nav-readout" data-readout="state"></span>
-      <span class="gizmo-nav-caption" data-readout="caption"></span>
-    </div>
-    <figcaption>
-      State-machine protocol illustration using a plain-HTML <code>nav</code> viewer: only transitions valid in the current state are enabled, and the unsupported <code>Pause</code> button is automatically disabled via <code>capabilities_json()</code>.
-    </figcaption>
-  </figure>
+  <h2 id="fsm">2. Protocol state machine with a page-authored control bar (<code>fsm</code>)</h2>
+  <figure class="gizmo" style="max-width: 300px; margin-inline: auto" data-gizmo-src="instances/protocol/" data-package="packages/player/package.js"></figure>
 
-  <h2 id="trace">3. Pre-Recorded SPICE Trace with Pause-Frame Captions (<code>trace-player</code>)</h2>
-  <script type="application/json" data-gizmo="trace-player#cmos">
-  {
-    "wasm": "engines/player/pkg/site_wasm.js",
-    "config": "assets/cmos-inverter.trace.json",
-    "views": {
-      "schema":   { "kind": "svg", "svg": "assets/cmos-inverter.svg", "keyframes": "assets/cmos-inverter.keyframes.json" },
-      "activity": { "kind": "timeline" },
-      "nav": {
-        "kind": "nav",
-        "items": ["pause", "reset", "prev_marker", "next_marker", "stop_at_markers", "play_speed", "time_readout", "caption"]
-      }
-    }
-  }
-  </script>
-  <figure class="gizmo">
-    <div class="gizmo-panels" style="grid-template-columns: minmax(220px, 320fr) minmax(280px, 460fr);">
-      <div
-        class="gizmo-panel"
-        style="aspect-ratio: 420 / 280; background: #ffffff; border: 1px solid var(--gizmo-border);"
-        data-gizmo="trace-player#cmos"
-        data-view="schema"
-      ></div>
-      <div
-        class="gizmo-panel"
-        style="aspect-ratio: 460 / 280; background: #ffffff; border: 1px solid var(--gizmo-border);"
-        data-gizmo="trace-player#cmos"
-        data-view="activity"
-      ></div>
-    </div>
-    <div data-gizmo="trace-player#cmos" data-view="nav"></div>
-    <figcaption>
-      Pre-recorded waveform playback via <code>trace-player</code>: read-only <code>activity</code> timeline with captioned <code>StopMarker</code> pause-frames driving the CMOS inverter schematic and current-flow dashes.
-    </figcaption>
-  </figure>
+  <h2 id="trace">3. Recorded SPICE trace with captioned pause frames (<code>trace-player</code>)</h2>
+  <figure class="gizmo" data-gizmo-src="instances/cmos-trace/" data-package="packages/player/package.js"></figure>
 
-  <h2 id="stepper">4. Step-by-Step Keyframe Walkthrough (<code>stepper</code>)</h2>
-  <script type="application/json" data-gizmo="stepper#dpc">
-  {
-    "wasm": "engines/player/pkg/site_wasm.js",
-    "config": "assets/dpc-steps.json",
-    "views": {
-      "schema": { "kind": "svg", "svg": "assets/dpc-neuron.svg", "keyframes": "assets/dpc-neuron.keyframes.json" },
-      "nav":    { "kind": "nav" }
-    }
-  }
-  </script>
-  <figure class="gizmo">
-    <div
-      class="gizmo-panel"
-      style="max-width: 260px; margin: 0 auto; aspect-ratio: 220 / 380; background: #ffffff; border: 1px solid var(--gizmo-border);"
-      data-gizmo="stepper#dpc"
-      data-view="schema"
-    ></div>
-    <div data-gizmo="stepper#dpc" data-view="nav"></div>
-    <figcaption>
-      Linear <code>steps</code> shorthand on the same <code>svg</code> + <code>nav</code> viewers: step navigation + caption readout with zero timeline or playback controls.
-    </figcaption>
-  </figure>
+  <h2 id="steps">4. Step-by-step walkthrough (<code>fsm</code> steps)</h2>
+  <figure class="gizmo" style="max-width: 300px; margin-inline: auto" data-gizmo-src="instances/walkthrough/" data-package="packages/player/package.js"></figure>
 
   <h2 id="examples">Examples: engines of your own</h2>
   <p>
     Each of these is a complete gizmo project in <code>examples/</code> of the gizmos repository
-    (a Rust engine crate plus <code>instances/</code>). Start your own from one with
+    (a Rust crate with its gizmo package, plus <code>instances/</code>). Start your own from one with
     <code>gizmo init --example &lt;name&gt;</code> (a <code>gizmo</code> installed with
     <code>--features examples</code>).
   </p>
   <ul>
-    <li><a href="examples/arm2d/instances/arm/"><code>arm2d</code></a>: a two-segment PID robot arm, SVG keyframes next to a synced WebGPU plot.</li>
-    <li><a href="examples/domain-color/instances/domain-color/"><code>domain-color</code></a>: complex domain coloring in a pixel shader.</li>
-    <li><a href="examples/wave2d/instances/wave2d/"><code>wave2d</code></a>: a damped 2D wave equation (compute + pixel shader).</li>
-    <li><a href="examples/scatter/instances/flow/"><code>scatter</code></a>: 50,000-particle dynamical flows (compute + instanced SDF plot).</li>
+    <li><a href="examples/arm2d/"><code>arm2d</code></a>: a two-segment PID robot arm, SVG keyframes next to a synced WebGPU plot.</li>
+    <li><a href="examples/domain-color/"><code>domain-color</code></a>: complex domain coloring in a pixel shader.</li>
+    <li><a href="examples/wave2d/"><code>wave2d</code></a>: a damped 2D wave equation (compute + pixel shader).</li>
+    <li><a href="examples/scatter/"><code>scatter</code></a>: 50,000-particle dynamical flows (compute + instanced SDF plot).</li>
   </ul>
 </body>
 </html>

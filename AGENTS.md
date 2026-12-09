@@ -8,14 +8,15 @@ When creating, editing, validating, or bundling gizmos in or with this repositor
    - `gizmo-keyframes`: `Keyframes`, `State`, `Frame`, and `KeyframeView`.
    - `gizmo-timeline`: `Playhead`, `StopMarker`, `TimelineScene`, `TimelineView`, and `TraceSet`.
    - `gizmo-plot`: optional WebGPU `InstancedPlotPass`.
-3. **Read `skills/create-gizmo/SKILL.md`** before creating or modifying a gizmo. It documents the required tool-first pipeline:
+   - `gizmo-package` / `gizmo-components`: the package contract and builder; keyed SVG views, nav bars, file inputs.
+3. **Read `skills/create-gizmo/SKILL.md`** before creating or modifying a gizmo. A gizmo is a crate whose `package()` (`gizmo-package`, `gizmo-components`) describes its instances (`instances/<slug>/instance.json`); see `docs/packages.md`. The tool-first pipeline:
    - `gizmo inspect <file.svg>` to read verified element IDs, layers, and filters.
-   - `gizmo init <slug> [--mode svg|gpu|hybrid] [--svg <file.svg>]` to scaffold a standalone gizmo (`--core-path` for local workspace testing).
-   - `gizmo generate [project-dir]` to regenerate files from their sources (`gizmo.json` `sources`, e.g. a layered `view.src.svg`).
+   - `gizmo init --example <name> [--dir <path>]` to start from one of gizmos' examples (`--core-path <gizmos/crates/gizmo-core>` for local testing); `gizmo new <slug>` for another instance.
+   - `gizmo generate [project-dir]` to rewrite each instance's `generated/` from its document.
    - `gizmo convert-trace <input.{raw,csv,psf}> -o <out.trace.json>` to convert SPICE/CSV/PSF waveforms into `TraceSet` assets.
-   - `gizmo dev [project-dir] [--port 4173]` for live-reload WASM/SVG development.
-   - `gizmo eval`, `gizmo render-svg`, and `gizmo probe` to check interpolated values and simulation states headlessly without needing a browser.
-   - `gizmo validate --test` to verify SVG ↔ Keyframes ↔ Manifest integrity and Rust unit tests (must pass before bundling).
-   - `gizmo bundle --tar <out.tar> [--astro] [--instance <name>] [--engine <name>] [--no-runtime] [--no-wasm]` (or `--zip <out.zip> --base-url <prefix>`) to build and package a mergeable archive.
+   - `gizmo dev [project-dir] [--port 4173]` for live-reload development.
+   - `gizmo eval` and `gizmo render-svg` to check interpolated values headlessly.
+   - `gizmo validate` to check every instance with its package (must pass before bundling), and `cargo test`.
+   - `gizmo bundle [--tar <out.tar>] [--no-wasm]` to build a static-site archive.
 4. **Never bake `gizmo-cli` into gizmo crates or WASM builds.** `gizmo-cli` is a native-only authoring/tooling binary.
 5. **Never pass `--all-features` to `wasm-opt`.** Use only browser-supported flags (`--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue`), which `gizmo bundle` applies automatically.

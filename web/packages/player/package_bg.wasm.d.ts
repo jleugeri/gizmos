@@ -1,0 +1,38 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_gizmohandle_free: (a: number, b: number) => void;
+export const gizmohandle_action: (a: number, b: number, c: number) => void;
+export const gizmohandle_add_canvas: (a: number, b: number, c: number, d: any) => any;
+export const gizmohandle_capabilities_json: (a: number) => [number, number];
+export const gizmohandle_configure_view: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+export const gizmohandle_frame: (a: number, b: number) => [number, number];
+export const gizmohandle_get_ui_value: (a: number, b: number, c: number) => number;
+export const gizmohandle_load_config: (a: number, b: number, c: number) => [number, number];
+export const gizmohandle_max_texture_dimension: (a: number) => number;
+export const gizmohandle_poll_view: (a: number, b: number, c: number, d: number) => [number, number];
+export const gizmohandle_resize_view: (a: number, b: number, c: number, d: number, e: number) => void;
+export const gizmohandle_set_ui_value: (a: number, b: number, c: number, d: number) => void;
+export const gizmohandle_view_buffer_f32: (a: number, b: number, c: number, d: number, e: number) => any;
+export const gizmohandle_view_input: (a: number, b: number, c: number, d: number, e: number) => void;
+export const package_contract: () => number;
+export const package_create: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
+export const package_create_gpu: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any) => any;
+export const package_demo: (a: number, b: number) => [number, number];
+export const package_generate: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
+export const package_interface: (a: number, b: number, c: number, d: number, e: any) => [number, number, number, number];
+export const package_manifests: () => [number, number];
+export const package_resolve: (a: number, b: number, c: number, d: number, e: any) => [number, number, number, number];
+export const package_validate: (a: number, b: number, c: number, d: number, e: any) => [number, number];
+export const wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+export const wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined_______true__23: (a: number, b: number, c: any, d: any) => void;
+export const wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___wasm_bindgen_13bc5df24d5ac506___JsValue__core_ed718c3d60ebd546___result__Result_____wasm_bindgen_13bc5df24d5ac506___JsError___true_: (a: number, b: number, c: any) => [number, number];
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_exn_store: (a: number) => void;
+export const __externref_table_alloc: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_destroy_closure: (a: number, b: number) => void;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_start: () => void;

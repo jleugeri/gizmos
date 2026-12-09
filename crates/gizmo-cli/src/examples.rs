@@ -4,6 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+/// Where a scaffolded example gets gizmos' crates from by default.
+pub const DEFAULT_GIT_URL: &str = "https://github.com/jleugeri/gizmos";
+
 include!(concat!(env!("OUT_DIR"), "/examples.rs"));
 
 /// Names of the embedded examples (empty without feature `examples`).

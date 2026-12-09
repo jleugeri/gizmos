@@ -1,0 +1,34 @@
+{
+  "items": [
+    {
+      "id": "c",
+      "kind": "input",
+      "label": "Wave speed c"
+    },
+    {
+      "id": "damping",
+      "kind": "input",
+      "label": "Damping"
+    },
+    {
+      "id": "brush",
+      "kind": "input",
+      "label": "Brush"
+    },
+    {
+      "id": "absorbing",
+      "kind": "input",
+      "label": "Absorbing border"
+    },
+    {
+      "id": "pulse",
+      "kind": "action",
+      "label": "Drop Pulse"
+    },
+    {
+      "id": "reset",
+      "kind": "action",
+      "label": "Clear"
+    }
+  ]
+}

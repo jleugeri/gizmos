@@ -1,0 +1,17 @@
+[package]
+name = "gizmo-components"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core gizmo components: keyed SVG views, controls, timeline and GPU views, file inputs"
+
+[dependencies]
+gizmo-author = { path = "../gizmo-author" }
+gizmo-keyframes = { path = "../gizmo-keyframes" }
+gizmo-package = { path = "../gizmo-package" }
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+gizmo-core = { path = "../gizmo-core", default-features = false }

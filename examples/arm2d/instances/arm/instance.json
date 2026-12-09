@@ -1,0 +1,276 @@
+{
+  "caption": "A two-segment robot arm under PID control. Left: the arm (SVG, Rust-evaluated keyframes); right: a live WebGPU plot of θ₁/θ₂ against their setpoints. Click or drag inside the arm workspace to move the target via inverse kinematics, or zero Kᵢ to watch gravity sag.",
+  "gizmo": "arm2d@0.1.0",
+  "layout": {
+    "columns": "1fr 1fr"
+  },
+  "views": {
+    "arm": {
+      "keyframes": {
+        "base": {
+          "elbow.transform": {
+            "px": 0,
+            "py": 0,
+            "rot": 0,
+            "sx": 1,
+            "sy": 1,
+            "tx": 100,
+            "ty": 0
+          },
+          "link1-body.stroke": [
+            0.22,
+            0.74,
+            0.97,
+            1.0
+          ],
+          "link1-glow.opacity": 0.0,
+          "link1-glow.stroke": [
+            0.22,
+            0.74,
+            0.97,
+            1.0
+          ],
+          "link2-body.stroke": [
+            0.65,
+            0.55,
+            0.98,
+            1.0
+          ],
+          "link2-glow.opacity": 0.0,
+          "link2-glow.stroke": [
+            0.65,
+            0.55,
+            0.98,
+            1.0
+          ],
+          "shoulder.transform": {
+            "px": 0,
+            "py": 0,
+            "rot": 0,
+            "sx": 1,
+            "sy": 1,
+            "tx": 200,
+            "ty": 200
+          },
+          "target-elbow.transform": {
+            "px": 0,
+            "py": 0,
+            "rot": 0,
+            "sx": 1,
+            "sy": 1,
+            "tx": 100,
+            "ty": 0
+          },
+          "target-shoulder.transform": {
+            "px": 0,
+            "py": 0,
+            "rot": 0,
+            "sx": 1,
+            "sy": 1,
+            "tx": 200,
+            "ty": 200
+          }
+        },
+        "keys": {
+          "effort1": [
+            {
+              "coord": 0.0,
+              "name": "idle",
+              "values": {
+                "link1-body.stroke": [
+                  0.22,
+                  0.74,
+                  0.97,
+                  1.0
+                ],
+                "link1-glow.opacity": 0.0,
+                "link1-glow.stroke": [
+                  0.22,
+                  0.74,
+                  0.97,
+                  1.0
+                ]
+              }
+            },
+            {
+              "coord": 1.0,
+              "name": "peak",
+              "values": {
+                "link1-body.stroke": [
+                  0.98,
+                  0.57,
+                  0.24,
+                  1.0
+                ],
+                "link1-glow.opacity": 0.85,
+                "link1-glow.stroke": [
+                  0.98,
+                  0.57,
+                  0.24,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "effort2": [
+            {
+              "coord": 0.0,
+              "name": "idle",
+              "values": {
+                "link2-body.stroke": [
+                  0.65,
+                  0.55,
+                  0.98,
+                  1.0
+                ],
+                "link2-glow.opacity": 0.0,
+                "link2-glow.stroke": [
+                  0.65,
+                  0.55,
+                  0.98,
+                  1.0
+                ]
+              }
+            },
+            {
+              "coord": 1.0,
+              "name": "peak",
+              "values": {
+                "link2-body.stroke": [
+                  0.96,
+                  0.25,
+                  0.37,
+                  1.0
+                ],
+                "link2-glow.opacity": 0.85,
+                "link2-glow.stroke": [
+                  0.96,
+                  0.25,
+                  0.37,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "elbow": [
+            {
+              "coord": -180,
+              "name": "neg180",
+              "values": {
+                "elbow.transform": {
+                  "rot": 180
+                }
+              }
+            },
+            {
+              "coord": 0,
+              "name": "zero",
+              "values": {
+                "elbow.transform": {
+                  "rot": 0
+                }
+              }
+            },
+            {
+              "coord": 180,
+              "name": "pos180",
+              "values": {
+                "elbow.transform": {
+                  "rot": -180
+                }
+              }
+            }
+          ],
+          "shoulder": [
+            {
+              "coord": -180,
+              "name": "neg180",
+              "values": {
+                "shoulder.transform": {
+                  "rot": 180
+                }
+              }
+            },
+            {
+              "coord": 0,
+              "name": "zero",
+              "values": {
+                "shoulder.transform": {
+                  "rot": 0
+                }
+              }
+            },
+            {
+              "coord": 180,
+              "name": "pos180",
+              "values": {
+                "shoulder.transform": {
+                  "rot": -180
+                }
+              }
+            }
+          ],
+          "target_elbow": [
+            {
+              "coord": -180,
+              "name": "neg180",
+              "values": {
+                "target-elbow.transform": {
+                  "rot": 180
+                }
+              }
+            },
+            {
+              "coord": 0,
+              "name": "zero",
+              "values": {
+                "target-elbow.transform": {
+                  "rot": 0
+                }
+              }
+            },
+            {
+              "coord": 180,
+              "name": "pos180",
+              "values": {
+                "target-elbow.transform": {
+                  "rot": -180
+                }
+              }
+            }
+          ],
+          "target_shoulder": [
+            {
+              "coord": -180,
+              "name": "neg180",
+              "values": {
+                "target-shoulder.transform": {
+                  "rot": 180
+                }
+              }
+            },
+            {
+              "coord": 0,
+              "name": "zero",
+              "values": {
+                "target-shoulder.transform": {
+                  "rot": 0
+                }
+              }
+            },
+            {
+              "coord": 180,
+              "name": "pos180",
+              "values": {
+                "target-shoulder.transform": {
+                  "rot": -180
+                }
+              }
+            }
+          ]
+        }
+      },
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\" role=\"img\" aria-label=\"2-segment PID robot arm\">\n  <defs>\n    <filter id=\"arm-glow\" x=\"-40%\" y=\"-40%\" width=\"180%\" height=\"180%\">\n      <feGaussianBlur stdDeviation=\"5\" result=\"blur\"/>\n      <feMerge>\n        <feMergeNode in=\"blur\"/>\n        <feMergeNode in=\"SourceGraphic\"/>\n      </feMerge>\n    </filter>\n  </defs>\n\n  <!-- Workspace reference grid & reach envelopes -->\n  <rect x=\"0\" y=\"0\" width=\"400\" height=\"400\" fill=\"#0b101b\"/>\n  <circle cx=\"200\" cy=\"200\" r=\"185\" fill=\"none\" stroke=\"rgba(148,163,184,0.16)\" stroke-width=\"1\" stroke-dasharray=\"4 4\"/>\n  <circle cx=\"200\" cy=\"200\" r=\"100\" fill=\"none\" stroke=\"rgba(148,163,184,0.12)\" stroke-width=\"1\" stroke-dasharray=\"3 5\"/>\n  <line x1=\"15\" y1=\"200\" x2=\"385\" y2=\"200\" stroke=\"rgba(148,163,184,0.18)\" stroke-width=\"1\"/>\n  <line x1=\"200\" y1=\"15\" x2=\"200\" y2=\"385\" stroke=\"rgba(148,163,184,0.18)\" stroke-width=\"1\"/>\n\n  <text x=\"12\" y=\"18\" fill=\"#94a3b8\" font-family=\"ui-monospace, monospace\" font-size=\"10.5\" font-weight=\"600\" letter-spacing=\"0.04em\">\n    2-DOF SVG ARM · DRAG TARGET\n  </text>\n  <text x=\"386\" y=\"194\" text-anchor=\"end\" fill=\"rgba(148,163,184,0.55)\" font-family=\"ui-monospace, monospace\" font-size=\"10\">0°</text>\n  <text x=\"206\" y=\"34\" fill=\"rgba(148,163,184,0.55)\" font-family=\"ui-monospace, monospace\" font-size=\"10\">+90°</text>\n\n  <!-- Ghost target pose (nested groups controlled by target_shoulder & target_elbow axes) -->\n  <g id=\"target-shoulder\" transform=\"translate(200,200)\">\n    <rect x=\"-10\" y=\"-10\" width=\"120\" height=\"20\" rx=\"10\" fill=\"rgba(96,165,250,0.08)\" stroke=\"rgba(96,165,250,0.45)\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/>\n    <g id=\"target-elbow\" transform=\"translate(100,0)\">\n      <rect x=\"-8\" y=\"-8\" width=\"101\" height=\"16\" rx=\"8\" fill=\"rgba(167,139,250,0.08)\" stroke=\"rgba(167,139,250,0.45)\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\"/>\n      <circle cx=\"85\" cy=\"0\" r=\"7\" fill=\"none\" stroke=\"rgba(248,250,252,0.7)\" stroke-width=\"1.5\"/>\n      <circle cx=\"85\" cy=\"0\" r=\"2.2\" fill=\"#f8fafc\"/>\n    </g>\n  </g>\n\n  <!-- Fixed base pedestal -->\n  <circle cx=\"200\" cy=\"200\" r=\"19\" fill=\"#1e293b\" stroke=\"#475569\" stroke-width=\"2\"/>\n\n  <!-- Physical 2-link arm: nested groups compose forward kinematics automatically -->\n  <g id=\"shoulder\" transform=\"translate(200,200)\">\n    <!-- Segment 1 effort glow + capsule -->\n    <rect id=\"link1-glow\" x=\"-14\" y=\"-14\" width=\"128\" height=\"28\" rx=\"14\" fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"4\" opacity=\"0\" filter=\"url(#arm-glow)\"/>\n    <rect id=\"link1-body\" x=\"-12\" y=\"-12\" width=\"124\" height=\"24\" rx=\"12\" fill=\"#1e293b\" stroke=\"#38bdf8\" stroke-width=\"2.5\"/>\n    <line x1=\"12\" y1=\"0\" x2=\"88\" y2=\"0\" stroke=\"rgba(255,255,255,0.18)\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <circle cx=\"0\" cy=\"0\" r=\"6.5\" fill=\"#0f172a\" stroke=\"#e2e8f0\" stroke-width=\"2\"/>\n\n    <!-- Nested Segment 2 group hinged at the distal end of Segment 1 (100, 0) -->\n    <g id=\"elbow\" transform=\"translate(100,0)\">\n      <rect id=\"link2-glow\" x=\"-12\" y=\"-12\" width=\"109\" height=\"24\" rx=\"12\" fill=\"none\" stroke=\"#a78bfa\" stroke-width=\"4\" opacity=\"0\" filter=\"url(#arm-glow)\"/>\n      <rect id=\"link2-body\" x=\"-10\" y=\"-10\" width=\"105\" height=\"20\" rx=\"10\" fill=\"#1e293b\" stroke=\"#a78bfa\" stroke-width=\"2.5\"/>\n      <line x1=\"10\" y1=\"0\" x2=\"75\" y2=\"0\" stroke=\"rgba(255,255,255,0.18)\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n      <circle cx=\"0\" cy=\"0\" r=\"5.5\" fill=\"#0f172a\" stroke=\"#e2e8f0\" stroke-width=\"2\"/>\n      <!-- End effector -->\n      <circle id=\"tip-dot\" cx=\"85\" cy=\"0\" r=\"5\" fill=\"#34d399\" stroke=\"#f8fafc\" stroke-width=\"1.5\"/>\n    </g>\n  </g>\n</svg>\n"
+    }
+  }
+}

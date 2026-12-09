@@ -1,27 +1,45 @@
-//! Johannes' Gizmo Studio: which plugins it has. The same registry runs natively (`gizmo`, see
-//! `main.rs`) and as the hosted Studio's WASM module, which also runs every plugin engine.
+//! Johannes' Gizmo Studio: the packages it has built in. The same packages run natively (`gizmo`,
+//! see `main.rs`) and in the hosted Studio's WASM module.
 
-use gizmo_plugin::Registry;
+use gizmo_package::{Package, Packages};
+use schem_gizmo::SchemDrawing;
 
-/// gizmos' own plugins plus this Studio's.
-pub fn registry() -> Registry {
-    let mut reg = gizmo_studio::builtin_registry();
-    reg.register(schem_gizmo_editor::Schem)
-        .register(gizmo_dpc::plugin::DpcEngine)
-        .register(gizmo_dpc_studio::DPC);
-    reg
+/// A package whose drawing (`/views/schema`) a schematic can also make.
+fn drawn_by_schem(p: Package) -> Package {
+    p.component(SchemDrawing::new("schema"))
 }
 
-gizmo_studio::wasm_backend!(crate::registry);
+/// The gizmo packages this Studio has built in.
+pub fn packages() -> Packages {
+    let mut ps = Packages::new();
+    for p in gizmo_player::package::packages() {
+        ps.add(drawn_by_schem(p));
+    }
+    ps.add(drawn_by_schem(gizmo_dpc::package::svg_package()));
+    ps
+}
+
+gizmo_package::export!(crate::packages);
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn plugins_fit_together() {
-        let reg = super::registry();
-        assert!(reg.create_gizmo("dpc-svg").is_some());
-        assert!(reg.editor("schem").is_some());
-        // Every plugin's UI files are there (gizmos' 5 + the Dendrites tab).
-        assert_eq!(gizmo_studio::check_plugin_ui(&reg), Ok(6));
+    fn packages_fit_together() {
+        let ps = packages();
+        let ids: Vec<String> = ps.manifests().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["keyframe-inspector", "fsm", "trace-player", "dpc-svg"]);
+        // Every drawing can come from a schematic.
+        for m in ps.manifests() {
+            let view = m.block("/views/schema").expect("a drawing");
+            assert_eq!(view.adaptors[0].id, "schem/keyed-svg@1", "{}", m.id);
+        }
+        // … and every demo is valid.
+        for id in ids {
+            let p = ps.get(&id).unwrap();
+            let issues = p.validate(&p.demo().unwrap());
+            assert!(issues.iter().all(|i| !i.is_error()), "{id}: {issues:?}");
+        }
     }
 }

@@ -4,30 +4,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# gizmos' built-in engines, one site-wasm build each: "feature engine-dir out-name". Engines from
-# other repositories come from studio.toml (below).
-ENGINES=(
-  "player player site_wasm"
-)
+# The player packages' runtime module (keyframe-inspector, fsm, trace-player): the gallery's
+# figures (web/instances/) load it from web/packages/player/.
+out="web/packages/player"
+echo "==> Building the player packages -> ${out}/package.js"
+wasm-pack build crates/site-wasm --target web --release --out-dir "../../${out}" --out-name package
+rm -f "${out}/.gitignore" "${out}/package.json" "${out}/README.md"
+wasm-opt -Oz \
+  --enable-bulk-memory \
+  --enable-nontrapping-float-to-int \
+  --enable-sign-ext \
+  --enable-mutable-globals \
+  --enable-reference-types \
+  --enable-multivalue \
+  -o "${out}/package_bg.wasm" "${out}/package_bg.wasm"
+echo "    player: $(du -h "${out}/package_bg.wasm" | cut -f1)"
 
-for spec in "${ENGINES[@]}"; do
-  read -r feature dir name <<<"$spec"
-  out="web/engines/${dir}/pkg"
-  echo "==> Building ${feature} -> ${out}/${name}.js"
-  wasm-pack build crates/site-wasm --target web --release --out-dir "../../${out}" --out-name "${name}" \
-    -- --no-default-features --features "${feature}"
-  wasm-opt -Oz \
-    --enable-bulk-memory \
-    --enable-nontrapping-float-to-int \
-    --enable-sign-ext \
-    --enable-mutable-globals \
-    --enable-reference-types \
-    --enable-multivalue \
-    -o "${out}/${name}_bg.wasm" "${out}/${name}_bg.wasm"
-  echo "    ${feature}: $(du -h "${out}/${name}_bg.wasm" | cut -f1)"
-done
+# The gallery's instances: generated views and controls, by Studio's `gizmo` (it has the player
+# packages), run in studio/ so its local `.cargo/config.toml` applies.
+(cd studio && cargo run -q -- generate ../web)
 
-# Example projects (examples/<name>/): each bundled as a deploy tree under web/examples/<name>/.
+# Example projects (examples/<name>/): each bundled as a deploy tree under web/examples/<name>/
+# (by the example's own `gizmo`, which has its package).
 for ex in examples/*/; do
   name="$(basename "$ex")"
   echo "==> Bundling example ${name}"
@@ -36,5 +34,5 @@ for ex in examples/*/; do
   tar -xf "web/examples/${name}.tar" -C "web/examples/${name}" && rm "web/examples/${name}.tar"
 done
 
-# Studio (studio/): its WASM module and the plugins' UI files.
+# Studio (studio/): its WASM module.
 "$ROOT/scripts/build-studio.sh"

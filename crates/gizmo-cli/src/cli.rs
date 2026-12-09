@@ -1,6 +1,6 @@
 //! The `gizmo` command line (see [`crate::run`]).
 
-use crate::{project, sources};
+use crate::packages;
 
 use std::env;
 use std::fs;
@@ -12,9 +12,7 @@ use gizmo_timeline::StopMarker;
 
 use crate::dev::run_dev_server;
 use crate::eval::{evaluate_to_json, parse_between_arg, parse_set_arg};
-use crate::project::{
-    DEFAULT_GIT_URL, InitOptions, TarBundleOptions, bundle_tar, init_project, run_probe,
-};
+use crate::examples::DEFAULT_GIT_URL;
 use crate::svg_xml::{apply_frame_to_svg, inspect_svg};
 use crate::trace_convert::{ConvertOptions, EdgeDirection, EdgeMarkerSpec, convert_bytes};
 
@@ -26,33 +24,33 @@ fn convert_file(
         .map_err(|e| format!("Failed to read `{}`: {e}", input_path.display()))?;
     convert_bytes(input_path, &bytes, opts)
 }
-use crate::validate::{validate_project_dir, validate_svg_keyframes_pair};
+use crate::validate::validate_svg_keyframes_pair;
 
 fn usage() {
     eprintln!(
         r#"gizmo — Authoring CLI, validator, dev server and bundler for gizmos
 
 Usage:
-  gizmo init <slug> [--dir <path>] [--mode svg|gpu|hybrid] [--svg <file.svg>]
-  gizmo init --example <name> [--dir <path>] [--git <url>] [--core-path <path>]
-                                (needs a `gizmo` built with `--features examples`)
-                    [--git <url>] [--core-path <path>]
-  gizmo inspect <file.svg>
+  gizmo new <slug> [--gizmo <id>] [--dir <project>]   (an instance, from the package's demo)
+  gizmo packages [--json]           (the gizmo packages compiled into this `gizmo`)
+  gizmo validate [project-dir] [--json]
+  gizmo validate <base.svg> <keyframes.json> [--json]
   gizmo generate [project-dir]
-  gizmo export-plugins <dir>        (Studio plugin UI → <dir>/<id>/…, for the hosted Studio)
+  gizmo dev [project-dir] [--port 4173]
+  gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm] [--module <wasm-pack dir>]
+  gizmo studio [--port 4174] [--web <gizmos/web>]
+  gizmo init --example <name> [--dir <path>] [--git <url>] [--core-path <gizmos/crates/gizmo-core>]
+                                (needs a `gizmo` built with `--features examples`)
+  gizmo inspect <file.svg>
   gizmo eval <keyframes.json> [--set key=coord[@weight]]... [--between key:from:to:t]...
   gizmo render-svg <base.svg> <keyframes.json> [--set key=coord[@weight]]... -o <out.svg>
-  gizmo validate [project-dir | <base.svg> <keyframes.json>] [--test] [--json]
-  gizmo probe [project-dir] [--ui k=v]... [--action name]... [--step dt] [--steps N]
-                            [--view id] [--config file.json] [--keyframes file.json]
-                            [--render-svg out.svg --base-svg base.svg]
-  gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm]
-  gizmo dev [project-dir] [--port 4173]
-  gizmo studio [project-dir] [--port 4174] [--web <gizmos/web>]
   gizmo convert-trace <input.{{raw,csv,psf}}> [-o <out.trace.json>] [--signals s1,s2]
                       [--rename src=id]... [--time-col name] [--t-start val] [--t-end val]
                       [--time-unit s|ms|us|ns|ps] [--max-points N]
                       [--marker id@t[:label]]... [--edge-marker id:sig:rise|fall:thr]...
+
+A gizmo's repository has a `gizmo` of its own (src/bin/gizmo.rs, with its packages); `new`,
+`packages`, `validate`, `generate`, `dev` and `bundle` run there hand the command to it.
 "#
     );
 }
@@ -65,15 +63,19 @@ pub fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if let Some(code) = packages::delegate(&args) {
+        return code;
+    }
+
     let result = match args[0].as_str() {
+        "new" => cmd_new(&args[1..]),
+        "packages" => cmd_packages(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "generate" => cmd_generate(&args[1..]),
-        "export-plugins" => cmd_export_plugins(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
         "render-svg" => cmd_render_svg(&args[1..]),
         "validate" => cmd_validate(&args[1..]),
-        "probe" => cmd_probe(&args[1..]),
         "bundle" => cmd_bundle(&args[1..]),
         "dev" => cmd_dev(&args[1..]),
         "studio" => cmd_studio(&args[1..]),
@@ -133,70 +135,10 @@ fn cmd_init_example(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_init(args: &[String]) -> Result<(), String> {
-    if args.first().map(String::as_str) == Some("--example") {
-        return cmd_init_example(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("--example") => cmd_init_example(&args[1..]),
+        _ => Err("Usage: gizmo init --example <name> [--dir <path>]: start from one of gizmos' example gizmos".into()),
     }
-    if args.is_empty() {
-        return Err("Usage: gizmo init <slug> [--dir <path>] [--mode svg|gpu|hybrid] [--svg <file.svg>] [--git <url>] [--core-path <path>]".into());
-    }
-    let slug = &args[0];
-    let mut dir: Option<PathBuf> = None;
-    let mut mode = "svg".to_string();
-    let mut git_url = DEFAULT_GIT_URL.to_string();
-    let mut core_path: Option<PathBuf> = None;
-    let mut import_svg: Option<PathBuf> = None;
-
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--dir" if i + 1 < args.len() => {
-                dir = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--mode" if i + 1 < args.len() => {
-                mode = args[i + 1].clone();
-                i += 2;
-            }
-            "--git" if i + 1 < args.len() => {
-                git_url = args[i + 1].clone();
-                i += 2;
-            }
-            "--core-path" if i + 1 < args.len() => {
-                core_path = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--svg" if i + 1 < args.len() => {
-                import_svg = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            other => return Err(format!("Unknown flag `{other}` for `gizmo init`")),
-        }
-    }
-
-    let target_dir = dir.unwrap_or_else(|| PathBuf::from(slug));
-    let written = init_project(&InitOptions {
-        dir: &target_dir,
-        slug,
-        mode: &mode,
-        git_url: &git_url,
-        core_path: core_path.as_deref(),
-        import_svg: import_svg.as_deref(),
-    })?;
-
-    println!(
-        "Initialized gizmo `{slug}` ({mode}) in `{}`:",
-        target_dir.display()
-    );
-    for p in written {
-        println!("  {}", p.display());
-    }
-    println!("\nNext steps:");
-    println!("  cd {}", target_dir.display());
-    println!("  gizmo dev           # live preview of every instance");
-    println!("  gizmo validate      # check instances, drawings and keyframes");
-    println!("  gizmo probe --step 0.5 --keyframes instances/{slug}/views/main/keyframes.json");
-    println!("  gizmo bundle        # {slug}.tar for a site's gizmo folder (or Gizmo Studio)");
-    Ok(())
 }
 
 fn cmd_inspect(args: &[String]) -> Result<(), String> {
@@ -213,53 +155,58 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Write every plugin's Studio UI files to `<dir>/<plugin id>/` (the hosted Studio serves them
-/// from `web/studio/plugins/`; `gizmo studio` serves them from the binary).
-fn cmd_export_plugins(args: &[String]) -> Result<(), String> {
-    let [dir] = args else {
-        return Err("Usage: gizmo export-plugins <dir>   (e.g. web/studio/plugins)".into());
-    };
-    let dir = PathBuf::from(dir);
-    let mut n = 0;
-    for p in sources::plugins().plugins() {
-        let Some(ui) = p.ui() else { continue };
-        let pdir = dir.join(p.id());
-        if pdir.exists() {
-            fs::remove_dir_all(&pdir).map_err(|e| format!("{}: {e}", pdir.display()))?;
-        }
-        for (path, text) in ui.files {
-            let out = pdir.join(path);
-            if let Some(parent) = out.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?;
-            n += 1;
-        }
-    }
-    println!("Wrote {n} plugin UI file(s) to {}", dir.display());
-    Ok(())
-}
 
-/// Rewrite every generated file from its source (`gizmo.json` `sources`).
+/// Rewrite every instance's `generated/` from its document (through the instance's package).
 fn cmd_generate(args: &[String]) -> Result<(), String> {
     let dir = match args {
         [] => PathBuf::from("."),
         [d] if !d.starts_with('-') => PathBuf::from(d),
         _ => return Err("Usage: gizmo generate [project-dir]".into()),
     };
-    project::instance_dirs(&dir)?;
-    let (written, errors) = sources::sync_project(&dir);
-    for p in &written {
+    for p in packages::generate(&dir)? {
         println!("Generated {}", p.display());
     }
-    if written.is_empty() && errors.is_empty() {
-        println!("Everything is up to date.");
+    Ok(())
+}
+
+/// `gizmo new <slug> [--gizmo <id>] [--dir <project>]`
+fn cmd_new(args: &[String]) -> Result<(), String> {
+    let usage = || "Usage: gizmo new <slug> [--gizmo <id>] [--dir <project>]".to_string();
+    let mut slug = None;
+    let mut id = None;
+    let mut dir = PathBuf::from(".");
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--gizmo" if i + 1 < args.len() => {
+                id = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--dir" if i + 1 < args.len() => {
+                dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            s if !s.starts_with('-') && slug.is_none() => {
+                slug = Some(s.to_string());
+                i += 1;
+            }
+            _ => return Err(usage()),
+        }
     }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("\n"))
+    let slug = slug.ok_or_else(usage)?;
+    let doc = packages::new_instance(&dir, &slug, id.as_deref())?;
+    println!("Created {}", doc.display());
+    Ok(())
+}
+
+/// `gizmo packages [--json]`
+fn cmd_packages(args: &[String]) -> Result<(), String> {
+    match args {
+        [] => println!("{}", packages::list(false)),
+        [f] if f == "--json" => println!("{}", packages::list(true)),
+        _ => return Err("Usage: gizmo packages [--json]".into()),
     }
+    Ok(())
 }
 
 fn parse_eval_flags(args: &[String]) -> Result<(State, Option<PathBuf>), String> {
@@ -325,145 +272,87 @@ fn cmd_render_svg(args: &[String]) -> Result<(), String> {
 
 fn cmd_validate(args: &[String]) -> Result<(), String> {
     let mut positional: Vec<&str> = Vec::new();
-    let mut run_tests = false;
     let mut json_out = false;
     for a in args {
         match a.as_str() {
-            "--test" => run_tests = true,
             "--json" => json_out = true,
             other if other.starts_with('-') => return Err(format!("Unknown flag `{other}`")),
             pos => positional.push(pos),
         }
     }
 
-    let report = if positional.len() == 2 {
-        let svg_str = fs::read_to_string(positional[0])
-            .map_err(|e| format!("Failed to read `{}`: {e}", positional[0]))?;
-        let kf_str = fs::read_to_string(positional[1])
-            .map_err(|e| format!("Failed to read `{}`: {e}", positional[1]))?;
-        validate_svg_keyframes_pair(positional[0], &svg_str, &kf_str)
-    } else {
-        let dir = positional
-            .first()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        validate_project_dir(&dir, run_tests)
-    };
+    // A drawing and its keyframes.
+    if let [svg, kf] = positional[..] {
+        let svg_str = fs::read_to_string(svg).map_err(|e| format!("Failed to read `{svg}`: {e}"))?;
+        let kf_str = fs::read_to_string(kf).map_err(|e| format!("Failed to read `{kf}`: {e}"))?;
+        let report = validate_svg_keyframes_pair(svg, &svg_str, &kf_str);
+        if json_out {
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        } else {
+            println!("Checked {svg} with {kf}: {}", if report.ok { "OK" } else { "FAILED" });
+            for w in &report.warnings {
+                println!("  warning: {w}");
+            }
+            for e in &report.errors {
+                println!("  error: {e}");
+            }
+        }
+        return if report.ok {
+            Ok(())
+        } else {
+            Err(format!("Validation failed with {} error(s)", report.errors.len()))
+        };
+    }
 
+    // The instances of a project, each checked by its package.
+    let dir = match positional[..] {
+        [] => PathBuf::from("."),
+        [d] => PathBuf::from(d),
+        _ => return Err("Usage: gizmo validate [project-dir] | <base.svg> <keyframes.json>".into()),
+    };
+    if packages::instance_dirs(&dir).is_empty() {
+        return Err(format!(
+            "{} has no instances (instances/<slug>/instance.json)",
+            dir.display()
+        ));
+    }
+    let pr = packages::validate(&dir);
     if json_out {
-        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        let out = serde_json::json!({ "checked": pr.checked, "errors": pr.errors, "warnings": pr.warnings });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
         println!(
-            "Validated {} view(s): {}",
-            report.checked_views.len(),
-            if report.ok { "OK" } else { "FAILED" }
+            "Validated {} instance(s): {}",
+            pr.checked,
+            if pr.errors.is_empty() { "OK" } else { "FAILED" }
         );
-        for w in &report.warnings {
+        for w in &pr.warnings {
             println!("  warning: {w}");
         }
-        for e in &report.errors {
+        for e in &pr.errors {
             println!("  error: {e}");
         }
     }
-
-    if report.ok {
+    if pr.errors.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "Validation failed with {} error(s)",
-            report.errors.len()
-        ))
+        Err(format!("Validation failed with {} error(s)", pr.errors.len()))
     }
 }
 
-fn cmd_probe(args: &[String]) -> Result<(), String> {
-    let mut dir = PathBuf::from(".");
-    let mut pass_through: Vec<String> = Vec::new();
-    let mut render_svg_out: Option<PathBuf> = None;
-    let mut base_svg_path: Option<PathBuf> = None;
-    let mut kf_path: Option<PathBuf> = None;
 
-    let mut i = 0;
-    if !args.is_empty() && !args[0].starts_with('-') {
-        dir = PathBuf::from(&args[0]);
-        i = 1;
-    }
-    while i < args.len() {
-        match args[i].as_str() {
-            "--dir" | "-d" if i + 1 < args.len() => {
-                dir = PathBuf::from(&args[i + 1]);
-                i += 2;
-            }
-            "--render-svg" if i + 1 < args.len() => {
-                render_svg_out = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--base-svg" if i + 1 < args.len() => {
-                base_svg_path = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--keyframes" if i + 1 < args.len() => {
-                kf_path = Some(PathBuf::from(&args[i + 1]));
-                pass_through.push("--keyframes".into());
-                pass_through.push(args[i + 1].clone());
-                i += 2;
-            }
-            other => {
-                pass_through.push(other.to_string());
-                i += 1;
-            }
-        }
-    }
-
-    let stdout = run_probe(&dir, &pass_through)?;
-    print!("{stdout}");
-
-    if let Some(out_svg) = render_svg_out {
-        let base_p = base_svg_path
-            .ok_or_else(|| "`--render-svg` requires `--base-svg <file.svg>`".to_string())?;
-        let kf_p = kf_path
-            .ok_or_else(|| "`--render-svg` requires `--keyframes <file.json>`".to_string())?;
-        let svg_str = fs::read_to_string(&base_p).map_err(|e| e.to_string())?;
-        let kf_str = fs::read_to_string(&kf_p).map_err(|e| e.to_string())?;
-        let kf = Keyframes::from_json(&kf_str)?;
-        let parsed: serde_json::Value =
-            serde_json::from_str(&stdout).map_err(|e| format!("Invalid probe JSON: {e}"))?;
-        let mut st = State::new();
-        if let Some(arr) = parsed.get("state").and_then(|v| v.as_array()) {
-            for entry in arr {
-                let w = entry.get("weight").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
-                if let (Some(k), Some(c)) = (
-                    entry.get("key").and_then(|v| v.as_str()),
-                    entry.get("coord").and_then(|v| v.as_f64()),
-                ) {
-                    st.set_weighted(k, c as f32, w);
-                } else if let (Some(k), Some(from), Some(to), Some(t)) = (
-                    entry.get("key").and_then(|v| v.as_str()),
-                    entry.get("from").and_then(|v| v.as_str()),
-                    entry.get("to").and_then(|v| v.as_str()),
-                    entry.get("t").and_then(|v| v.as_f64()),
-                ) {
-                    st.between_weighted(k, from, to, t as f32, w);
-                }
-            }
-        }
-        let (frame, _) = evaluate_to_json(&kf, &st);
-        let rendered = apply_frame_to_svg(&svg_str, &frame, &kf.format)?;
-        fs::write(&out_svg, rendered).map_err(|e| e.to_string())?;
-        eprintln!("Rendered snapshot to {}", out_svg.display());
-    }
-
-    Ok(())
-}
 
 fn cmd_bundle(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
-        println!("Usage: gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm]");
+        println!(
+            "Usage: gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm] [--module <wasm-pack dir>]"
+        );
         return Ok(());
     }
     let mut dir = PathBuf::from(".");
     let mut tar_path: Option<PathBuf> = None;
     let mut skip_wasm = false;
+    let mut module: Option<PathBuf> = None;
     let mut i = 0;
     if !args.is_empty() && !args[0].starts_with('-') {
         dir = PathBuf::from(&args[0]);
@@ -473,6 +362,10 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
         match args[i].as_str() {
             "--tar" | "-t" if i + 1 < args.len() => {
                 tar_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--module" if i + 1 < args.len() => {
+                module = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--no-wasm" => {
@@ -490,7 +383,28 @@ fn cmd_bundle(args: &[String]) -> Result<(), String> {
             .unwrap_or_else(|| "gizmo".to_string());
         PathBuf::from(format!("{name}.tar"))
     });
-    let bytes = bundle_tar(&dir, &tar_path, &TarBundleOptions { skip_wasm })?;
+    if packages::instance_dirs(&dir).is_empty() {
+        return Err(format!(
+            "{} has no instances (instances/<slug>/instance.json)",
+            dir.display()
+        ));
+    }
+    let source = match (module, skip_wasm) {
+        (Some(m), _) => packages::ModuleSource::Dir(m),
+        (None, true) => packages::ModuleSource::Skip,
+        (None, false) if dir.join("Cargo.toml").is_file() => packages::ModuleSource::Build,
+        (None, false) => {
+            return Err(format!(
+                "{} has no Cargo.toml to build the package module from: pass --module <wasm-pack dir> or --no-wasm",
+                dir.display()
+            ));
+        }
+    };
+    let bytes = crate::tarball::write(&packages::bundle(&dir, &source)?)?;
+    if let Some(parent) = tar_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&tar_path, &bytes).map_err(|e| format!("{}: {e}", tar_path.display()))?;
     println!(
         "Bundled TAR: {} ({:.1} KB)",
         tar_path.display(),
@@ -527,33 +441,23 @@ fn cmd_dev(args: &[String]) -> Result<(), String> {
 
 fn cmd_studio(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
-        println!("Usage: gizmo studio [project-dir] [--port 4174] [--web <gizmos/web>]");
+        println!("Usage: gizmo studio [--port 4174] [--web <gizmos/web>]");
         return Ok(());
     }
-    let mut dir = PathBuf::from(".");
     let mut port = 4174u16;
     let mut web = PathBuf::from(crate::studio::DEFAULT_WEB_DIR);
     let mut i = 0;
-    if !args.is_empty() && !args[0].starts_with('-') {
-        dir = PathBuf::from(&args[0]);
-        i = 1;
-    }
     while i < args.len() {
-        match args[i].as_str() {
-            "--port" | "-p" if i + 1 < args.len() => {
-                port = args[i + 1]
-                    .parse()
-                    .map_err(|_| format!("Invalid port `{}`", args[i + 1]))?;
-                i += 2;
+        match (args[i].as_str(), args.get(i + 1)) {
+            ("--port" | "-p", Some(v)) => {
+                port = v.parse().map_err(|_| format!("Invalid port `{v}`"))?;
             }
-            "--web" if i + 1 < args.len() => {
-                web = PathBuf::from(&args[i + 1]);
-                i += 2;
-            }
-            other => return Err(format!("Unknown flag `{other}` for `gizmo studio`")),
+            ("--web", Some(v)) => web = PathBuf::from(v),
+            (other, _) => return Err(format!("Unknown flag `{other}` for `gizmo studio`")),
         }
+        i += 2;
     }
-    crate::studio::run_studio_server(dir, web, port)
+    crate::studio::run_studio_server(web, port)
 }
 
 fn cmd_convert_trace(args: &[String]) -> Result<(), String> {

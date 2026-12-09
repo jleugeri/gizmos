@@ -1,6 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-let wasmModuleUrl = null;
 const wasmModulePromises = new Map();
 let gpuSupportPromise = null;
 const activeInstances = new Set();
@@ -9,11 +8,6 @@ const viewerRegistry = new Map();
 let printHooksInstalled = false;
 
 const mountedGroups = new Set();
-
-/** Override the default WASM JS glue URL (defaults to `./pkg/site_wasm.js` or `<meta name="gizmo-wasm">`). */
-export function setWasmUrl(url) {
-  wasmModuleUrl = new URL(url, document.baseURI).href;
-}
 
 /** Register an already-initialized WASM module under a key/URL (e.g. `uploaded://my-gizmo`). */
 export function registerWasmModule(urlKey, mod) {
@@ -43,9 +37,8 @@ export function registerViewer(kind, factory) {
 }
 
 /**
- * Register the resolved manifest of a page-authored gizmo group (e.g. `'fsm#proto'`):
- * `{ wasm, config, values, export, zoom, poster, views: { [slot]: { kind, ... } } }` with URLs
- * resolved against the page. Instance folders (`data-gizmo-src`) are resolved by the host itself.
+ * Register the runtime manifest of a gizmo group (`definePackageInstance` does this for a package
+ * instance): `{ wasm, create, createGpu?, values?, export?, poster?, views: { [slot]: { kind, … } } }`.
  */
 export function defineGizmo(id, manifest) {
   registeredManifests.set(String(id).trim(), manifest);
@@ -254,13 +247,9 @@ async function checkWebGpuSupport() {
   return gpuSupportPromise;
 }
 
-function loadWasmModule(explicitUrl = null) {
-  const metaUrl = document.querySelector('meta[name="gizmo-wasm"]')?.getAttribute('content');
-  const rawUrl =
-    explicitUrl ||
-    wasmModuleUrl ||
-    (metaUrl ? new URL(metaUrl, document.baseURI).href : new URL('./pkg/site_wasm.js', import.meta.url).href);
-  const url = new URL(rawUrl, document.baseURI).href;
+function loadWasmModule(rawUrl) {
+  if (!rawUrl) throw new Error('no package module');
+  const url = rawUrl.includes('://') ? rawUrl : new URL(rawUrl, document.baseURI).href;
 
   if (!wasmModulePromises.has(url)) {
     wasmModulePromises.set(
@@ -2437,50 +2426,7 @@ async function resolveManifest(group) {
     merged = { ...merged, ...src, views: { ...prevViews, ...nextViews } };
   };
   mergeObj(registeredManifests.get(group.key));
-  for (const r of group.roots) {
-    if (r.tagName !== 'SCRIPT' || r.type !== 'application/json' || !r.textContent.trim()) continue;
-    try {
-      mergeObj(JSON.parse(r.textContent));
-    } catch (err) {
-      console.warn(`[gizmo:${group.type}] Invalid JSON manifest:`, err);
-    }
-  }
   return merged;
-}
-
-// ---------------------------------------------------------------------------
-// Instance folders: <figure class="gizmo" data-gizmo-src="…/instances/<slug>/">
-//
-//   gizmo.json                     { version: 2, name?, caption?, panel_columns?,
-//                                    engine: { id, wasm }, values?, views: { slot: {…} } }
-//   engine/config.json             the engine's config ({} = none)
-//   views/<slot>/view.svg          svg views: the drawing …
-//   views/<slot>/keyframes.json    … and how picture keys change it
-//
-// Paths in gizmo.json are relative to the folder. The host fetches it, builds the figure's
-// panels and registers the resolved manifest; mounting then proceeds like a page-authored group.
-// ---------------------------------------------------------------------------
-
-export const INSTANCE_FORMAT_VERSION = 1;
-
-/** Resolve an instance's gizmo.json (fetched from `base`) into the host's runtime manifest. */
-export function resolveInstanceManifest(m, base) {
-  const at = (rel) => new URL(rel, base).href;
-  const views = {};
-  for (const [slot, v] of Object.entries(m.views || {})) {
-    const r = { ...v };
-    if (v.kind === 'svg') {
-      r.svg = at(`views/${slot}/view.svg`);
-      r.keyframes = at(`views/${slot}/keyframes.json`);
-    }
-    views[slot] = r;
-  }
-  return {
-    wasm: at(m.engine.wasm),
-    config: at('engine/config.json'),
-    ...(m.values ? { values: m.values } : {}),
-    views,
-  };
 }
 
 /** Panel/footer elements for an instance's views (svg, timeline, gpu panels; nav in the footer). */
@@ -2516,21 +2462,123 @@ function buildInstanceFigure(fig, m, key) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Package instances (docs/packages.md): <figure data-gizmo-src="…/instances/<slug>/"> holding
+//
+//   instance.json                   the instance document ("gizmo": "<id>@<version>")
+//   assets/…                        files it references ({ "asset": "assets/…" })
+//   generated/views/<slot>/…        written by the package: view.svg, keyframes.json, controls.json
+//
+// The package's module is `data-package` on the figure, else `../../packages/<id>/package.js`
+// (a bundle's layout). It creates the engine from the document (`package_create`); the views
+// come from the package's manifest and the generated files.
+// ---------------------------------------------------------------------------
+
+/** `<id>` of an instance document's `"gizmo": "<id>@<version>"`. */
+export function packageIdOf(doc) {
+  const g = doc && doc.gizmo;
+  const at = typeof g === 'string' ? g.lastIndexOf('@') : -1;
+  if (at <= 0) throw new Error('instance.json: `gizmo` must be "<id>@<version>"');
+  return g.slice(0, at);
+}
+
+/** Paths of the files an instance document references (`{ "asset": path }`, anywhere). */
+export function assetPathsOf(doc, out = new Set()) {
+  if (Array.isArray(doc)) for (const v of doc) assetPathsOf(v, out);
+  else if (doc && typeof doc === 'object') {
+    if (typeof doc.asset === 'string') out.add(doc.asset);
+    for (const v of Object.values(doc)) assetPathsOf(v, out);
+  }
+  return out;
+}
+
+/** A nav bar's items from a package's `controls.json` (`{ items: [{ id, kind, label }], html? }`). */
+function navItemsOf(controls) {
+  return (controls.items || []).map((it) =>
+    it.kind === 'output' ? { id: `readout:${it.id}`, readout: it.id, label: it.label } : { id: it.id, label: it.label }
+  );
+}
+
+let packageInstanceCounter = 0;
+
+/**
+ * Set up `fig` to show a package instance; `initGizmos(fig)` (or the page's own) then mounts it.
+ *
+ *   module   URL of the package's module (or a key given to `registerWasmModule`)
+ *   doc      the instance document (object)
+ *   assets   Map path → Uint8Array of the files it references
+ *   file     async (path) → URL of a generated file (`views/<slot>/view.svg`)
+ *   text     async (path) → text of a generated file
+ */
+export async function definePackageInstance(fig, { module, doc, assets, file, text }) {
+  const id = packageIdOf(doc);
+  const wasm = await loadWasmModule(module);
+  if (typeof wasm.package_manifests !== 'function') throw new Error(`${module} is not a gizmo package module`);
+  const manifest = JSON.parse(wasm.package_manifests()).find((m) => m.id === id);
+  if (!manifest) throw new Error(`the package module has no \`${id}\``);
+  const views = {};
+  // The instance's `layout` places them: `{ columns, views: { <slot>: { aspect_ratio, … } } }`
+  // (its view settings override the package's).
+  for (const v of manifest.views || []) {
+    const r = { kind: v.kind, ...(v.props || {}), ...(doc.layout?.views?.[v.slot] || {}) };
+    if (v.kind === 'svg') {
+      r.svg = await file(`views/${v.slot}/view.svg`);
+      r.keyframes = await file(`views/${v.slot}/keyframes.json`);
+    } else if (v.kind === 'nav') {
+      const controls = JSON.parse(await text(`views/${v.slot}/controls.json`));
+      if (controls.html) r.html = controls.html;
+      else r.items = navItemsOf(controls);
+    }
+    views[v.slot] = r;
+  }
+  const docText = JSON.stringify(doc);
+  const key = `${id}#package-${++packageInstanceCounter}`;
+  fig.classList.add('gizmo');
+  defineGizmo(key, {
+    wasm: module,
+    views,
+    create: (w) => w.package_create(id, docText, assets),
+    createGpu: (w, viewId, canvas) => w.package_create_gpu(id, docText, assets, viewId, canvas),
+  });
+  buildInstanceFigure(fig, { views, caption: doc.caption, panel_columns: doc.layout?.columns }, key);
+  return { id, manifest, key };
+}
+
+/** Set up a figure from a package instance folder; false if `base` has no instance.json. */
+async function expandPackageFolder(fig, base) {
+  const resp = await fetch(new URL('instance.json', base));
+  if (!resp.ok) return false;
+  const doc = await resp.json();
+  const id = packageIdOf(doc);
+  const module = new URL(fig.dataset.package || `../../packages/${id}/package.js`, fig.dataset.package ? document.baseURI : base).href;
+  const assets = new Map();
+  for (const path of assetPathsOf(doc)) {
+    const r = await fetch(new URL(path, base));
+    if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+    assets.set(path, new Uint8Array(await r.arrayBuffer()));
+  }
+  const gen = (path) => new URL(`generated/${path}`, base).href;
+  await definePackageInstance(fig, {
+    module,
+    doc,
+    assets,
+    file: async (path) => gen(path),
+    text: async (path) => {
+      const r = await fetch(gen(path));
+      if (!r.ok) throw new Error(`generated/${path}: HTTP ${r.status} (run \`gizmo generate\`)`);
+      return r.text();
+    },
+  });
+  return true;
+}
+
 async function expandInstanceFigures(root) {
   for (const fig of root.querySelectorAll('[data-gizmo-src]')) {
     if (fig.dataset.gizmoExpanded === 'true') continue;
     fig.dataset.gizmoExpanded = 'true';
     const base = new URL(fig.dataset.gizmoSrc.replace(/\/?$/, '/'), document.baseURI);
     try {
-      const resp = await fetch(new URL('gizmo.json', base));
-      if (!resp.ok) throw new Error(`gizmo.json: HTTP ${resp.status}`);
-      const m = await resp.json();
-      if (m.version !== INSTANCE_FORMAT_VERSION) throw new Error(`gizmo.json version ${m.version}, expected ${INSTANCE_FORMAT_VERSION}`);
-      if (!m.engine?.id || !m.engine?.wasm) throw new Error('gizmo.json: engine.id and engine.wasm are required');
-      const key = `${m.engine.id}#${base.pathname}`;
-      fig.classList.add('gizmo');
-      defineGizmo(key, resolveInstanceManifest(m, base));
-      buildInstanceFigure(fig, m, key);
+      if (!(await expandPackageFolder(fig, base))) throw new Error('no instance.json here');
     } catch (err) {
       console.warn(`[gizmo] ${base.href}:`, err);
       renderFallback(fig, '', err?.message || String(err));
@@ -2598,14 +2646,18 @@ async function mountGizmoGroup(group) {
   let handle;
   try {
     const wasm = await loadWasmModule(wasmUrlOverride);
-    if (gpuSpecs.length > 0) {
+    if (manifest.create && gpuSpecs.length > 0) {
+      // A package instance with GPU views: created on the first canvas, the others attached.
       const first = gpuSpecs[0];
-      handle = await wasm.create_gizmo(name, first.viewId, first.canvas);
+      handle = await manifest.createGpu(wasm, first.viewId, first.canvas);
       for (let i = 1; i < gpuSpecs.length; i++) {
         await handle.add_canvas(gpuSpecs[i].viewId, gpuSpecs[i].canvas);
       }
+    } else if (manifest.create) {
+      // A package instance: its package creates the engine from the instance document.
+      handle = await manifest.create(wasm);
     } else {
-      handle = await wasm.create_gizmo(name, undefined, undefined);
+      throw new Error(`${group.key}: not a package instance (no instance.json)`);
     }
   } catch (err) {
     const msg = err?.message || String(err);
@@ -2670,30 +2722,6 @@ async function mountGizmoGroup(group) {
     if (fromInteraction) syncUiValues(true);
     syncViews(false);
     if (paused && gpuSpecs.length > 0) renderOnce(0);
-  }
-
-  // Engine config (loaded before mounting views so capabilities are ready): a URL or an object.
-  // An empty object means "no config".
-  try {
-    let configJson = null;
-    if (typeof manifest.config === 'string') {
-      const resp = await fetch(manifest.config);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      configJson = await resp.text();
-    } else if (manifest.config && typeof manifest.config === 'object') {
-      configJson = JSON.stringify(manifest.config);
-    }
-    const empty = (t) => {
-      try {
-        const v = JSON.parse(t);
-        return v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0;
-      } catch {
-        return false;
-      }
-    };
-    if (configJson && !empty(configJson)) handle.load_config(configJson);
-  } catch (err) {
-    console.warn(`[gizmo:${name}] Failed to load config:`, err);
   }
 
   const refreshCapabilities = () => {
@@ -3152,40 +3180,6 @@ async function mountGizmoGroup(group) {
 }
 
 const mountedByKey = new Map();
-
-/**
- * Capabilities of gizmo `type` from the WASM module at `wasmUrl`, without mounting it (no canvas
- * or GPU needed). Uses the module's `gizmo_capabilities` export when present; for older modules it
- * falls back to instantiating a canvas-less gizmo, which only works for SVG/timeline engines.
- * Resolves to the parsed object, or `null` if the engine reports none.
- */
-export async function probeCapabilities(type, wasmUrl = null) {
-  const wasm = await loadWasmModule(wasmUrl);
-  let json = null;
-  if (typeof wasm.gizmo_capabilities === 'function') {
-    json = wasm.gizmo_capabilities(type) ?? null;
-  } else {
-    try {
-      const h = await wasm.create_gizmo(type, undefined, undefined);
-      json = h.capabilities_json?.() ?? null;
-      h.free?.();
-    } catch {
-      json = null;
-    }
-  }
-  if (!json) return null;
-  try {
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-}
-
-/** Gizmo type names compiled into the WASM module at `wasmUrl` (empty for older modules). */
-export async function listGizmoTypes(wasmUrl = null) {
-  const wasm = await loadWasmModule(wasmUrl);
-  return typeof wasm.gizmo_types === 'function' ? Array.from(wasm.gizmo_types()) : [];
-}
 
 /**
  * Live view of a mounted gizmo for tools such as Gizmo Studio: its WASM `handle`, current

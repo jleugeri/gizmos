@@ -1,0 +1,4 @@
+{
+  "caption": "50,000 trajectories of a dynamical system integrated via RK2 in WGSL and drawn straight from GPU storage buffers with anti-aliased SDF instancing. Drag to pan, scroll to zoom.",
+  "gizmo": "scatter@0.1.0"
+}
