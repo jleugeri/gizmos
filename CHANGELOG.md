@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **State machine: keys keep their values.** Entering a state applies its keys on top of the
+  picture so far; a key the state does not set keeps its value instead of falling back to the
+  drawing's base (like memory). Start and Reset show the base plus the initial state. The step
+  slider shows the base plus every step's keys up to the chosen one; jumping to a state keeps
+  the current picture and applies that state's keys. This changes how existing machines look.
+- Gallery: `cmos-trace` no longer lists `time_readout`, which no control provides.
+- **A new trace player previews straight away**: `/trace` starts as an empty trace (0 to 1 s,
+  no channels), so the preview shows an empty timeline instead of problems.
+- **No accidental text selection while dragging** views, sliders, tabs, instance chips or
+  handles (`<body>` carries `gizmo-dragging` during a drag).
+- Studio: below 900 px the sidebar sits under the pane instead of squeezing it.
+- Studio: several "Edit the … by hand" buttons in an editor's header are separated by " · ".
+
 ## 0.9.1 (2026-12-11)
 
 - **Traces: events, intervals, and how they look.** A channel is a signal (analog, digital) or

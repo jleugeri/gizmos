@@ -305,7 +305,6 @@
         "next_marker",
         "stop_at_markers",
         "play_speed",
-        "time_readout",
         "caption"
       ]
     }

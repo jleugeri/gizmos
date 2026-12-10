@@ -770,7 +770,45 @@
     "states": {
       "idle": {
         "label": "Idle",
-        "caption": "Waiting for sequence A → B → C. Only Pulse A is valid in this state."
+        "caption": "Waiting for sequence A → B → C. Only Pulse A is valid in this state.",
+        "set": {
+          "seg_a": {
+            "op": "=",
+            "value": 0.0
+          },
+          "seg_b": {
+            "op": "=",
+            "value": 0.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 0.0
+          }
+        }
       },
       "seg_a": {
         "label": "Seg A Active",
@@ -787,6 +825,30 @@
           "seg_a": {
             "op": "=",
             "value": 1.0
+          },
+          "seg_b": {
+            "op": "=",
+            "value": 0.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 0.0
           }
         }
       },
@@ -809,6 +871,26 @@
           "seg_b": {
             "op": "=",
             "value": 1.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 0.0
           }
         }
       },
@@ -831,6 +913,26 @@
           "soma": {
             "op": "=",
             "value": 1.0
+          },
+          "seg_a": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 0.0
           }
         }
       }

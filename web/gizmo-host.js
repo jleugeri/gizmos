@@ -3194,7 +3194,26 @@ export function unmountGizmos(root = document) {
   }
 }
 
+// While a drag is under way (pointer pressed on a view, slider or drag handle), the page
+// selects no text: <body> carries `gizmo-dragging` until the pointer is released.
+const DRAG_SOURCES = '.gizmo-panel, .gizmo-stage, input[type="range"], [draggable="true"], .ps-tabs, .ps-instances';
+let dragGuard = false;
+function installDragGuard() {
+  if (dragGuard || typeof document === 'undefined') return;
+  dragGuard = true;
+  const end = () => document.body?.classList.remove('gizmo-dragging');
+  document.addEventListener('pointerdown', (ev) => {
+    if (ev.button === 0 && ev.target instanceof Element && ev.target.closest(DRAG_SOURCES)) {
+      document.body?.classList.add('gizmo-dragging');
+    }
+  }, true);
+  document.addEventListener('pointerup', end, true);
+  document.addEventListener('pointercancel', end, true);
+  document.addEventListener('dragend', end, true);
+}
+
 export async function initGizmos(root = document) {
+  installDragGuard();
   await expandInstanceFigures(root);
   for (const group of collectGizmoGroups(root)) {
     await mountGizmoGroup(group);

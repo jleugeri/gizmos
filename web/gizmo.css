@@ -393,3 +393,14 @@ figure.gizmo > figcaption {
     display: block;
   }
 }
+
+/* No accidental text selection while dragging a view, slider or handle. */
+.gizmo-controls input[type="range"] {
+  user-select: none;
+}
+
+body.gizmo-dragging,
+body.gizmo-dragging * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}

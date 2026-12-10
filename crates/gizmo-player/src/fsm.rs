@@ -256,16 +256,38 @@ impl FsmGizmo {
             .is_none_or(|list| list.iter().any(|a| a == id))
     }
 
+    /// The picture a new state builds on: where the picture is heading, with the current
+    /// state's bound keys frozen at their present values. Keys keep their values until a state
+    /// sets them.
+    fn carried(&self) -> BTreeMap<String, f32> {
+        let mut out = self.target_values.clone();
+        if let Some(st) = self.states.get(&self.current_state) {
+            out.extend(
+                st.bound
+                    .iter()
+                    .map(|(k, e)| (k.clone(), e.apply(0.0, &self.vars))),
+            );
+        }
+        out
+    }
+
     fn go_to_state(&mut self, next_id: &str) {
+        let base = self.carried();
+        self.go_to_state_from(next_id, base);
+    }
+
+    /// Slide to `next_id`, whose keys are applied on top of `base`.
+    fn go_to_state_from(&mut self, next_id: &str, mut base: BTreeMap<String, f32>) {
         let Some(target_state) = self.states.get(next_id) else {
             return;
         };
         if next_id == self.current_state && self.tween_t >= 1.0 {
             return;
         }
+        base.extend(target_state.values.clone());
         self.from_values = self.picture();
         self.current_state = next_id.to_string();
-        self.target_values = target_state.values.clone();
+        self.target_values = base;
         if self.transition_s <= 1e-4 {
             self.current_values = self.target_values.clone();
             self.tween_t = 1.0;
@@ -275,7 +297,8 @@ impl FsmGizmo {
     }
 
     /// Jump straight to a state (the `state` parameter): variables are kept, no effects or
-    /// eventless transitions run, and the state's timers restart.
+    /// eventless transitions run, and the state's timers restart. The picture keeps its keys and
+    /// takes the state's keys on top, as if the state were entered from where it is now.
     fn jump_to(&mut self, id: &str) {
         if self.states.contains_key(id) {
             self.go_to_state(id);
@@ -386,6 +409,8 @@ impl FsmGizmo {
     /// Back to the initial state with initial variables, running its entry logic, with no tween.
     fn restart(&mut self) {
         self.reset_vars();
+        self.target_values.clear();
+        self.current_state.clear();
         let init = self.initial_state.clone();
         if !init.is_empty() {
             self.enter(&init);
@@ -648,8 +673,16 @@ impl Gizmo for FsmGizmo {
             return;
         }
         let idx = (value.round().max(0.0) as usize).min(self.step_ids.len() - 1);
+        // The step slider shows the picture along the sequence: the base plus every step's keys
+        // up to this one, so the same step always looks the same.
+        let mut base = BTreeMap::new();
+        for id in &self.step_ids[..idx] {
+            if let Some(st) = self.states.get(id) {
+                base.extend(st.values.clone());
+            }
+        }
         let target = self.step_ids[idx].clone();
-        self.go_to_state(&target);
+        self.go_to_state_from(&target, base);
     }
 
     fn get_ui_value(&self, name: &str) -> Option<f32> {
@@ -677,6 +710,8 @@ impl Gizmo for FsmGizmo {
         if name == "reset" {
             let init = self.initial_state.clone();
             self.reset_vars();
+            self.target_values.clear();
+            self.current_state.clear();
             self.enter(&init);
             self.settle();
             self.last_nav_json = None;
@@ -1233,5 +1268,37 @@ mod tests {
                 .unwrap_err()
                 .contains("needs `b`")
         );
+    }
+
+    #[test]
+    fn keys_keep_their_values_until_a_state_sets_them() {
+        let cfg = r#"{
+            "initial": "a",
+            "transition_s": 0,
+            "states": {
+                "a": { "label": "A", "set": { "x": { "value": 1 } } },
+                "b": { "label": "B", "set": { "y": { "value": 2 } } },
+                "c": { "label": "C", "set": { "y": { "value": 3 } } }
+            },
+            "transitions": [
+                { "from": "a", "to": "b", "on": "go", "label": "Go" },
+                { "from": "b", "to": "c", "on": "go", "label": "Go" },
+                { "from": "c", "to": "a", "on": "back", "label": "Back" }
+            ]
+        }"#;
+        let mut g = FsmGizmo::new();
+        g.load_config(cfg).unwrap();
+        assert_eq!(g.picture().get("x"), Some(&1.0));
+        g.action("go");
+        g.action("go");
+        assert_eq!(g.current_state, "c");
+        assert_eq!(g.picture().get("x"), Some(&1.0), "x survives b and c");
+        assert_eq!(g.picture().get("y"), Some(&3.0));
+        g.action("back");
+        assert_eq!(g.picture().get("y"), Some(&3.0), "a does not set y");
+        g.action("go");
+        g.action("reset");
+        assert_eq!(g.current_state, "a");
+        assert_eq!(g.picture().get("y"), None, "reset starts from the base");
     }
 }

@@ -621,7 +621,7 @@ function whereFrom(block, main) {
   if (made.length) {
     return h('span', { class: 'ps-where' },
       `Makes ${list(made)}: ${made.length > 1 ? 'they follow' : 'it follows'} every change here. `,
-      ...made.map((b) => btn(`Edit the ${blockLabel(b.at)} by hand`, `A copy of the ${blockLabel(b.at)} as it is now, in its own tab; it stops following the ${blockLabel(block.at)}, which stays, so it can make it again`, () => editCopy(b, true))));
+      ...made.flatMap((b, i) => [...(i ? [' · '] : []), btn(`Edit the ${blockLabel(b.at)} by hand`, `A copy of the ${blockLabel(b.at)} as it is now, in its own tab; it stops following the ${blockLabel(block.at)}, which stays, so it can make it again`, () => editCopy(b, true))]));
   }
   const origin = originOf(block);
   const a = origin && !adaptedOf(getAt(doc, block.at)) && (block.adaptors || []).find((x) => x.from === origin);

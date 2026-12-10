@@ -144,3 +144,13 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 .ps-editor-body > .pf-form:has(> div > .pf-json) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .ps-editor-body > .pf-form > div:has(> .pf-json) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .ps-editor-body > .pf-form > div > .pf-json { flex: 1; min-height: 12em; resize: none; }
+
+/* Tabs, instance chips and drag handles are dragged, not selected. */
+.ps-tabs, .ps-instances, [draggable="true"] { user-select: none; -webkit-user-select: none; }
+
+/* Narrow windows: the sidebar goes under the pane instead of squeezing it. */
+@media (max-width: 900px) {
+  .ps-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 1fr) auto; }
+  .ps-body.ps-no-side { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .ps-body > .ps-side { max-height: 45vh; overflow: auto; border-left: none; border-top: 1px solid var(--ps-bd); }
+}

@@ -136,6 +136,11 @@ pub fn state_machine(p: Package) -> Package {
         })
 }
 
+/// A new trace: one time unit, no channels yet (the preview shows an empty timeline).
+fn trace_starter() -> serde_json::Value {
+    json!({ "time_unit": "s", "t_min": 0.0, "t_max": 1.0, "times": [], "channels": [] })
+}
+
 /// A new machine: no states yet (the editor adds the first, where it starts).
 fn fsm_starter() -> serde_json::Value {
     json!({ "states": {}, "transitions": [] })
@@ -378,7 +383,7 @@ pub fn trace_player() -> Package {
                 .settings_of("player/import@1")
                 .default_value(serde_json::to_value(ImportSettings::default()).unwrap()),
         )
-        .block(Block::opaque("/trace", TRACE, "Trace").main())
+        .block(Block::opaque("/trace", TRACE, "Trace").main().default_value(trace_starter()))
         .adapt(
             "/trace",
             "/recording",
@@ -539,6 +544,17 @@ mod tests {
         );
         wait(&mut g, 6.0);
         assert_eq!(state(&mut g), "go");
+    }
+
+    #[test]
+    fn a_new_trace_player_previews_its_empty_trace() {
+        let p = super::trace_player();
+        let mut inst = p.demo().unwrap();
+        inst.set("/trace", super::trace_starter()).unwrap();
+        let issues = p.validate(&inst);
+        assert!(issues.iter().all(|i| !i.is_error()), "{issues:?}");
+        let mut g = p.create(&inst).unwrap();
+        assert!(g.poll_view("schema", true).is_some());
     }
 
     #[test]

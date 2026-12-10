@@ -772,7 +772,45 @@
     "states": {
       "rest": {
         "label": "Rest",
-        "caption": "All compartments at rest; dendritic branches and soma are silent."
+        "caption": "All compartments at rest; dendritic branches and soma are silent.",
+        "set": {
+          "seg_a": {
+            "op": "=",
+            "value": 0.0
+          },
+          "seg_b": {
+            "op": "=",
+            "value": 0.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 0.0
+          }
+        }
       },
       "seg_a": {
         "label": "Coincident A",
@@ -789,6 +827,30 @@
           "seg_a": {
             "op": "=",
             "value": 1.0
+          },
+          "seg_b": {
+            "op": "=",
+            "value": 0.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 0.0
           }
         }
       },
@@ -811,6 +873,26 @@
           "seg_b": {
             "op": "=",
             "value": 1.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 0.0
           }
         }
       },
@@ -833,6 +915,26 @@
           "soma": {
             "op": "=",
             "value": 1.0
+          },
+          "seg_a": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 0.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 0.0
           }
         }
       }
