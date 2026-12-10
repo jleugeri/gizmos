@@ -1,132 +1,77 @@
-//! The drawing of a state machine (`player/fsm@1`) as a graph: layered from the initial state
-//! (breadth first), one row per layer. Edges: solid = button action, dashed = `after` (timed),
-//! dotted = `always` (eventless); `[guard]` appended to labels; self-loops for transitions that
-//! stay. One drawing for the editor and for pages (`package_draw(id, "graph", machine)`).
+//! The drawing of a state machine (`player/fsm@1`) as a graph. A state sits at its `pos` (its
+//! centre, set by dragging it in Studio); states without one are laid out in rows, breadth first
+//! from the initial state, below the placed ones. Edges: solid = event (`on`), dashed = `after`
+//! (timed), dotted = `always` (eventless); the condition (`if`) follows the label in brackets; a
+//! transition from a state to itself is a loop over it. Transitions between the same two states
+//! bend apart. One drawing for the editor and for pages (`package_draw(id, "graph", machine)`).
 //!
-//! It reads the machine's JSON as it is, so a machine being edited (a missing target, a state
-//! without transitions) still draws. Each state is a `<g class="fsm-node" data-state="<id>">`,
-//! which the editor picks and highlights; classes (`fsm-edge action|after|always|broken`,
-//! `fsm-edge-label`, `fsm-node initial|unreachable`, `fsm-node-label`, `fsm-node-id`) style it.
+//! It reads the machine's JSON as it is, so a machine being edited (a missing target, a
+//! condition half made) still draws. Hooks for the editor: each state is a
+//! `<g class="fsm-node" data-state="<id>" data-x data-y>` (its centre), each transition a
+//! `<g class="fsm-tr" data-transition="<index>">` with a wide invisible `fsm-hit` path to click.
+//! Classes (`fsm-edge action|after|always|broken`, `fsm-edge-label`,
+//! `fsm-node initial|unreachable`, `fsm-node-label`, `fsm-node-id`) style it.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 
 use serde_json::Value;
 
-const NODE_W: f64 = 112.0;
-const NODE_H: f64 = 34.0;
+use crate::efsm::Cond;
+
+pub const NODE_W: f64 = 112.0;
+pub const NODE_H: f64 = 34.0;
 const ROW_H: f64 = 92.0;
 const COL_W: f64 = 138.0;
-const PAD: f64 = 26.0;
-/// Room for self-loops above the first row.
-const TOP: f64 = 52.0;
+const PAD: f64 = 30.0;
+/// Room above the topmost state for loops.
+const TOP: f64 = 46.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Pt {
     x: f64,
     y: f64,
 }
 
-struct Edge {
-    to: String,
+struct Edge<'a> {
+    index: usize,
+    from: &'a str,
+    to: &'a str,
     kind: &'static str,
     label: String,
 }
 
-/// A guard as text: `armed`, `n >= 3`, `!(a || b)`.
-pub fn format_guard(g: &Value) -> String {
-    format_guard_in(g, false)
-}
-
-fn format_guard_in(g: &Value, nested: bool) -> String {
-    let list = |xs: &Vec<Value>, sep: &str| {
-        let s: Vec<String> = xs.iter().map(|x| format_guard_in(x, true)).collect();
-        let s = s.join(sep);
-        if nested && xs.len() > 1 {
-            format!("({s})")
-        } else {
-            s
-        }
-    };
-    if let Some(xs) = g.get("all").and_then(Value::as_array) {
-        return list(xs, " && ");
-    }
-    if let Some(xs) = g.get("any").and_then(Value::as_array) {
-        return list(xs, " || ");
-    }
-    if let Some(n) = g.get("not") {
-        let plain = n.get("var").is_some()
-            && n.get("op").is_none()
-            && !n.get("value").is_some_and(Value::is_string);
-        return if plain {
-            format!("!{}", format_guard_in(n, true))
-        } else {
-            format!("!({})", format_guard_in(n, false))
-        };
-    }
-    let var = g.get("var").and_then(Value::as_str).unwrap_or("");
-    let op = g.get("op").and_then(Value::as_str).unwrap_or("!=");
-    let rhs = g.get("value").cloned().unwrap_or(Value::from(0));
-    if op == "!=" && rhs.as_f64() == Some(0.0) {
-        return var.to_string();
-    }
-    let rhs = match &rhs {
-        Value::String(s) => s.clone(),
-        v => v.to_string(),
-    };
-    format!("{var} {op} {rhs}")
-}
-
-/// A list of transitions, or one written alone.
-fn each(v: &Value) -> Vec<&Value> {
-    match v {
-        Value::Array(xs) => xs.iter().collect(),
-        Value::Null => Vec::new(),
-        v => vec![v],
-    }
-}
-
-fn edges(id: &str, st: &Value) -> Vec<Edge> {
-    let guard = |t: &Value| {
-        t.get("guard")
-            .map(|g| format!(" [{}]", format_guard(g)))
-            .unwrap_or_default()
-    };
-    let to = |t: &Value| {
-        t.get("to")
-            .and_then(Value::as_str)
-            .unwrap_or(id)
-            .to_string()
+/// The machine's transitions, as drawn (anything without `from` is skipped).
+fn edges(cfg: &Value) -> Vec<Edge<'_>> {
+    let Some(list) = cfg.get("transitions").and_then(Value::as_array) else {
+        return Vec::new();
     };
     let mut out = Vec::new();
-    if let Some(trs) = st.get("transitions").and_then(Value::as_object) {
-        for (action, spec) in trs {
-            for t in each(spec) {
-                let label = t.get("label").and_then(Value::as_str).unwrap_or(action);
-                out.push(Edge {
-                    to: to(t),
-                    kind: "action",
-                    label: format!("{label}{}", guard(t)),
-                });
-            }
-        }
-    }
-    for t in each(st.get("after").unwrap_or(&Value::Null)) {
-        let delay = t.get("delay_s").and_then(Value::as_f64).unwrap_or(0.0);
+    for (index, t) in list.iter().enumerate() {
+        let s = |k: &str| t.get(k).and_then(Value::as_str);
+        let Some(from) = s("from") else { continue };
+        let to = s("to").unwrap_or(from);
+        let cond = t
+            .get("if")
+            .map(|c| match serde_json::from_value::<Cond>(c.clone()) {
+                Ok(c) => format!(" [{}]", c.text()),
+                Err(_) => " [?]".into(),
+            })
+            .unwrap_or_default();
+        let (kind, label) = if let Some(on) = s("on") {
+            ("action", format!("{}{cond}", s("label").unwrap_or(on)))
+        } else if let Some(secs) = t.get("after").and_then(Value::as_f64) {
+            ("after", format!("⏱ {}s{cond}", num(secs)))
+        } else if cond.is_empty() {
+            ("always", "always".into())
+        } else {
+            ("always", cond.trim_start().to_string())
+        };
         out.push(Edge {
-            to: to(t),
-            kind: "after",
-            label: format!("⏱ {}s{}", num(delay), guard(t)),
-        });
-    }
-    for t in each(st.get("always").unwrap_or(&Value::Null)) {
-        let label = t
-            .get("guard")
-            .map(format_guard)
-            .unwrap_or_else(|| "always".into());
-        out.push(Edge {
-            to: to(t),
-            kind: "always",
+            index,
+            from,
+            to,
+            kind,
             label,
         });
     }
@@ -136,6 +81,7 @@ fn edges(id: &str, st: &Value) -> Vec<Edge> {
 /// Breadth-first layers from the initial state; unreachable states go in a last layer.
 fn layers<'a>(
     states: &'a serde_json::Map<String, Value>,
+    edges: &[Edge],
     initial: &str,
 ) -> (Vec<Vec<&'a str>>, HashSet<&'a str>) {
     let mut rows: Vec<Vec<&str>> = Vec::new();
@@ -153,8 +99,8 @@ fn layers<'a>(
                 rows.resize(l + 1, Vec::new());
             }
             rows[l].push(id);
-            for e in edges(id, &states[id]) {
-                if let Some((k, _)) = states.get_key_value(&e.to)
+            for e in edges.iter().filter(|e| e.from == id) {
+                if let Some((k, _)) = states.get_key_value(e.to)
                     && !layer_of.contains_key(k.as_str())
                 {
                     layer_of.insert(k, l + 1);
@@ -198,6 +144,18 @@ fn box_exit(c: Pt, t: Pt) -> Pt {
     }
 }
 
+/// Whether the quadratic curve `p0`–`c`–`p1` passes through the state box centred at `o`
+/// (with a little margin).
+fn curve_hits(p0: Pt, c: Pt, p1: Pt, o: Pt) -> bool {
+    (1..16).any(|i| {
+        let t = i as f64 / 16.0;
+        let u = 1.0 - t;
+        let x = u * u * p0.x + 2.0 * u * t * c.x + t * t * p1.x;
+        let y = u * u * p0.y + 2.0 * u * t * c.y + t * t * p1.y;
+        (x - o.x).abs() < NODE_W / 2.0 + 6.0 && (y - o.y).abs() < NODE_H / 2.0 + 6.0
+    })
+}
+
 /// A coordinate, short.
 fn num(v: f64) -> String {
     let r = (v * 100.0).round() / 100.0;
@@ -225,6 +183,15 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
+/// A state's own position, if it has one.
+fn own_pos(st: &Value) -> Option<Pt> {
+    let p = st.get("pos")?.as_array()?;
+    Some(Pt {
+        x: p.first()?.as_f64()?,
+        y: p.get(1)?.as_f64()?,
+    })
+}
+
 /// The machine `cfg` (a `player/fsm@1` value) drawn as an SVG document.
 pub fn graph_svg(cfg: &Value) -> String {
     let empty = serde_json::Map::new();
@@ -233,178 +200,245 @@ pub fn graph_svg(cfg: &Value) -> String {
         .and_then(Value::as_object)
         .unwrap_or(&empty);
     let initial = cfg.get("initial").and_then(Value::as_str).unwrap_or("");
-    let (rows, unreachable) = layers(states, initial);
-    let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1) as f64;
-    // Side margins for back edges.
-    let width = (cols * COL_W).max(2.0 * COL_W) + 2.0 * PAD + 120.0;
-    let height = TOP + (rows.len().max(1) - 1) as f64 * ROW_H + NODE_H / 2.0 + PAD;
+    let edges = edges(cfg);
+    let (rows, unreachable) = layers(states, &edges, initial);
+
+    // Positions: a state's own, else its place in the rows (below any placed states).
+    let placed: Vec<Pt> = states.values().filter_map(own_pos).collect();
+    let (y0, x0) = if placed.is_empty() {
+        (TOP + NODE_H / 2.0, PAD + 24.0 + NODE_W / 2.0)
+    } else {
+        (
+            placed.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max) + ROW_H,
+            placed.iter().map(|p| p.x).fold(f64::INFINITY, f64::min),
+        )
+    };
     let mut pos: BTreeMap<&str, Pt> = BTreeMap::new();
-    let mut order: Vec<&str> = Vec::new();
-    for (ri, row) in rows.iter().enumerate() {
-        let span = row.len() as f64 * COL_W;
-        for (ci, id) in row.iter().enumerate() {
+    let mut auto_row = 0;
+    for row in &rows {
+        let free: Vec<&str> = row
+            .iter()
+            .copied()
+            .filter(|id| own_pos(&states[*id]).is_none())
+            .collect();
+        for (ci, id) in free.iter().enumerate() {
             pos.insert(
                 id,
                 Pt {
-                    x: (width - span) / 2.0 + COL_W * (ci as f64 + 0.5),
-                    y: TOP + ri as f64 * ROW_H,
+                    x: x0 + COL_W * ci as f64,
+                    y: y0 + ROW_H * auto_row as f64,
                 },
             );
-            order.push(id);
+        }
+        if !free.is_empty() {
+            auto_row += 1;
+        }
+    }
+    for (id, st) in states {
+        if let Some(p) = own_pos(st) {
+            pos.insert(id, p);
         }
     }
 
-    let mut edge_layer = String::new();
-    let mut label_layer = String::new();
-    // One arrow per transition; parallel ones (same from → to) fan out.
-    let mut back_idx: HashMap<&str, usize> = HashMap::new();
-    for (from, st) in states {
-        let a = pos[from.as_str()];
-        let mut pair_idx: HashMap<Option<String>, usize> = HashMap::new();
-        let mut loop_idx = 0;
-        for e in edges(from, st) {
-            let to = states.get_key_value(&e.to).map(|(k, _)| k.as_str());
-            let k = {
-                let c = pair_idx.entry(to.map(str::to_string)).or_insert(0);
-                *c += 1;
-                *c - 1
-            };
-            let (d, lx, ly);
-            match to {
-                None => {
-                    // Target missing: a short stub.
-                    d = format!("M{},{} l18,0", num(a.x + NODE_W / 2.0), num(a.y));
-                    lx = a.x + NODE_W / 2.0 + 22.0;
-                    ly = a.y - 4.0;
-                }
-                Some(t) if t == from => {
-                    // Self-loop over the top of the node.
-                    let k = loop_idx as f64;
-                    loop_idx += 1;
-                    let x0 = a.x - 22.0 + k * 14.0;
-                    let y0 = a.y - NODE_H / 2.0;
-                    let h = 26.0 + k * 6.0;
-                    d = format!(
-                        "M{},{} C{},{} {},{} {},{}",
-                        num(x0),
-                        num(y0),
-                        num(x0 - 14.0),
-                        num(y0 - h),
-                        num(x0 + 30.0),
-                        num(y0 - h),
-                        num(x0 + 16.0),
-                        num(y0)
-                    );
-                    lx = x0 + 8.0;
-                    ly = y0 - h + 2.0;
-                }
-                Some(t) => {
-                    let b = pos[t];
-                    let span = ((a.y - b.y) / ROW_H).round();
-                    if span > 0.0 {
-                        // Back edge (to an earlier row): a nested arc out of whichever side the
-                        // two states lean towards, so it does not cross the states in between.
-                        let n = {
-                            let c = back_idx.entry(t).or_insert(0);
-                            *c += 1;
-                            (*c - 1) as f64
-                        };
-                        let side = if (a.x + b.x) / 2.0 < width / 2.0 - 1.0 {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        let p0 = Pt {
-                            x: a.x + side * NODE_W / 2.0,
-                            y: a.y + 4.0,
-                        };
-                        let p1 = Pt {
-                            x: b.x + side * NODE_W / 2.0,
-                            y: b.y + 4.0 + n * 4.0,
-                        };
-                        let edge = if side < 0.0 {
-                            a.x.min(b.x)
-                        } else {
-                            a.x.max(b.x)
-                        };
-                        let cx = edge + side * (NODE_W / 2.0 + 26.0 + 18.0 * span + 10.0 * n);
-                        d = format!(
-                            "M{},{} C{},{} {},{} {},{}",
-                            num(p0.x),
-                            num(p0.y),
-                            num(cx),
-                            num(p0.y),
-                            num(cx),
-                            num(p1.y),
-                            num(p1.x),
-                            num(p1.y)
-                        );
-                        lx = 0.125 * p0.x + 0.75 * cx + 0.125 * p1.x;
-                        ly = (p0.y + p1.y) / 2.0;
-                    } else {
-                        // Bend left of the travel direction so A→B and B→A separate; each
-                        // further transition between the same two states bends wider.
-                        let (dx, dy) = (b.x - a.x, b.y - a.y);
-                        let len = dx.hypot(dy).max(1.0);
-                        let bend = 16.0
-                            + k as f64 * 22.0
-                            + if span < 0.0 {
-                                (-span - 1.0) * 30.0
-                            } else {
-                                0.0
-                            };
-                        let c = Pt {
-                            x: (a.x + b.x) / 2.0 - dy / len * bend,
-                            y: (a.y + b.y) / 2.0 + dx / len * bend,
-                        };
-                        let p0 = box_exit(a, c);
-                        let p1 = box_exit(b, c);
-                        d = format!(
-                            "M{},{} Q{},{} {},{}",
-                            num(p0.x),
-                            num(p0.y),
-                            num(c.x),
-                            num(c.y),
-                            num(p1.x),
-                            num(p1.y)
-                        );
-                        lx = 0.25 * p0.x + 0.5 * c.x + 0.25 * p1.x;
-                        ly = 0.25 * p0.y + 0.5 * c.y + 0.25 * p1.y;
-                    }
-                }
-            }
-            let class = format!(
-                "fsm-edge {}{}",
-                e.kind,
-                if to.is_some() { "" } else { " broken" }
-            );
-            let marker = if to.is_some() {
-                r#" marker-end="url(#fsmArrow)""#
+    // The drawing's extent: every state, with room for loops, labels and the entry arrow.
+    let mut ext: Option<(f64, f64, f64, f64)> = None;
+    for p in pos.values() {
+        let b = (
+            p.x - NODE_W / 2.0,
+            p.y - NODE_H / 2.0,
+            p.x + NODE_W / 2.0,
+            p.y + NODE_H / 2.0,
+        );
+        ext = Some(match ext {
+            None => b,
+            Some(e) => (e.0.min(b.0), e.1.min(b.1), e.2.max(b.2), e.3.max(b.3)),
+        });
+    }
+    let (minx, miny, maxx, maxy) = ext.unwrap_or((0.0, 0.0, 2.0 * COL_W, NODE_H));
+    let (vx, vy) = (minx - PAD - 24.0, miny - TOP);
+    let (vw, vh) = (maxx - minx + 2.0 * PAD + 48.0, maxy - miny + TOP + PAD);
+
+    // Transitions between two states bend apart once there is more than one between them.
+    let mut pair_total: HashMap<(&str, &str), usize> = HashMap::new();
+    for e in &edges {
+        if e.from != e.to {
+            let k = if e.from < e.to {
+                (e.from, e.to)
             } else {
-                ""
+                (e.to, e.from)
             };
-            let title = format!("{from} → {}: {}", to.unwrap_or("(missing state)"), e.label);
-            let _ = write!(
-                edge_layer,
-                r#"<path d="{d}" class="{class}"{marker}><title>{}</title></path>"#,
-                esc(&title)
-            );
-            let _ = write!(
-                label_layer,
-                r#"<text x="{}" y="{}" class="fsm-edge-label {}" text-anchor="middle" dominant-baseline="middle">{}<title>{}</title></text>"#,
-                num(lx),
-                num(ly),
-                e.kind,
-                esc(&clip(&e.label, 26)),
-                esc(&e.label)
-            );
+            *pair_total.entry(k).or_insert(0) += 1;
         }
+    }
+    let mut dir_seen: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut loop_seen: HashMap<&str, usize> = HashMap::new();
+
+    let mut edge_layer = String::new();
+    for e in &edges {
+        let Some(&a) = pos.get(e.from) else { continue };
+        let target = pos.get(e.to).copied();
+        let (d, lx, ly);
+        let mut anchor = "middle";
+        match target {
+            None => {
+                // Target missing: a short stub.
+                d = format!("M{},{} l18,0", num(a.x + NODE_W / 2.0), num(a.y));
+                lx = a.x + NODE_W / 2.0 + 22.0;
+                ly = a.y - 9.0;
+                anchor = "start";
+            }
+            Some(_) if e.to == e.from => {
+                // A loop over the top of the state; further ones nest wider.
+                let k = {
+                    let c = loop_seen.entry(e.from).or_insert(0);
+                    *c += 1;
+                    (*c - 1) as f64
+                };
+                let x0 = a.x - 16.0 - k * 8.0;
+                let x1 = a.x + 16.0 + k * 8.0;
+                let y0 = a.y - NODE_H / 2.0;
+                let h = 30.0 + k * 12.0;
+                d = format!(
+                    "M{},{} C{},{} {},{} {},{}",
+                    num(x0),
+                    num(y0),
+                    num(x0 - 12.0),
+                    num(y0 - h),
+                    num(x1 + 12.0),
+                    num(y0 - h),
+                    num(x1),
+                    num(y0)
+                );
+                lx = a.x;
+                ly = y0 - h * 0.75 - 7.0;
+            }
+            Some(b) => {
+                // Straight if it is the only transition between the two states; otherwise each
+                // bends left of its direction (so A→B and B→A part), further ones wider.
+                let key = if e.from < e.to {
+                    (e.from, e.to)
+                } else {
+                    (e.to, e.from)
+                };
+                let k = {
+                    let c = dir_seen.entry((e.from, e.to)).or_insert(0);
+                    *c += 1;
+                    *c - 1
+                };
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let len = dx.hypot(dy).max(1.0);
+                let base = if pair_total[&key] == 1 {
+                    0.0
+                } else {
+                    20.0 + 22.0 * k as f64
+                };
+                // Bend further (a straight one to either side) until it misses the other states.
+                let others: Vec<Pt> = pos
+                    .iter()
+                    .filter(|(id, _)| **id != e.from && **id != e.to)
+                    .map(|(_, p)| *p)
+                    .collect();
+                let control = |bend: f64| Pt {
+                    x: (a.x + b.x) / 2.0 - dy / len * bend,
+                    y: (a.y + b.y) / 2.0 + dx / len * bend,
+                };
+                let tries: Vec<f64> = (0..8)
+                    .flat_map(|i| {
+                        let step = 36.0 * i as f64;
+                        if base == 0.0 && i > 0 {
+                            vec![step, -step]
+                        } else {
+                            vec![base + step]
+                        }
+                    })
+                    .collect();
+                let bend = tries
+                    .iter()
+                    .copied()
+                    .find(|&bend| {
+                        let c = control(bend);
+                        let (p0, p1) = (box_exit(a, c), box_exit(b, c));
+                        !others.iter().any(|o| curve_hits(p0, c, p1, *o))
+                    })
+                    .unwrap_or(base);
+                let c = control(bend);
+                let p0 = box_exit(a, c);
+                let p1 = box_exit(b, c);
+                d = format!(
+                    "M{},{} Q{},{} {},{}",
+                    num(p0.x),
+                    num(p0.y),
+                    num(c.x),
+                    num(c.y),
+                    num(p1.x),
+                    num(p1.y)
+                );
+                let (mx, my) = (
+                    0.25 * p0.x + 0.5 * c.x + 0.25 * p1.x,
+                    0.25 * p0.y + 0.5 * c.y + 0.25 * p1.y,
+                );
+                // The label sits beside the curve: on the side it bends to, or above (right of)
+                // a straight one.
+                let (nx, ny) = if bend != 0.0 {
+                    let s = bend.signum();
+                    (-dy / len * s, dx / len * s)
+                } else if dx.abs() >= dy.abs() {
+                    (0.0, -1.0)
+                } else {
+                    (1.0, 0.0)
+                };
+                lx = mx + nx * 6.0;
+                ly = my + ny * 8.0;
+                anchor = if nx > 0.5 {
+                    "start"
+                } else if nx < -0.5 {
+                    "end"
+                } else {
+                    "middle"
+                };
+            }
+        }
+        let broken = if target.is_some() { "" } else { " broken" };
+        let marker = if target.is_some() {
+            r#" marker-end="url(#fsmArrow)""#
+        } else {
+            ""
+        };
+        let title = format!(
+            "{} → {}: {}",
+            e.from,
+            if target.is_some() {
+                e.to
+            } else {
+                "(missing state)"
+            },
+            e.label
+        );
+        let _ = write!(
+            edge_layer,
+            concat!(
+                r#"<g class="fsm-tr" data-transition="{i}"><title>{t}</title>"#,
+                r#"<path d="{d}" class="fsm-hit" fill="none" stroke="transparent" stroke-width="12"/>"#,
+                r#"<path d="{d}" class="fsm-edge {k}{b}"{m}/>"#,
+                r#"<text x="{x}" y="{y}" class="fsm-edge-label {k}" text-anchor="{an}" dominant-baseline="middle">{l}</text></g>"#
+            ),
+            i = e.index,
+            t = esc(&title),
+            d = d,
+            k = e.kind,
+            b = broken,
+            m = marker,
+            x = num(lx),
+            y = num(ly),
+            an = anchor,
+            l = esc(&clip(&e.label, 26)),
+        );
     }
     // Entry arrow into the initial state.
     if let Some(p) = pos.get(initial) {
         let _ = write!(
             edge_layer,
-            r#"<path d="M{},{} L{},{}" class="fsm-edge action" marker-end="url(#fsmArrow)"/>"#,
+            r#"<path d="M{},{} L{},{}" class="fsm-edge action fsm-entry" marker-end="url(#fsmArrow)"/>"#,
             num(p.x - NODE_W / 2.0 - 22.0),
             num(p.y),
             num(p.x - NODE_W / 2.0),
@@ -413,15 +447,14 @@ pub fn graph_svg(cfg: &Value) -> String {
     }
 
     let mut nodes = String::new();
-    for id in order {
-        let p = pos[id];
-        let st = &states[id];
+    for (id, st) in states {
+        let p = pos[id.as_str()];
         let label = st
             .get("label")
             .and_then(Value::as_str)
             .filter(|l| !l.is_empty() && *l != id);
         let mut class = String::from("fsm-node");
-        if unreachable.contains(id) {
+        if unreachable.contains(id.as_str()) {
             class.push_str(" unreachable");
         }
         if id == initial {
@@ -429,8 +462,10 @@ pub fn graph_svg(cfg: &Value) -> String {
         }
         let _ = write!(
             nodes,
-            r#"<g class="{class}" data-state="{}" transform="translate({},{})"><rect width="{}" height="{}" rx="8"/>"#,
+            r#"<g class="{class}" data-state="{}" data-x="{}" data-y="{}" transform="translate({},{})"><rect width="{}" height="{}" rx="8"/>"#,
             esc(id),
+            num(p.x),
+            num(p.y),
             num(p.x - NODE_W / 2.0),
             num(p.y - NODE_H / 2.0),
             num(NODE_W),
@@ -451,7 +486,7 @@ pub fn graph_svg(cfg: &Value) -> String {
             }
             None => nodes.push_str(&text(NODE_H / 2.0, "fsm-node-label", &clip(id, 16))),
         }
-        let note = if unreachable.contains(id) {
+        let note = if unreachable.contains(id.as_str()) {
             " (unreachable from the initial state)"
         } else {
             ""
@@ -461,15 +496,16 @@ pub fn graph_svg(cfg: &Value) -> String {
 
     format!(
         concat!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" class="fsm-graph">"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx} {vy} {w} {h}" class="fsm-graph" style="user-select:none;-webkit-user-select:none">"#,
             r#"<defs><marker id="fsmArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">"#,
             r#"<path d="M0,0 L10,5 L0,10 z" class="fsm-arrowhead"/></marker></defs>"#,
-            "<g>{e}</g><g>{l}</g><g>{n}</g></svg>"
+            "<g>{e}</g><g>{n}</g></svg>"
         ),
-        w = num(width),
-        h = num(height),
+        vx = num(vx),
+        vy = num(vy),
+        w = num(vw),
+        h = num(vh),
         e = edge_layer,
-        l = label_layer,
         n = nodes
     )
 }
@@ -480,44 +516,78 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn draws_states_edges_and_guards() {
+    fn draws_states_transitions_and_conditions() {
         let cfg = json!({
             "initial": "idle",
-            "states": {
-                "idle": { "label": "Idle", "transitions": { "go": { "to": "run", "guard": { "var": "armed" } } } },
-                "run": { "after": [{ "delay_s": 1.5, "to": "idle" }], "always": [{ "guard": { "var": "n", "op": ">=", "value": 3 }, "to": "gone" }] },
-                "lost": {}
-            }
+            "states": { "idle": { "label": "Idle" }, "run": {}, "lost": {} },
+            "transitions": [
+                { "from": "idle", "to": "run", "on": "go", "if": "armed" },
+                { "from": "run", "to": "idle", "after": 1.5 },
+                { "from": "run", "to": "gone", "always": true, "if": { "op": ">=", "a": "n", "b": 3 } },
+                { "from": "run", "to": "run", "on": "again" }
+            ]
         });
         let svg = graph_svg(&cfg);
         assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
-        assert!(
-            svg.contains(r#"data-state="idle""#) && svg.contains(r#"class="fsm-node initial""#)
-        );
+        assert!(svg.contains(r#"class="fsm-node initial" data-state="idle""#));
         assert!(svg.contains(r#"class="fsm-node unreachable" data-state="lost""#));
+        assert!(svg.contains(r#"data-transition="0""#) && svg.contains(r#"data-transition="3""#));
         assert!(svg.contains("go [armed]"));
         assert!(svg.contains("⏱ 1.5s"));
         assert!(
             svg.contains("fsm-edge always broken"),
-            "a missing target is drawn as a stub"
+            "a missing target is a stub"
         );
-        assert!(svg.contains("n &gt;= 3"));
+        assert!(svg.contains("n ≥ 3"));
     }
 
     #[test]
-    fn formats_guards_like_the_editor_writes_them() {
-        assert_eq!(format_guard(&json!({ "var": "a" })), "a");
-        assert_eq!(format_guard(&json!({ "not": { "var": "a" } })), "!a");
-        assert_eq!(
-            format_guard(
-                &json!({ "all": [{ "var": "a" }, { "any": [{ "var": "b" }, { "var": "c", "op": "<", "value": "d" }] }] })
-            ),
-            "a && (b || c < d)"
+    fn a_state_sits_where_it_was_put() {
+        let cfg = json!({
+            "initial": "a",
+            "states": { "a": { "pos": [300, 200] }, "b": {} },
+            "transitions": [{ "from": "a", "to": "b", "on": "go" }]
+        });
+        let svg = graph_svg(&cfg);
+        assert!(svg.contains(r#"data-state="a" data-x="300" data-y="200""#));
+        // An unplaced state goes below the placed ones.
+        assert!(
+            svg.contains(r#"data-state="b" data-x="300" data-y="292""#),
+            "{svg}"
         );
     }
 
     #[test]
     fn an_empty_machine_draws() {
         assert!(graph_svg(&json!({})).starts_with("<svg"));
+    }
+
+    #[test]
+    fn a_transition_bends_around_the_states_in_its_way() {
+        let cfg = json!({
+            "initial": "a",
+            "states": { "a": { "pos": [100, 0] }, "b": { "pos": [100, 100] }, "c": { "pos": [100, 200] } },
+            "transitions": [{ "from": "c", "to": "a", "on": "back" }]
+        });
+        let svg = graph_svg(&cfg);
+        let d = svg
+            .split(
+                r#"class="fsm-hit" fill="none" stroke="transparent" stroke-width="12"/><path d=""#,
+            )
+            .nth(1)
+            .unwrap();
+        let ctrl_x: f64 = d
+            .split('Q')
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            (ctrl_x - 100.0).abs() > 60.0,
+            "the curve still runs through b: {d}"
+        );
     }
 }

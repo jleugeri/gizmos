@@ -7,7 +7,7 @@ use gizmo_keyframes::{KeyframeView, State};
 use serde::{Deserialize, Serialize};
 
 use crate::build_keyframe_state;
-use crate::efsm::{Guard, Rhs, SetExpr, SetOp, SetValue, VarDef, Vars, interpolate};
+use crate::efsm::{Cond, Rhs, SetExpr, SetOp, SetValue, VarDef, Vars, interpolate};
 
 /// Bound on chained eventless (`always`) transitions per event.
 const MAX_CHAIN: usize = 16;
@@ -16,42 +16,63 @@ fn default_transition() -> f32 {
     0.2
 }
 
-/// One transition. Without `to` it stays: the state is entered again, so its `set` runs again.
+/// One transition, `from` a state `to` a state (the same one: it is entered again, so its `set`
+/// runs again). Its trigger is one of `on` (an event: a button), `after` (seconds spent in
+/// `from`; fires at most once per visit) or `always` (as soon as `if` holds). Transitions from
+/// one state with the same trigger are tried in list order; the first whose `if` holds is taken.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TransitionDef {
+pub struct Transition {
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub on: Option<String>,
+    #[serde(default)]
+    pub after: Option<f32>,
+    #[serde(default)]
+    pub always: bool,
+    /// Taken only when this holds (see [`Cond`]).
+    #[serde(default, rename = "if")]
+    pub cond: Option<Cond>,
+    /// The button's text (for `on`).
     #[serde(default)]
     pub label: Option<String>,
-    #[serde(default)]
-    pub to: Option<String>,
-    /// Taken only when the guard holds (see [`Guard`]).
-    #[serde(default)]
-    pub guard: Option<Guard>,
-    /// For `after` transitions: seconds spent in the state before it fires.
-    #[serde(default)]
-    pub delay_s: f32,
 }
 
-impl TransitionDef {
+impl Transition {
     fn allowed(&self, vars: &Vars) -> bool {
-        self.guard.as_ref().is_none_or(|g| g.eval(vars))
+        self.cond.as_ref().is_none_or(|c| c.holds(vars))
     }
-}
 
-/// An action's transition: one, or several candidates tried in order (first allowed wins).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(untagged)]
-pub enum TransitionSpec {
-    One(TransitionDef),
-    Many(Vec<TransitionDef>),
-}
-
-impl TransitionSpec {
-    pub fn candidates(&self) -> &[TransitionDef] {
-        match self {
-            TransitionSpec::One(t) => std::slice::from_ref(t),
-            TransitionSpec::Many(v) => v,
+    fn check(
+        &self,
+        i: usize,
+        states: &BTreeMap<String, FsmStateDef>,
+        vars: &BTreeMap<String, VarDef>,
+    ) -> Result<(), String> {
+        let at = format!("FSM transition {i} ({} → {})", self.from, self.to);
+        for s in [&self.from, &self.to] {
+            if !states.contains_key(s) {
+                return Err(format!("{at}: no state `{s}`"));
+            }
         }
+        let triggers = usize::from(self.on.is_some())
+            + usize::from(self.after.is_some())
+            + usize::from(self.always);
+        if triggers != 1 {
+            return Err(format!(
+                "{at}: needs exactly one of `on`, `after`, `always`"
+            ));
+        }
+        if let Some(c) = &self.cond {
+            c.check().map_err(|e| format!("{at}: `if`: {e}"))?;
+            let mut used = Vec::new();
+            c.vars(&mut used);
+            if let Some(v) = used.iter().find(|v| !vars.contains_key(**v)) {
+                return Err(format!("{at}: `if` reads undeclared variable `{v}`"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -61,14 +82,9 @@ pub struct FsmStateDef {
     pub label: String,
     #[serde(default)]
     pub caption: String,
+    /// Where the state sits in the graph (Studio's state-machine editor; laid out if absent).
     #[serde(default)]
-    pub transitions: BTreeMap<String, TransitionSpec>,
-    /// Timed transitions (`delay_s` after entering; each fires at most once per visit).
-    #[serde(default)]
-    pub after: Vec<TransitionDef>,
-    /// Eventless transitions, checked on entering (first allowed is taken).
-    #[serde(default)]
-    pub always: Vec<TransitionDef>,
+    pub pos: Option<[f32; 2]>,
     /// What this state sets, by name: picture keys (anything that is not a declared variable)
     /// slide to numbers or follow a variable live; variables are assigned once on entry, all
     /// right-hand sides read before any is written (so `"n": { "op": "+=", "value": 1 }` counts
@@ -123,6 +139,8 @@ struct FsmConfig {
     initial: String,
     states: BTreeMap<String, FsmStateDef>,
     #[serde(default)]
+    transitions: Vec<Transition>,
+    #[serde(default)]
     vars: BTreeMap<String, VarDef>,
     /// Optional ordered walk through (some) states: enables the `step` param (jump slider)
     /// and the "Step k / n" readout.
@@ -176,6 +194,7 @@ pub struct FsmGizmo {
     initial_state: String,
     current_state: String,
     states: BTreeMap<String, FsmStateDef>,
+    transitions: Vec<Transition>,
     step_ids: Vec<String>,
     action_catalog: Vec<(String, String)>,
     transition_s: f32,
@@ -208,6 +227,7 @@ impl FsmGizmo {
             initial_state: String::new(),
             current_state: String::new(),
             states: BTreeMap::new(),
+            transitions: Vec::new(),
             step_ids: Vec::new(),
             action_catalog: Vec::new(),
             transition_s: 0.2,
@@ -282,29 +302,21 @@ impl FsmGizmo {
     }
 
     /// The transition `action` would take now: its first candidate whose guard holds.
-    fn enabled_transition(&self, action: &str) -> Option<&TransitionDef> {
-        self.states
-            .get(&self.current_state)?
-            .transitions
-            .get(action)?
-            .candidates()
-            .iter()
-            .find(|t| t.allowed(&self.vars))
+    fn enabled_transition(&self, action: &str) -> Option<&Transition> {
+        self.transitions.iter().find(|t| {
+            t.from == self.current_state && t.on.as_deref() == Some(action) && t.allowed(&self.vars)
+        })
     }
 
     /// Take a transition (into its target, or into the same state again), then settle any
     /// eventless transitions the new variables or state enable.
-    fn take(&mut self, tr: TransitionDef) {
+    fn take(&mut self, tr: Transition) {
         self.take_one(tr);
         self.settle();
     }
 
-    fn take_one(&mut self, tr: TransitionDef) {
-        let to = tr
-            .to
-            .filter(|to| self.states.contains_key(to))
-            .unwrap_or_else(|| self.current_state.clone());
-        self.enter(&to);
+    fn take_one(&mut self, tr: Transition) {
+        self.enter(&tr.to);
         self.last_nav_json = None;
     }
 
@@ -313,9 +325,9 @@ impl FsmGizmo {
     fn settle(&mut self) {
         for _ in 0..MAX_CHAIN {
             let Some(tr) = self
-                .states
-                .get(&self.current_state)
-                .and_then(|s| s.always.iter().find(|t| t.allowed(&self.vars)))
+                .transitions
+                .iter()
+                .find(|t| t.from == self.current_state && t.always && t.allowed(&self.vars))
                 .cloned()
             else {
                 return;
@@ -392,7 +404,6 @@ impl FsmGizmo {
     }
 
     fn build_capabilities(&self) -> GizmoCapabilities {
-        let cur_state = self.states.get(&self.current_state);
         let mut params = Vec::new();
         if !self.step_ids.is_empty() && self.param_allowed("step") {
             let labels: Vec<String> = self
@@ -443,9 +454,9 @@ impl FsmGizmo {
                 let enabled = enabled_tr.is_some();
                 let label = enabled_tr
                     .or_else(|| {
-                        cur_state
-                            .and_then(|s| s.transitions.get(id))
-                            .and_then(|t| t.candidates().first())
+                        self.transitions
+                            .iter()
+                            .find(|t| t.from == self.current_state && t.on.as_deref() == Some(id))
                     })
                     .and_then(|t| t.label.clone())
                     .unwrap_or_else(|| default_label.clone());
@@ -536,6 +547,7 @@ impl Gizmo for FsmGizmo {
         let FsmConfig {
             initial,
             mut states,
+            transitions,
             vars,
             sequence,
             action_order,
@@ -549,34 +561,28 @@ impl Gizmo for FsmGizmo {
         for (sid, st) in states.iter_mut() {
             st.compile_set(sid, &vars)?;
         }
+        for (i, t) in transitions.iter().enumerate() {
+            t.check(i, &states, &vars)?;
+        }
         let mut seen = BTreeSet::new();
         let mut catalog = Vec::new();
-        let mut labels: BTreeMap<String, String> = BTreeMap::new();
-        for (sid, st) in &states {
-            for (act_id, spec) in &st.transitions {
-                labels.entry(act_id.clone()).or_insert_with(|| {
-                    spec.candidates()
-                        .iter()
-                        .find_map(|t| t.label.clone())
-                        .unwrap_or_else(|| humanize(act_id))
-                });
-            }
-            for tr in st
-                .transitions
-                .values()
-                .flat_map(|s| s.candidates())
-                .chain(&st.after)
-                .chain(&st.always)
-            {
-                if let Some(to) = &tr.to
-                    && !states.contains_key(to)
-                {
-                    return Err(format!(
-                        "FSM state `{sid}`: transition to unknown state `{to}`"
-                    ));
+        // An event's button text: the first label one of its transitions gives, else its id.
+        let mut given: BTreeMap<String, Option<String>> = BTreeMap::new();
+        for t in &transitions {
+            if let Some(on) = &t.on {
+                let l = given.entry(on.clone()).or_default();
+                if l.is_none() {
+                    *l = t.label.clone();
                 }
             }
         }
+        let labels: BTreeMap<String, String> = given
+            .into_iter()
+            .map(|(id, l)| {
+                let l = l.unwrap_or_else(|| humanize(&id));
+                (id, l)
+            })
+            .collect();
         if let Some(bad) = sequence.iter().find(|id| !states.contains_key(*id)) {
             return Err(format!("FSM sequence names unknown state `{bad}`"));
         }
@@ -595,6 +601,7 @@ impl Gizmo for FsmGizmo {
         self.initial_state = initial.clone();
         self.current_state = initial;
         self.states = states;
+        self.transitions = transitions;
         self.var_defs = vars;
         self.step_ids = sequence;
         self.action_catalog = catalog;
@@ -677,12 +684,11 @@ impl Gizmo for FsmGizmo {
 
     fn step(&mut self, dt: f32) {
         self.state_time += dt.max(0.0);
-        if let Some((i, tr)) = self.states.get(&self.current_state).and_then(|s| {
-            s.after.iter().enumerate().find(|(i, t)| {
-                !self.fired_after.contains(i)
-                    && self.state_time + 1e-6 >= t.delay_s
-                    && t.allowed(&self.vars)
-            })
+        if let Some((i, tr)) = self.transitions.iter().enumerate().find(|(i, t)| {
+            t.from == self.current_state
+                && t.after.is_some_and(|s| self.state_time + 1e-6 >= s)
+                && !self.fired_after.contains(i)
+                && t.allowed(&self.vars)
         }) {
             let tr = tr.clone();
             self.fired_after.insert(i);
@@ -737,44 +743,100 @@ mod tests {
     const WALK_CFG: &str = r#"{
         "initial": "idle",
         "transition_s": 0.5,
-        "sequence": ["idle", "fire"],
-        "action_order": ["prev_step", "next_step"],
+        "sequence": [
+            "idle",
+            "fire"
+        ],
+        "action_order": [
+            "prev_step",
+            "next_step"
+        ],
         "states": {
-            "idle": { "label": "Idle", "caption": "Waiting", "set": { "syn_a1": { "value": 0 } },
-                      "transitions": { "next_step": { "label": "Next", "to": "fire" } } },
-            "fire": { "label": "Fire", "caption": "Active", "set": { "syn_a1": { "value": 1 } },
-                      "transitions": { "prev_step": { "label": "Prev", "to": "idle" } } }
-        }
+            "idle": {
+                "label": "Idle",
+                "caption": "Waiting",
+                "set": {
+                    "syn_a1": {
+                        "value": 0
+                    }
+                }
+            },
+            "fire": {
+                "label": "Fire",
+                "caption": "Active",
+                "set": {
+                    "syn_a1": {
+                        "value": 1
+                    }
+                }
+            }
+        },
+        "transitions": [
+            {
+                "from": "idle",
+                "to": "fire",
+                "on": "next_step",
+                "label": "Next"
+            },
+            {
+                "from": "fire",
+                "to": "idle",
+                "on": "prev_step",
+                "label": "Prev"
+            }
+        ]
     }"#;
 
     const GRAPH_CFG: &str = r#"{
         "initial": "idle",
         "transition_s": 0.0,
-        "action_order": ["trig_a", "trig_b"],
+        "action_order": [
+            "trig_a",
+            "trig_b"
+        ],
         "states": {
             "idle": {
                 "label": "Idle",
                 "caption": "Send A first",
-                "set": { "syn_a1": { "value": 0.0 } },
-                "transitions": {
-                    "trig_a": { "label": "Pulse A", "to": "primed" }
+                "set": {
+                    "syn_a1": {
+                        "value": 0.0
+                    }
                 }
             },
             "primed": {
                 "label": "Primed",
                 "caption": "Now send B",
-                "set": { "syn_a1": { "value": 1.0 } },
-                "transitions": {
-                    "trig_b": { "label": "Pulse B", "to": "fired" }
+                "set": {
+                    "syn_a1": {
+                        "value": 1.0
+                    }
                 }
             },
             "fired": {
                 "label": "Fired",
                 "caption": "Sequence detected",
-                "set": { "syn_a1": { "value": 1.0 } },
-                "transitions": {}
+                "set": {
+                    "syn_a1": {
+                        "value": 1.0
+                    }
+                }
             }
-        }
+        },
+        "transitions": [
+            {
+                "from": "idle",
+                "to": "primed",
+                "on": "trig_a",
+                "label": "Pulse A"
+            },
+            {
+                "from": "primed",
+                "to": "fired",
+                "on": "trig_b",
+                "label": "Pulse B"
+            }
+        ]
     }"#;
 
     const SAMPLE_KF: &str = r#"{
@@ -838,38 +900,108 @@ mod tests {
     const EFSM_CFG: &str = r#"{
         "initial": "idle",
         "transition_s": 0.0,
-        "vars": { "n": 0, "need": { "value": 3, "label": "Needed", "readout": false }, "lit": 0 },
+        "vars": {
+            "n": 0,
+            "need": {
+                "value": 3,
+                "label": "Needed",
+                "readout": false
+            },
+            "lit": 0
+        },
         "states": {
             "idle": {
                 "label": "Charging",
-                "caption": "{n} of {need} pulses",
-                "transitions": {
-                    "pulse": { "label": "Pulse", "to": "count" },
-                    "drain": [ { "label": "Drain", "guard": { "var": "n", "op": ">", "value": 0 }, "to": "drain" } ]
-                }
+                "caption": "{n} of {need} pulses"
             },
             "count": {
                 "label": "Counting",
-                "set": { "n": { "op": "+=", "value": 1 } },
-                "always": [ { "guard": { "var": "n", "op": ">=", "value": "need" }, "to": "fired" }, { "to": "idle" } ]
+                "set": {
+                    "n": {
+                        "op": "+=",
+                        "value": 1
+                    }
+                }
             },
             "drain": {
                 "label": "Draining",
-                "set": { "n": { "op": "-=", "value": 1 } },
-                "always": [ { "to": "idle" } ]
+                "set": {
+                    "n": {
+                        "op": "-=",
+                        "value": 1
+                    }
+                }
             },
             "fired": {
                 "label": "Fired",
                 "caption": "Spike!",
-                "set": { "lit": { "value": 1 } },
-                "after": [ { "delay_s": 0.5, "to": "cool" } ]
+                "set": {
+                    "lit": {
+                        "value": 1
+                    }
+                }
             },
             "cool": {
                 "label": "Cooling",
-                "set": { "lit": { "value": 0 }, "n": { "value": 0 } },
-                "always": [ { "to": "idle" } ]
+                "set": {
+                    "lit": {
+                        "value": 0
+                    },
+                    "n": {
+                        "value": 0
+                    }
+                }
             }
-        }
+        },
+        "transitions": [
+            {
+                "from": "idle",
+                "to": "count",
+                "on": "pulse",
+                "label": "Pulse"
+            },
+            {
+                "from": "idle",
+                "to": "drain",
+                "on": "drain",
+                "if": {
+                    "op": ">",
+                    "a": "n",
+                    "b": 0
+                },
+                "label": "Drain"
+            },
+            {
+                "from": "count",
+                "to": "fired",
+                "always": true,
+                "if": {
+                    "op": ">=",
+                    "a": "n",
+                    "b": "need"
+                }
+            },
+            {
+                "from": "count",
+                "to": "idle",
+                "always": true
+            },
+            {
+                "from": "drain",
+                "to": "idle",
+                "always": true
+            },
+            {
+                "from": "fired",
+                "to": "cool",
+                "after": 0.5
+            },
+            {
+                "from": "cool",
+                "to": "idle",
+                "always": true
+            }
+        ]
     }"#;
 
     fn nav(g: &mut FsmGizmo) -> serde_json::Value {
@@ -938,10 +1070,7 @@ mod tests {
     fn picture_keys_bound_to_variables_follow_them() {
         let mut g = FsmGizmo::new();
         g.load_config(
-            r#"{"initial":"s","transition_s":0,"vars":{"lit":0},
-                "states":{
-                "s":{"label":"S","set":{"syn_a1":{"value":"lit"}},"transitions":{"on":{"to":"t"}}},
-                "t":{"label":"T","set":{"lit":{"value":1},"syn_a1":{"value":"lit"}}}}}"#,
+            r#"{"initial":"s","transition_s":0,"vars":{"lit":0},"states":{"s":{"label":"S","set":{"syn_a1":{"value":"lit"}}},"t":{"label":"T","set":{"lit":{"value":1},"syn_a1":{"value":"lit"}}}},"transitions":[{"from":"s","to":"t","on":"on"}]}"#,
         )
         .unwrap();
         g.configure_view("schema", SAMPLE_KF).unwrap();
@@ -955,7 +1084,7 @@ mod tests {
         let mut g = FsmGizmo::new();
         let err = g
             .load_config(
-                r#"{"initial":"a","states":{"a":{"label":"A","after":[{"delay_s":1,"to":"zz"}]}}}"#,
+                r#"{"initial":"a","states":{"a":{"label":"A"}},"transitions":[{"from":"a","to":"zz","after":1}]}"#,
             )
             .unwrap_err();
         assert!(err.contains("zz"), "{err}");
@@ -965,9 +1094,7 @@ mod tests {
     fn graph_sequence_enables_step_slider_and_readout() {
         let mut g = FsmGizmo::new();
         g.load_config(
-            r#"{"initial":"a","transition_s":0,"sequence":["a","b"],"states":{
-                "a":{"label":"A","transitions":{"next_step":{"to":"b"}}},
-                "b":{"label":"B","transitions":{"prev_step":{"to":"a"}}}}}"#,
+            r#"{"initial":"a","transition_s":0,"sequence":["a","b"],"states":{"a":{"label":"A"},"b":{"label":"B"}},"transitions":[{"from":"a","to":"b","on":"next_step"},{"from":"b","to":"a","on":"prev_step"}]}"#,
         )
         .unwrap();
         let caps: serde_json::Value =
@@ -980,7 +1107,7 @@ mod tests {
         assert_eq!(nav["step_count"], 2);
         assert!(
             FsmGizmo::new()
-                .load_config(r#"{"initial":"a","sequence":["zz"],"states":{"a":{"label":"A"}}}"#)
+                .load_config(r#"{"initial":"a","sequence":["zz"],"states":{"a":{"label":"A"}},"transitions":[]}"#)
                 .is_err()
         );
     }
@@ -989,9 +1116,7 @@ mod tests {
     fn state_param_jumps_without_effects() {
         let mut g = FsmGizmo::new();
         g.load_config(
-            r#"{"initial":"a","transition_s":0,"vars":{"n":0},"states":{
-                "a":{"label":"A","transitions":{"go":{"to":"b"}}},
-                "b":{"label":"B","set":{"n":{"op":"+=","value":1}},"always":[{"to":"a","guard":{"var":"n","op":">=","value":5}}]}}}"#,
+            r#"{"initial":"a","transition_s":0,"vars":{"n":0},"states":{"a":{"label":"A"},"b":{"label":"B","set":{"n":{"op":"+=","value":1}}}},"transitions":[{"from":"a","to":"b","on":"go"},{"from":"b","to":"a","always":true,"if":{"op":">=","a":"n","b":5}}]}"#,
         )
         .unwrap();
         g.set_ui_value("state", 1.0);
@@ -1011,9 +1136,7 @@ mod tests {
     fn set_assigns_variables_on_entry_and_slides_picture_keys() {
         let mut g = FsmGizmo::new();
         g.load_config(
-            r#"{"initial":"idle","transition_s":0,"vars":{"n":0,"m":5},"states":{
-                "idle":{"label":"Idle","set":{"a":{"value":0}},"transitions":{"pulse":{"to":"hit"}}},
-                "hit":{"label":"Hit","set":{"a":{"value":1.5},"n":{"op":"+=","value":1},"m":{"value":"n"}},"transitions":{"back":{"to":"idle"}}}}}"#,
+            r#"{"initial":"idle","transition_s":0,"vars":{"n":0,"m":5},"states":{"idle":{"label":"Idle","set":{"a":{"value":0}}},"hit":{"label":"Hit","set":{"a":{"value":1.5},"n":{"op":"+=","value":1},"m":{"value":"n"}}}},"transitions":[{"from":"idle","to":"hit","on":"pulse"},{"from":"hit","to":"idle","on":"back"}]}"#,
         )
         .unwrap();
         g.action("pulse");
@@ -1028,7 +1151,7 @@ mod tests {
         assert_eq!(g.vars["n"], 2.0);
         let err = g
             .load_config(
-                r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":{"value":"zz"}}}}}"#,
+                r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":{"value":"zz"}}}},"transitions":[]}"#,
             )
             .unwrap_err();
         assert!(err.contains("zz"), "{err}");
@@ -1038,9 +1161,7 @@ mod tests {
     fn set_operators_on_variables_and_picture_keys() {
         let mut g = FsmGizmo::new();
         g.load_config(
-            r#"{"initial":"a","transition_s":0,"vars":{"n":1,"k":3},"states":{
-                "a":{"label":"A","set":{"p":{"value":1}},"transitions":{"go":{"to":"b"}}},
-                "b":{"label":"B","set":{"n":{"op":"*=","value":"k"},"p":{"op":"+=","value":0.5},"q":{"op":"=","value":"n"}},"transitions":{"go_back":{"to":"a"}}}}}"#,
+            r#"{"initial":"a","transition_s":0,"vars":{"n":1,"k":3},"states":{"a":{"label":"A","set":{"p":{"value":1}}},"b":{"label":"B","set":{"n":{"op":"*=","value":"k"},"p":{"op":"+=","value":0.5},"q":{"op":"=","value":"n"}}}},"transitions":[{"from":"a","to":"b","on":"go"},{"from":"b","to":"a","on":"go_back"}]}"#,
         )
         .unwrap();
         g.action("go");
@@ -1056,8 +1177,7 @@ mod tests {
     fn staying_enters_the_state_again_and_old_forms_are_refused() {
         let mut g = FsmGizmo::new();
         g.load_config(
-            r#"{"initial":"a","transition_s":0,"vars":{"n":0},"states":{
-                "a":{"label":"A","set":{"n":{"op":"+=","value":1}},"transitions":{"again":{}}}}}"#,
+            r#"{"initial":"a","transition_s":0,"vars":{"n":0},"states":{"a":{"label":"A","set":{"n":{"op":"+=","value":1}}}},"transitions":[{"from":"a","to":"a","on":"again"}]}"#,
         )
         .unwrap();
         g.action("again");
@@ -1067,10 +1187,46 @@ mod tests {
             r#"{"steps":[{"id":"a","label":"A"}]}"#,
             r#"{"initial":"a","states":{"a":{"label":"A","values":{"k":1}}}}"#,
             r#"{"initial":"a","states":{"a":{"label":"A","on_enter":[]}}}"#,
-            r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":1}}}}"#,
+            r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":1}}},"transitions":[]}"#,
             r#"{"initial":"a","states":{"a":{"label":"A","transitions":{"x":{"do":[]}}}}}"#,
         ] {
             assert!(FsmGizmo::new().load_config(old).is_err(), "{old}");
         }
+    }
+
+    #[test]
+    fn a_transition_needs_one_trigger_known_states_and_declared_variables() {
+        let cfg = |t: &str| {
+            format!(
+                r#"{{"initial":"a","vars":{{"n":0}},"states":{{"a":{{"label":"A"}},"b":{{"label":"B"}}}},"transitions":[{t}]}}"#
+            )
+        };
+        let ok = |t: &str| FsmGizmo::new().load_config(&cfg(t));
+        assert!(ok(r#"{"from":"a","to":"b","on":"go","if":{"op":">","a":"n","b":0}}"#).is_ok());
+        assert!(
+            ok(r#"{"from":"a","to":"b"}"#)
+                .unwrap_err()
+                .contains("exactly one")
+        );
+        assert!(
+            ok(r#"{"from":"a","to":"b","on":"go","after":1}"#)
+                .unwrap_err()
+                .contains("exactly one")
+        );
+        assert!(
+            ok(r#"{"from":"a","to":"zz","on":"go"}"#)
+                .unwrap_err()
+                .contains("no state `zz`")
+        );
+        assert!(
+            ok(r#"{"from":"a","to":"b","on":"go","if":"m"}"#)
+                .unwrap_err()
+                .contains("undeclared variable `m`")
+        );
+        assert!(
+            ok(r#"{"from":"a","to":"b","on":"go","if":{"op":">","a":"n"}}"#)
+                .unwrap_err()
+                .contains("needs `b`")
+        );
     }
 }

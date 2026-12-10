@@ -12,6 +12,9 @@ Cuts before version 1: one way to do each thing.
   attribute text; `gizmo-host.js` and the keyed-SVG editor only set it), has text values and
   floating keys (`NaN`, a `floating` table in the keyframes); `render_frame` and schem's
   `render_schematic` use it, and schem's editor in Studio gets its frames from the package.
+- **State-machine editor, redesigned:** drag states, draw transitions from a state's handle,
+  select a state or a transition for its panel; conditions built from drop-downs (nesting); the
+  memory table beside the graph, with faint lines to what the selection sets or reads.
 - **Motion belongs to the drawing:** engines no longer integrate `<key>:phase` keys over time
   (`advance_phase_keys` and the players' `phase_speed` setting are gone). A schematic's current
   flow is an SVG `<animate>` on the dashes; the current sets its speed and direction
@@ -39,6 +42,11 @@ Cuts before version 1: one way to do each thing.
   string forms of `set` (`"n + 1"`, `"+= 1"`, bare numbers: write `{ "op", "value" }`), and guards'
   `var2` (use `value` with a variable name). Configs with any of them are refused. A transition
   without `to` enters its state again, so its `set` runs again. `KeyframeStepperGizmo` is gone.
+- **State machines:** transitions are one list, `transitions: [{ from, to, on | after |
+  always, if, label }]` (no per-state `transitions` / `after` / `always`, no transition without
+  `to`); conditions are `if: { op, a, b }` trees (`>= > <= < == != and or not`; a side is a
+  number, a memory's name or a condition), replacing `guard` (`var`/`value`, `all`/`any`/`not`).
+  States may have `pos`.
 - **No `:phase` keys:** drawings with a `<key>:phase` key (dash offset integrated by the engine)
   need an `<animate>` instead, steered by the key itself. The players' `phase_speed` setting is gone.
 - **`circuit-fsm` is gone** (cmos-gizmos): any gizmo in gizmo-studio can take its drawing from a

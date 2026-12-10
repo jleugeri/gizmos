@@ -166,27 +166,33 @@ fn fsm_demo() -> serde_json::Value {
                     "label": "Cars go",
                     "caption": "Green for cars. Waiting for someone to press the button.",
                     "set": lights(0.0, 0.0, 1.0, 0.0),
-                    "transitions": { "request": { "label": "Press to cross", "to": "slow" } }
+                    "pos": [90.0, 60.0]
                 },
                 "slow": {
                     "label": "Slow down",
                     "caption": "Yellow: cars stop if they can.",
                     "set": lights(0.0, 1.0, 0.0, 0.0),
-                    "after": [{ "delay_s": 2.0, "to": "walk" }]
+                    "pos": [290.0, 60.0]
                 },
                 "walk": {
                     "label": "Walk",
                     "caption": "Red for cars, walk for pedestrians.",
                     "set": lights(1.0, 0.0, 0.0, 1.0),
-                    "after": [{ "delay_s": 4.0, "to": "ready" }]
+                    "pos": [290.0, 180.0]
                 },
                 "ready": {
                     "label": "Get ready",
                     "caption": "Red and yellow: green is coming.",
                     "set": lights(1.0, 1.0, 0.0, 0.0),
-                    "after": [{ "delay_s": 1.5, "to": "go" }]
+                    "pos": [90.0, 180.0]
                 }
-            }
+            },
+            "transitions": [
+                { "from": "go", "to": "slow", "on": "request", "label": "Press to cross" },
+                { "from": "slow", "to": "walk", "after": 2.0 },
+                { "from": "walk", "to": "ready", "after": 4.0 },
+                { "from": "ready", "to": "go", "after": 1.5 }
+            ]
         },
     })
 }

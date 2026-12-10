@@ -1,13 +1,11 @@
 //! Extended-state pieces of the `fsm` engine: numeric variables, structured guards, and what a
 //! state sets.
 //!
-//! Deliberately data-only (no expression language) so configs stay easy to author in Studio
-//! and safe to evaluate:
+//! Data only (a tree, no text syntax), so Studio edits it with drop-downs and it is safe to
+//! evaluate:
 //!
 //! ```json
-//! { "var": "count", "op": ">=", "value": 3 }          // guard: compare a variable …
-//! { "var": "a", "op": "<", "value": "b" }             // … with a number or a variable
-//! { "all": [ … ] }, { "any": [ … ] }, { "not": { … } } // combinators
+//! { "op": ">=", "a": "count", "b": 3 }                // a condition (see [`Cond`]), nesting
 //! "set": { "count": { "op": "+=", "value": 1 } }      // a state's set: = += -= *= /=
 //! ```
 
@@ -66,40 +64,6 @@ impl VarDef {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum CmpOp {
-    #[serde(rename = "==")]
-    Eq,
-    #[serde(rename = "!=")]
-    Ne,
-    #[serde(rename = "<")]
-    Lt,
-    #[serde(rename = "<=")]
-    Le,
-    #[serde(rename = ">")]
-    Gt,
-    #[serde(rename = ">=")]
-    Ge,
-}
-
-impl CmpOp {
-    fn eval(self, a: f32, b: f32) -> bool {
-        const EPS: f32 = 1e-6;
-        match self {
-            CmpOp::Eq => (a - b).abs() <= EPS,
-            CmpOp::Ne => (a - b).abs() > EPS,
-            CmpOp::Lt => a < b,
-            CmpOp::Le => a <= b + EPS,
-            CmpOp::Gt => a > b,
-            CmpOp::Ge => a + EPS >= b,
-        }
-    }
-}
-
-fn default_op() -> CmpOp {
-    CmpOp::Ne
-}
-
 /// A value in a condition or a `set` entry: a number, or the name of a variable.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -123,51 +87,162 @@ impl Operand {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+/// A condition: an expression over the variables. A number, a variable (by name), or an operator
+/// with its arguments `a` and `b` (`not` takes only `a`), each again any of these:
+///
+/// ```json
+/// { "op": ">=", "a": "n", "b": 3 }
+/// { "op": "and", "a": "armed", "b": { "op": "<", "a": "n", "b": "need" } }
+/// ```
+///
+/// Comparisons give 1 or 0; a value counts as true when it is not 0 (so `"armed"` alone reads
+/// "armed is set").
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(untagged)]
-pub enum Guard {
-    All {
-        all: Vec<Guard>,
-    },
-    Any {
-        any: Vec<Guard>,
-    },
-    Not {
-        not: Box<Guard>,
-    },
-    /// `{ var, op, value }` where `value` is a number or a variable name; `op` defaults to `!=`
-    /// and `value` to 0, so `{ "var": "armed" }` reads "armed is set".
-    Cmp {
-        var: String,
-        #[serde(default = "default_op")]
-        op: CmpOp,
-        #[serde(default)]
-        value: Operand,
-    },
+pub enum Cond {
+    Num(f32),
+    Var(String),
+    Op(Box<CondOp>),
 }
 
-impl Guard {
-    pub fn eval(&self, vars: &Vars) -> bool {
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CondOp {
+    pub op: Op,
+    pub a: Cond,
+    #[serde(default)]
+    pub b: Option<Cond>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Op {
+    #[serde(rename = "==")]
+    Eq,
+    #[serde(rename = "!=")]
+    Ne,
+    #[serde(rename = "<")]
+    Lt,
+    #[serde(rename = "<=")]
+    Le,
+    #[serde(rename = ">")]
+    Gt,
+    #[serde(rename = ">=")]
+    Ge,
+    #[serde(rename = "and")]
+    And,
+    #[serde(rename = "or")]
+    Or,
+    #[serde(rename = "not")]
+    Not,
+}
+
+impl Op {
+    pub fn symbol(self) -> &'static str {
         match self {
-            Guard::All { all } => all.iter().all(|g| g.eval(vars)),
-            Guard::Any { any } => any.iter().any(|g| g.eval(vars)),
-            Guard::Not { not } => !not.eval(vars),
-            Guard::Cmp { var, op, value } => {
-                op.eval(vars.get(var).copied().unwrap_or(0.0), value.eval(vars))
+            Op::Eq => "=",
+            Op::Ne => "≠",
+            Op::Lt => "<",
+            Op::Le => "≤",
+            Op::Gt => ">",
+            Op::Ge => "≥",
+            Op::And => "∧",
+            Op::Or => "∨",
+            Op::Not => "¬",
+        }
+    }
+}
+
+impl Cond {
+    pub fn value(&self, vars: &Vars) -> f32 {
+        const EPS: f32 = 1e-6;
+        let t = |b: bool| if b { 1.0 } else { 0.0 };
+        match self {
+            Cond::Num(n) => *n,
+            Cond::Var(v) => vars.get(v).copied().unwrap_or(0.0),
+            Cond::Op(o) => {
+                let a = o.a.value(vars);
+                if o.op == Op::Not {
+                    return t(a == 0.0);
+                }
+                let b = o.b.as_ref().map_or(0.0, |b| b.value(vars));
+                t(match o.op {
+                    Op::Eq => (a - b).abs() <= EPS,
+                    Op::Ne => (a - b).abs() > EPS,
+                    Op::Lt => a < b,
+                    Op::Le => a <= b + EPS,
+                    Op::Gt => a > b,
+                    Op::Ge => a + EPS >= b,
+                    Op::And => a != 0.0 && b != 0.0,
+                    Op::Or => a != 0.0 || b != 0.0,
+                    Op::Not => unreachable!(),
+                })
             }
         }
     }
 
-    /// Variables this guard reads (for validation).
+    pub fn holds(&self, vars: &Vars) -> bool {
+        self.value(vars) != 0.0
+    }
+
+    /// Variables this condition reads.
     pub fn vars<'a>(&'a self, out: &mut Vec<&'a str>) {
         match self {
-            Guard::All { all } | Guard::Any { any: all } => all.iter().for_each(|g| g.vars(out)),
-            Guard::Not { not } => not.vars(out),
-            Guard::Cmp { var, value, .. } => {
-                out.push(var);
-                if let Operand::Var(v) = value {
-                    out.push(v);
+            Cond::Num(_) => {}
+            Cond::Var(v) => out.push(v),
+            Cond::Op(o) => {
+                o.a.vars(out);
+                if let Some(b) = &o.b {
+                    b.vars(out);
                 }
+            }
+        }
+    }
+
+    /// Checks shape: binary operators have `b`, `not` has none.
+    pub fn check(&self) -> Result<(), String> {
+        if let Cond::Op(o) = self {
+            match (o.op, &o.b) {
+                (Op::Not, Some(_)) => return Err("`not` takes only `a`".into()),
+                (Op::Not, None) => {}
+                (op, None) => return Err(format!("`{}` needs `b`", op.symbol())),
+                _ => {}
+            }
+            o.a.check()?;
+            if let Some(b) = &o.b {
+                b.check()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// As text: `n ≥ 3 ∧ (armed ∨ ¬done)` (parentheses only where precedence needs them:
+    /// comparisons bind tighter than ∧, ∧ tighter than ∨).
+    pub fn text(&self) -> String {
+        self.text_in(0)
+    }
+
+    fn text_in(&self, outer: u8) -> String {
+        let prec = |op: Op| match op {
+            Op::Or => 1,
+            Op::And => 2,
+            Op::Not => 4,
+            _ => 3,
+        };
+        match self {
+            Cond::Num(n) => format_num(*n),
+            Cond::Var(v) => v.clone(),
+            Cond::Op(o) if o.op == Op::Not => format!("¬{}", o.a.text_in(4)),
+            Cond::Op(o) => {
+                let p = prec(o.op);
+                // A comparison inside a comparison needs parentheses either way.
+                let inner = if p == 3 { 4 } else { p };
+                let s = format!(
+                    "{} {} {}",
+                    o.a.text_in(inner),
+                    o.op.symbol(),
+                    o.b.as_ref().map_or(String::new(), |b| b.text_in(inner))
+                );
+                if p < outer { format!("({s})") } else { s }
             }
         }
     }
@@ -302,19 +377,19 @@ mod tests {
     }
 
     #[test]
-    fn guards_compare_and_combine() {
+    fn conditions_nest() {
         let v = vars(&[("n", 3.0), ("m", 5.0), ("armed", 1.0)]);
-        let g: Guard = serde_json::from_str(r#"{"var":"n","op":">=","value":3}"#).unwrap();
-        assert!(g.eval(&v));
-        let g: Guard = serde_json::from_str(r#"{"var":"n","op":"<","value":"m"}"#).unwrap();
-        assert!(g.eval(&v));
-        let g: Guard = serde_json::from_str(r#"{"var":"armed"}"#).unwrap();
-        assert!(g.eval(&v));
-        let g: Guard = serde_json::from_str(
-            r#"{"all":[{"var":"armed"},{"not":{"any":[{"var":"n","op":"==","value":0},{"var":"m","op":">","value":9}]}}]}"#,
-        )
-        .unwrap();
-        assert!(g.eval(&v));
+        let c = |j: &str| serde_json::from_str::<Cond>(j).unwrap();
+        assert!(c(r#"{"op":">=","a":"n","b":3}"#).holds(&v));
+        assert!(c(r#"{"op":"<","a":"n","b":"m"}"#).holds(&v));
+        assert!(c(r#""armed""#).holds(&v));
+        let deep = c(
+            r#"{"op":"and","a":"armed","b":{"op":"not","a":{"op":"or","a":{"op":"==","a":"n","b":0},"b":{"op":">","a":"m","b":9}}}}"#,
+        );
+        assert!(deep.holds(&v));
+        assert_eq!(deep.text(), "armed ∧ ¬(n = 0 ∨ m > 9)");
+        assert!(c(r#"{"op":">=","a":"n"}"#).check().is_err());
+        assert!(c(r#"{"op":"not","a":"n","b":1}"#).check().is_err());
     }
 
     #[test]

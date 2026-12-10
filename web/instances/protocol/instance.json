@@ -770,23 +770,11 @@
     "states": {
       "idle": {
         "label": "Idle",
-        "caption": "Waiting for sequence A → B → C. Only Pulse A is valid in this state.",
-        "transitions": {
-          "pulse_a": {
-            "label": "Pulse A (a₁+a₂)",
-            "to": "seg_a"
-          }
-        }
+        "caption": "Waiting for sequence A → B → C. Only Pulse A is valid in this state."
       },
       "seg_a": {
         "label": "Seg A Active",
         "caption": "Seg A holds a plateau, priming Seg B. Now Pulse B is unlocked.",
-        "transitions": {
-          "pulse_b": {
-            "label": "Pulse B (b₁+b₂)",
-            "to": "seg_b"
-          }
-        },
         "set": {
           "syn_a1": {
             "op": "=",
@@ -805,12 +793,6 @@
       "seg_b": {
         "label": "Seg B Active",
         "caption": "Seg B holds a plateau, gating the Soma. Now Pulse C is unlocked.",
-        "transitions": {
-          "pulse_c": {
-            "label": "Pulse C (c₁+c₂)",
-            "to": "soma"
-          }
-        },
         "set": {
           "seg_a": {
             "op": "=",
@@ -833,7 +815,6 @@
       "soma": {
         "label": "Soma Fired",
         "caption": "Valid A → B → C sequence completed! Press Reset to restart.",
-        "transitions": {},
         "set": {
           "seg_b": {
             "op": "=",
@@ -853,6 +834,26 @@
           }
         }
       }
-    }
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "to": "seg_a",
+        "on": "pulse_a",
+        "label": "Pulse A (a₁+a₂)"
+      },
+      {
+        "from": "seg_a",
+        "to": "seg_b",
+        "on": "pulse_b",
+        "label": "Pulse B (b₁+b₂)"
+      },
+      {
+        "from": "seg_b",
+        "to": "soma",
+        "on": "pulse_c",
+        "label": "Pulse C (c₁+c₂)"
+      }
+    ]
   }
 }

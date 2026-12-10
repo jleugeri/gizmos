@@ -1,37 +1,65 @@
 {
   "initial": "idle",
   "transition_s": 0.25,
-  "action_order": ["pulse_a", "pulse_b", "pulse_c"],
+  "action_order": [
+    "pulse_a",
+    "pulse_b",
+    "pulse_c"
+  ],
   "states": {
     "idle": {
       "label": "Idle",
       "caption": "Waiting for sequence A → B → C. Only Pulse A is valid in this state.",
-      "values": {},
-      "transitions": {
-        "pulse_a": { "label": "Pulse A (a₁+a₂)", "to": "seg_a" }
-      }
+      "values": {}
     },
     "seg_a": {
       "label": "Seg A Active",
       "caption": "Seg A holds a plateau, priming Seg B. Now Pulse B is unlocked.",
-      "values": { "syn_a1": 1.0, "syn_a2": 1.0, "seg_a": 1.0 },
-      "transitions": {
-        "pulse_b": { "label": "Pulse B (b₁+b₂)", "to": "seg_b" }
+      "values": {
+        "syn_a1": 1.0,
+        "syn_a2": 1.0,
+        "seg_a": 1.0
       }
     },
     "seg_b": {
       "label": "Seg B Active",
       "caption": "Seg B holds a plateau, gating the Soma. Now Pulse C is unlocked.",
-      "values": { "seg_a": 0.4, "syn_b1": 1.0, "syn_b2": 1.0, "seg_b": 1.0 },
-      "transitions": {
-        "pulse_c": { "label": "Pulse C (c₁+c₂)", "to": "soma" }
+      "values": {
+        "seg_a": 0.4,
+        "syn_b1": 1.0,
+        "syn_b2": 1.0,
+        "seg_b": 1.0
       }
     },
     "soma": {
       "label": "Soma Fired",
       "caption": "Valid A → B → C sequence completed! Press Reset to restart.",
-      "values": { "seg_b": 0.4, "syn_c1": 1.0, "syn_c2": 1.0, "soma": 1.0 },
-      "transitions": {}
+      "values": {
+        "seg_b": 0.4,
+        "syn_c1": 1.0,
+        "syn_c2": 1.0,
+        "soma": 1.0
+      }
     }
-  }
+  },
+  "transitions": [
+    {
+      "from": "idle",
+      "to": "seg_a",
+      "on": "pulse_a",
+      "label": "Pulse A (a₁+a₂)"
+    },
+    {
+      "from": "seg_a",
+      "to": "seg_b",
+      "on": "pulse_b",
+      "label": "Pulse B (b₁+b₂)"
+    },
+    {
+      "from": "seg_b",
+      "to": "soma",
+      "on": "pulse_c",
+      "label": "Pulse C (c₁+c₂)"
+    }
+  ]
 }

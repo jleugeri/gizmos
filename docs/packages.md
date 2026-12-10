@@ -652,10 +652,16 @@ Major:
     so the user's notes reach an agent (`get_notes`) through the instance. Not carried over: live
     key values from an agent to the open page (schem's `set_values`; `render_schematic` takes
     `values` instead).
-11. **State-machine editor, redesigned**: states drag (positions stored in the instance),
-    text not selectable; transitions are objects (click one; "State" and "Transition" panels),
-    drawn by dragging from state to state; memories as blocks, linked to the states that read or
-    set them; conditions from drop-downs. Draws through step 8's renderer.
+11. ✓ **State-machine editor, redesigned**: states drag (their `pos` is stored in the
+    instance); text in the graph is not selectable; transitions are objects in one list
+    (`transitions: [{ from, to, on | after | always, if, label }]`), clicked to open a
+    "Transition" panel and drawn by dragging from a state's handle onto a state (onto empty
+    space: a new state). Conditions are trees (`{ op, a, b }`, nesting) built from drop-downs:
+    an operator, and for each side a memory, a number or a nested condition. Memories are a
+    table beside the graph (name, start value, what the selected state does to each); faint
+    lines link the selected state to the memories it sets and the selected transition to those
+    its condition reads. Drawn by gizmo-player's `fsm_graph` (edges bend around states in the
+    way).
 12. ✓ **One runtime module per gizmo** instead of one with every package: 0.4–0.6 MB per export
     instead of 1.3 MB. Further: block schemas are built when a package is made, so they still ship.
 
@@ -683,6 +689,14 @@ Minor:
     .tar); schem with more than one session per page.
 20. **GPU line frozen**: the gpu viewer, `gizmo-plot`, the examples and dpc's explorer keep
     working; no new work until after version 1.
+21. **Notes on any SVG drawing**: annotations (docs/annotations.md) become part of the SVG
+    drawing type (`gizmo/keyed-svg@1`), Studio's preview of any SVG view gets the Notes tool, and
+    `gizmo mcp` reads and answers them on any drawing (an agent sees the user's notes). A note
+    lives in the block a drawing is generated from (schem: the schematic), else in the drawing;
+    other packages decide whether and how to support them.
+22. **Pointing at things in Studio** ("look here, on the monitor"), between the user and an
+    agent: a Studio feature, not a drawing's; not before it is needed. Agents do not steer
+    previews or set live values: to explain something interactively they show a gizmo.
 
 ## Open questions
 

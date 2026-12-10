@@ -772,17 +772,7 @@
     "states": {
       "rest": {
         "label": "Rest",
-        "caption": "All compartments at rest; dendritic branches and soma are silent.",
-        "transitions": {
-          "prev_step": {
-            "label": "Prev",
-            "to": "soma"
-          },
-          "next_step": {
-            "label": "Next",
-            "to": "seg_a"
-          }
-        }
+        "caption": "All compartments at rest; dendritic branches and soma are silent."
       },
       "seg_a": {
         "label": "Coincident A",
@@ -799,16 +789,6 @@
           "seg_a": {
             "op": "=",
             "value": 1.0
-          }
-        },
-        "transitions": {
-          "prev_step": {
-            "label": "Prev",
-            "to": "rest"
-          },
-          "next_step": {
-            "label": "Next",
-            "to": "seg_b"
           }
         }
       },
@@ -832,16 +812,6 @@
             "op": "=",
             "value": 1.0
           }
-        },
-        "transitions": {
-          "prev_step": {
-            "label": "Prev",
-            "to": "seg_a"
-          },
-          "next_step": {
-            "label": "Next",
-            "to": "soma"
-          }
         }
       },
       "soma": {
@@ -864,18 +834,58 @@
             "op": "=",
             "value": 1.0
           }
-        },
-        "transitions": {
-          "prev_step": {
-            "label": "Prev",
-            "to": "seg_b"
-          },
-          "next_step": {
-            "label": "Next",
-            "to": "rest"
-          }
         }
       }
-    }
+    },
+    "transitions": [
+      {
+        "from": "rest",
+        "to": "soma",
+        "on": "prev_step",
+        "label": "Prev"
+      },
+      {
+        "from": "rest",
+        "to": "seg_a",
+        "on": "next_step",
+        "label": "Next"
+      },
+      {
+        "from": "seg_a",
+        "to": "rest",
+        "on": "prev_step",
+        "label": "Prev"
+      },
+      {
+        "from": "seg_a",
+        "to": "seg_b",
+        "on": "next_step",
+        "label": "Next"
+      },
+      {
+        "from": "seg_b",
+        "to": "seg_a",
+        "on": "prev_step",
+        "label": "Prev"
+      },
+      {
+        "from": "seg_b",
+        "to": "soma",
+        "on": "next_step",
+        "label": "Next"
+      },
+      {
+        "from": "soma",
+        "to": "seg_b",
+        "on": "prev_step",
+        "label": "Prev"
+      },
+      {
+        "from": "soma",
+        "to": "rest",
+        "on": "next_step",
+        "label": "Next"
+      }
+    ]
   }
 }

@@ -1,9 +1,11 @@
 // Studio's state-machine editor for `player/fsm@1` blocks, as an in-page editor (docs/packages.md,
 // "In-page editors"): a session per block whose views Studio mounts as panels.
-//   graph      the machine as a graph (main pane); click a state to select it
-//   machine    initial state, slide time, step order
-//   state      the selected state: shown only while one is selected
-//   variables  the machine's variables
+//   graph       the machine as a graph with its memory table (main pane); select a state or a
+//               transition by clicking it
+//   machine     initial state, slide time, step order
+//   state       the selected state: shown only while one is selected
+//   transition  the selected transition: shown only while one is selected
+//   variables   how the memories show (label, unit, readout)
 
 import { fsmViews } from './fsm.js';
 
@@ -13,7 +15,8 @@ export const views = [
   { id: 'graph', label: 'State machine', place: 'main' },
   { id: 'machine', label: 'Machine', place: 'sidebar' },
   { id: 'state', label: 'State', place: 'sidebar' },
-  { id: 'variables', label: 'Variables', place: 'sidebar' },
+  { id: 'transition', label: 'Transition', place: 'sidebar' },
+  { id: 'variables', label: 'Memory', place: 'sidebar' },
 ];
 
 let styled = false;
@@ -44,7 +47,8 @@ export async function open({ value, onChange, context, draw: packageDraw, show =
   let last = JSON.stringify(value ?? {});
   let caps = null;
   let seen = '';
-  let selected = null;
+  let selected = null; // a state id
+  let selectedTransition = null; // an index into `transitions`
   let message = { text: '', error: false };
 
   const refreshContext = () => {
@@ -64,8 +68,12 @@ export async function open({ value, onChange, context, draw: packageDraw, show =
     if (id === 'graph') box.append(Object.assign(document.createElement('div'), { className: `studio-status${message.error ? ' err' : ''}`, textContent: message.text }));
     host.replaceChildren(box);
   };
-  const render = () => {
+  const showPanels = () => {
     show('state', !!selected);
+    show('transition', selectedTransition !== null);
+  };
+  const render = () => {
+    showPanels();
     for (const [id, host] of mounted) draw(id, host);
   };
 
@@ -78,9 +86,19 @@ export async function open({ value, onChange, context, draw: packageDraw, show =
     get selected() {
       return selected;
     },
-    /** Select state `id` (null: none); `redraw` false when an edit follows anyway. */
+    get selectedTransition() {
+      return selectedTransition;
+    },
+    /** Select state `id` (null: nothing); `redraw` false when an edit follows anyway. */
     select(id, redraw = true) {
       selected = id;
+      selectedTransition = null;
+      if (redraw) render();
+    },
+    /** Select transition `i`. */
+    selectTransition(i, redraw = true) {
+      selectedTransition = i;
+      selected = null;
       if (redraw) render();
     },
     setStatus(text, error = false) {
@@ -117,7 +135,7 @@ export async function open({ value, onChange, context, draw: packageDraw, show =
       if (!fsmViews[id]) throw new Error(`the fsm editor has no view \`${id}\``);
       mounted.set(id, host);
       draw(id, host);
-      show('state', !!selected);
+      showPanels();
       return () => {
         mounted.delete(id);
         host.replaceChildren();
@@ -130,6 +148,7 @@ export async function open({ value, onChange, context, draw: packageDraw, show =
         last = text;
         inst.configText = JSON.stringify(next ?? {}, null, 2);
         if (selected && !(next?.states && selected in next.states)) selected = null;
+        if (selectedTransition !== null && !next?.transitions?.[selectedTransition]) selectedTransition = null;
       } else if (!contextChanged) return;
       render();
     },

@@ -37,11 +37,11 @@ only steers it (the current sets the dashes' speed and direction).
 ## 2. Protocol / sequence schematic (`fsm`)
 
 The figure moves through states, and only some buttons make sense in each. The machine
-(`/engine`, type `player/fsm@1`) has its own editor tab: each state has a label, a caption,
-**Set** rows and a **Transitions** table; the graph above draws one arrow per transition and
-highlights the preview's current state. Clicking a state shows it in the preview.
-
-A state is four things:
+(`/engine`, type `player/fsm@1`) has its own editor tab: the graph, where you drag states to
+place them and drag from a state's handle (●) onto another state to draw a transition (onto
+empty space for a new state), and beside it the **memory** table. Clicking a state or a
+transition opens it in a **State** or **Transition** panel; selecting one draws faint lines to
+the memories it sets (a state) or reads (a transition's condition).
 
 ```json
 {
@@ -53,33 +53,36 @@ A state is four things:
       "label": "Idle",
       "caption": "{n} pulses so far",
       "set": { "v(x)": { "op": "=", "value": 0 } },
-      "transitions": {
-        "pulse": [
-          { "guard": { "var": "n", "op": "<", "value": "max" }, "to": "active" },
-          { "to": "full" }
-        ]
-      }
+      "pos": [110, 80]
     },
     "active": {
       "label": "Active",
       "caption": "Pulse {n}",
       "set": { "v(x)": { "op": "=", "value": 1 }, "n": { "op": "+=", "value": 1 } },
-      "after": [ { "delay_s": 1, "to": "idle" } ]
+      "pos": [330, 80]
     },
     "full": {
       "label": "Full",
       "set": { "v(x)": { "op": "=", "value": "n" } },
-      "transitions": { "again": { "to": "idle" } }
+      "pos": [110, 200]
     }
-  }
+  },
+  "transitions": [
+    { "from": "idle", "to": "active", "on": "pulse", "if": { "op": "<", "a": "n", "b": "max" } },
+    { "from": "idle", "to": "full", "on": "pulse" },
+    { "from": "active", "to": "idle", "after": 1 },
+    { "from": "full", "to": "idle", "on": "again" }
+  ]
 }
 ```
 
-- **`set`**: what the state sets, by name: `{ "op", "value" }` with `op` one of `= += -= *= /=` (default `=`) and `value` a number or a variable name. This is the only way a machine changes anything; transitions only choose the next state. Studio shows each entry as a row (key or variable, operator, value) and only accepts a number or a declared variable.
-  - *Picture keys* (any name that is not a declared variable, e.g. the keyframe key `v(x)`): `= number` slides there over `transition_s`; `= variable` makes the key follow it live while in this state; `+=` etc. compute a new target from the current picture on entry and slide there.
-  - *Variables*: assigned once when the state is entered. All values are read from before entry, so `"n": { "op": "+=", "value": 1 }` counts visits. Dividing by zero leaves the value unchanged.
-- **`vars`**: memory that survives state changes, as a start value or `{ value, label, unit, readout }`. Each is shown as a number in the control bar unless `readout` is `false`, and `{n}` in a caption inserts it (`{{`/`}}` for literal braces).
-- **Transitions** (one table in Studio, three JSON fields): `transitions` for events (an event id maps to one transition or a list tried in order), `after` for a delay in seconds, `always` for "as soon as the condition holds" (re-checked after every event, at most 16 in a row). Each event becomes an action in the gizmo's capabilities; its button text comes from the control bar (default: the id humanized, `raise_x` → "Raise x"). In Studio the Event column lists the gizmo's actions plus "after (s)", "as soon as" and "New event…". Each transition may have a `guard`: `{ "var", "op", "value" }` with `op` one of `== != < <= > >=` (default `!= 0`) and `value` a number or a variable name combined with `{ "all": [...] }`, `{ "any": [...] }`, `{ "not": {...} }`. Studio's If column parses text like `n >= max && armed` and rejects undeclared variables. A button whose transitions all fail their guard is disabled. A transition without `to` stays: the state is entered again, so its `set` runs again (a counter that counts presses).
+- **`set`**: what the state sets, by name: `{ "op", "value" }` with `op` one of `= += -= *= /=` (default `=`) and `value` a number or a memory's name. This is the only way a machine changes anything; transitions only choose the next state.
+  - *Picture keys* (any name that is not a memory, e.g. the keyframe key `v(x)`): `= number` slides there over `transition_s`; `= memory` makes the key follow it live while in this state; `+=` etc. compute a new target from the current picture on entry and slide there. Studio lists them in the State panel ("Sets in the picture").
+  - *Memories*: assigned once when the state is entered. All values are read from before entry, so `"n": { "op": "+=", "value": 1 }` counts visits. Dividing by zero leaves the value unchanged. Studio edits them in the memory table's column for the selected state.
+- **`vars`** (memories): kept across state changes, as a start value or `{ value, label, unit, readout }`. Each is shown as a number in the control bar unless `readout` is `false`, and `{n}` in a caption inserts it (`{{`/`}}` for literal braces).
+- **`pos`**: where a state sits in the graph (states without one are laid out automatically).
+- **`transitions`**: a list; each goes `from` a state `to` a state (the same one: it is entered again, so its `set` runs again, e.g. a counter of presses) on exactly one trigger: `on` an event (a button; `label` is its text, default the id humanized, `raise_x` → "Raise x"), `after` seconds in the state, or `always` (as soon as its condition holds; re-checked after every event, at most 16 in a row). Transitions from one state with the same trigger are tried in list order, and the first whose condition holds is taken; a button whose transitions all fail is disabled.
+- **`if`** (a condition): a number, a memory's name, or `{ "op", "a", "b" }` with `op` one of `>= > <= < == !=`, `and`, `or`, or `not` (which takes only `a`); `a` and `b` are again any of these, so conditions nest. A value counts as true when it is not 0. In Studio you pick the operator (≥, ∧, ¬, …), and for each side a memory (x), a number (#) or a nested condition (( )).
 - **Reset** returns to `initial` with start values and enters it again.
 - **Step slider**: `"sequence": ["s1", "s2", …]` adds a Step slider and "Step k / n" readout for walkthroughs; **Start a linear walkthrough** in Studio creates states chained by `next_step` / `prev_step`.
 - **Go to state**: every graph with more than one state offers a `state` parameter (a choice; the value is the state's index in id order) that jumps straight there, keeping variables and setting nothing. It is listed in capabilities, so it can go in a custom control bar, but has `"auto_nav": false`, so automatic bars leave it out. Studio's state selection uses it, and in Studio the param's row under **Initial values** edits the config's `initial` instead.
