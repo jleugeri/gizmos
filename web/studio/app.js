@@ -211,7 +211,10 @@ function openTab(id) {
   showSidePanels();
   if (!inst()) {
     unmountGizmos($('pane'));
-    return $('pane').replaceChildren(h('div', { class: 'ps-note' }, 'No instance yet: create one with “+ New instance”.'));
+    return $('pane').replaceChildren(h('div', { class: 'ps-note' },
+      `No ${manifestOf(S.gizmo)?.label || 'gizmo'} instances yet. `,
+      h('button', { type: 'button', class: 'primary', onclick: newInstanceDialog }, 'New instance…'), ' ',
+      h('button', { type: 'button', onclick: openGizmoDialog }, 'Another gizmo…')));
   }
   const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
   // A block edited in panels opens as its main panel.
@@ -956,8 +959,19 @@ function uniqueSlug(base) {
   return s;
 }
 
-function demoInstance(m, slug = m.id.split('-').pop()) {
-  return { slug: uniqueSlug(slug), doc: sourceOf(m.id, m.version)?.demo(m.id) || { gizmo: `${m.id}@${m.version}` }, assets: new Map() };
+/** `doc` with every required block it leaves out at its start value (the block's default). */
+function withStartValues(m, doc) {
+  let full = doc;
+  for (const b of m.blocks) {
+    if (!b.optional && b.schema && getAt(full, b.at) == null) full = setAt(full, b.at, startValue(b));
+  }
+  return full;
+}
+
+/** A new instance: empty (the blocks' start values), or the package's example. */
+function newInstance(m, slug, example) {
+  const doc = (example && sourceOf(m.id, m.version)?.demo(m.id)) || withStartValues(m, { gizmo: `${m.id}@${m.version}` });
+  return { slug: uniqueSlug(slug), doc, assets: new Map() };
 }
 
 function newInstanceDialog() {
@@ -965,10 +979,14 @@ function newInstanceDialog() {
   if (!m) return openGizmoDialog();
   $('newWhat').textContent = m.label;
   $('newSlug').value = uniqueSlug(m.id.split('-').pop());
+  $('newEmpty').checked = true;
+  $('newExampleRow').hidden = !m.demo;
   $('newDialog').onclose = () => {
     if ($('newDialog').returnValue !== 'ok') return;
-    S.instances.push(demoInstance(m, $('newSlug').value.trim() || m.id));
-    S.tab = PREVIEW;
+    const example = m.demo && $('newExample').checked;
+    S.instances.push(newInstance(m, $('newSlug').value.trim() || m.id, example));
+    // An example opens on its preview; an empty one on the first thing to fill in.
+    S.tab = example ? PREVIEW : m.blocks.find((b) => b.place === 'main' && !b.optional)?.at || PREVIEW;
     selectInstance(S.instances.length - 1);
   };
   $('newDialog').showModal();
@@ -992,7 +1010,6 @@ async function openGizmo(id, add = []) {
     S.instances = (rec?.instances || []).map(fromSaved);
     S.active = rec?.active || 0;
     S.tab = rec?.tab || PREVIEW;
-    if (!S.instances.length && !add.length) S.instances.push(demoInstance(m));
   }
   for (const x of add) S.instances.push({ ...x, slug: uniqueSlug(x.slug) });
   if (add.length) {
@@ -1026,10 +1043,7 @@ function openHandedOff(msg) {
   if (!m) return status(`Cannot open what was sent: this Studio has no package \`${id}\``, true);
   if (!String(doc.gizmo).includes('@')) doc.gizmo = `${m.id}@${m.version}`;
   // Required blocks the sender left out start from their defaults, as in a new instance.
-  let full = doc;
-  for (const b of m.blocks) {
-    if (!b.optional && b.schema && getAt(full, b.at) == null) full = setAt(full, b.at, startValue(b));
-  }
+  const full = withStartValues(m, doc);
   const assets = new Map(Object.entries(msg.assets || {}).map(([k, v]) => [k, v instanceof Uint8Array ? v : new Uint8Array(v)]));
   const slug = String(msg.slug || m.id).replace(/[^A-Za-z0-9_-]+/g, '-') || m.id;
   status(`Opened ${slug} (${m.label})`);
@@ -1076,7 +1090,7 @@ async function renderPackageList() {
           h('div', { class: 'ps-dim' }, `${n ? `${n} instance${n === 1 ? '' : 's'}` : 'no instances yet'} · ${m.id}@${m.version} · ${src.label}`)),
         h('div', { class: 'ps-gizmo-acts' },
           n && !on ? h('button', { type: 'button', onclick: () => go(m, false) }, 'Open') : null,
-          h('button', { type: 'button', class: n ? '' : 'primary', title: m.demo ? 'Starts from the gizmo’s demo' : 'Starts from the blocks’ defaults', onclick: () => go(m, true) }, 'New instance…')));
+          h('button', { type: 'button', class: n ? '' : 'primary', title: 'Starts empty, or from the gizmo’s example', onclick: () => go(m, true) }, 'New instance…')));
     }))
   );
 }

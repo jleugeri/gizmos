@@ -1,9 +1,7 @@
 // fsm editor's views (editor.js mounts them): the graph, the machine's settings, the selected
 // state, the variables. Each state is: label, caption, Set rows (picture keys and variables), and
 // one transitions table (button / after N s / as soon as, with an optional condition). The graph
-// draws one arrow per transition. Linear `steps` configs (the old stepper) are converted
-// to an equivalent graph with a `sequence`. Older configs keep working: `values` and simple
-// `on_enter` effects become Set rows; anything else is kept and flagged.
+// draws one arrow per transition. A walkthrough is a machine with a `sequence`.
 
 import { el, field, parseConfig, writeConfig, tableEditor } from '../ui.js';
 import { parseGuard, formatGuard, guardVars } from './fsm-syntax.js';
@@ -29,29 +27,18 @@ const STARTER = {
   },
 };
 
-/**
- * Old linear `steps` config → the same machine as a graph: Prev/Next transitions along the list
- * (wrapping if `wrap`), and `sequence` for the step slider/readout. Mirrors the engine's own
- * conversion, so behaviour is unchanged.
- */
-export function stepsToGraph(cfg) {
-  const { steps, wrap, ...rest } = cfg;
-  const n = steps.length;
+/** A walkthrough of `n` steps: Prev/Next transitions along a `sequence` (the step slider). */
+function walkthrough(n) {
+  const ids = Array.from({ length: n }, (_, i) => `s${i + 1}`);
   const states = {};
-  steps.forEach((st, i) => {
+  ids.forEach((id, i) => {
     const transitions = {};
-    if (i > 0 || wrap) transitions.prev_step = { to: steps[(i - 1 + n) % n].id };
-    if (i + 1 < n || wrap) transitions.next_step = { to: steps[(i + 1) % n].id };
-    states[st.id] = { label: st.label, caption: st.caption || '', set: Object.fromEntries(Object.entries(st.values || {}).map(([k, v]) => [k, { op: '=', value: v }])), transitions };
+    if (i > 0) transitions.prev_step = { label: 'Prev', to: ids[i - 1] };
+    if (i + 1 < n) transitions.next_step = { label: 'Next', to: ids[i + 1] };
+    states[id] = { label: `Step ${i + 1}`, caption: '', set: {}, transitions };
   });
-  return { ...rest, initial: steps[0]?.id, sequence: steps.map((s) => s.id), states };
+  return { initial: ids[0], transition_s: 0.4, sequence: ids, action_order: ['prev_step', 'next_step'], states };
 }
-
-const LINEAR_STARTER = stepsToGraph({
-  transition_s: 0.4,
-  wrap: false,
-  steps: [1, 2, 3].map((i) => ({ id: `s${i}`, label: `Step ${i}`, caption: '', values: {} })),
-});
 
 /** `{ name: number | { value, label, unit, readout } }` ⇄ table rows. */
 function varRows(vars) {
@@ -98,50 +85,17 @@ function parseOperand(text, varNames) {
   return { value: t };
 }
 
-/** Any stored form (number, {op, value}, older strings) as `{ op, operand }`. */
-function setEntry(target, v) {
-  if (typeof v === 'number') return { op: '=', operand: String(v) };
-  if (v && typeof v === 'object') return { op: v.op || '=', operand: String(v.value ?? 0) };
-  const t = String(v ?? '').trim();
-  const pre = t.match(/^([+\-*/]?=)\s*(.*)$/);
-  if (pre) return { op: pre[1], operand: pre[2] };
-  const rel = t.match(/^([A-Za-z_][\w.:()]*)\s*([+-])\s*(\d+(?:\.\d+)?)$/);
-  if (rel && rel[1] === target) return { op: `${rel[2]}=`, operand: rel[3] };
-  return { op: '=', operand: t };
+/** A stored `{ op, value }` as a row's `{ op, operand }`. */
+function setEntry(v) {
+  return { op: v?.op || '=', operand: String(v?.value ?? 0) };
 }
 
-/** Older `on_enter` effects that are plain assignments, as Set entries (else null). */
-function effectAsSet(e) {
-  if (e.set !== undefined && e.from) return [e.set, { op: '=', value: e.from }];
-  if (e.set !== undefined) return [e.set, { op: '=', value: e.value ?? 0 }];
-  if (e.add !== undefined && e.min === undefined && e.max === undefined) {
-    const v = e.value ?? 1;
-    return [e.add, { op: v < 0 ? '-=' : '+=', value: Math.abs(v) }];
-  }
-  return null;
-}
-
-/** A state's rows: `set`, then older `values` and convertible `on_enter` effects. */
+/** A state's Set rows. */
 function setRows(st) {
-  const rows = [];
-  const seen = new Set();
-  const push = (target, value) => {
-    if (seen.has(target)) return;
-    seen.add(target);
-    rows.push({ target, ...setEntry(target, value) });
-  };
-  for (const [k, v] of Object.entries(st.set || {})) push(k, v);
-  for (const [k, v] of Object.entries(st.values || {})) push(k, v);
-  const legacy = [];
-  for (const e of st.on_enter || []) {
-    const kv = effectAsSet(e);
-    if (kv) push(kv[0], kv[1]);
-    else legacy.push(e);
-  }
-  return { rows, legacy };
+  return Object.entries(st.set || {}).map(([target, v]) => ({ target, ...setEntry(v) }));
 }
 
-function writeSet(st, rows, legacy, varNames) {
+function writeSet(st, rows, varNames) {
   const set = {};
   for (const r of rows) {
     const k = String(r.target || '').trim();
@@ -151,9 +105,6 @@ function writeSet(st, rows, legacy, varNames) {
     set[k] = { op: r.op || '=', value: p.error ? String(r.operand ?? '').trim() : p.value };
   }
   st.set = set;
-  delete st.values;
-  if (legacy.length) st.on_enter = legacy;
-  else delete st.on_enter;
 }
 
 /** Text input that only commits when `check(text)` returns no error; red with a tooltip otherwise. */
@@ -225,9 +176,6 @@ function transitionRows(st) {
 function cleanTransition(t) {
   const { when, trigger, ...c } = t;
   for (const k of ['label', 'to', 'guard']) if (c[k] === '' || c[k] === null || c[k] === undefined) delete c[k];
-  if (c.effects && !c.do) c.do = c.effects;
-  delete c.effects;
-  if (!c.do?.length) delete c.do;
   delete c.delay_s;
   return c;
 }
@@ -317,15 +265,10 @@ function renameState(cfg, from, to) {
 // The views draw from `ctx`: `inst.configText` (the block's JSON), `inst.views` (keyframes, for
 // picture keys), `caps` (the instance's actions), `selected` / `select(id)`, `setStatus`, `render()`.
 
-/** The machine, or null after drawing what to do instead (no states yet, an old step list). */
+/** The machine, or null (no states yet). */
 function machineOf(container, ctx) {
   const cfg = parseConfig(ctx);
   if (!cfg) return null;
-  if (Array.isArray(cfg.steps)) {
-    ctx.setStatus('Converted the linear step list to a state graph (same behaviour)');
-    writeConfig(ctx, stepsToGraph(cfg));
-    return null;
-  }
   if (cfg.states && typeof cfg.states === 'object') return cfg;
   return null;
 }
@@ -334,7 +277,7 @@ function startButtons(ctx) {
   const graph = el('button', { type: 'button' }, 'Start a state graph');
   graph.addEventListener('click', () => writeConfig(ctx, structuredClone(STARTER)));
   const steps = el('button', { type: 'button' }, 'Start a linear walkthrough');
-  steps.addEventListener('click', () => writeConfig(ctx, structuredClone(LINEAR_STARTER)));
+  steps.addEventListener('click', () => writeConfig(ctx, walkthrough(3)));
   return el('div', { class: 'studio-btn-row' }, [graph, steps]);
 }
 
@@ -463,7 +406,7 @@ function stateView(container, ctx) {
     save();
   });
 
-  const { rows: srows, legacy } = setRows(st);
+  const srows = setRows(st);
   const setTable = tableEditor(
     srows,
     [
@@ -504,7 +447,7 @@ function stateView(container, ctx) {
     ],
     {
       onChange: () => {
-        writeSet(st, srows, legacy, varNames);
+        writeSet(st, srows, varNames);
         save();
       },
       makeRow: () => {
@@ -519,7 +462,6 @@ function stateView(container, ctx) {
   );
 
   const trows = transitionRows(st);
-  const hasEffects = trows.some((t) => (t.do || t.effects)?.length);
   const guardError = (v) => {
     try {
       const bad = guardVars(parseGuard(v)).find((n) => !varNames.includes(n));
@@ -582,11 +524,8 @@ function stateView(container, ctx) {
       field('Caption (TeX, {variable})', caption),
       el('div', { class: 'studio-th' }, 'Set'),
       setTable,
-      legacy.length ? el('div', { class: 'studio-hint' }, `${legacy.length} older on-enter effect(s) kept as is.`) : null,
-      st.on_exit?.length ? el('div', { class: 'studio-hint' }, 'Older on-exit effects kept as is.') : null,
       el('div', { class: 'studio-th' }, 'Transitions'),
       transitions,
-      hasEffects ? el('div', { class: 'studio-hint' }, 'Some transitions carry older effects; they are kept.') : null,
       el('div', { class: 'studio-btn-row' }, [del]),
     ].filter(Boolean)
   );

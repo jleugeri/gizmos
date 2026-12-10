@@ -145,23 +145,16 @@ dependencies = [
 name = "gizmo-author"
 version = "0.7.0"
 dependencies = [
- "gizmo-keyframes",
  "gizmo-timeline",
- "serde",
- "serde_json",
 ]
 
 [[package]]
 name = "gizmo-cli"
 version = "0.7.0"
 dependencies = [
- "gizmo-author",
  "gizmo-components",
- "gizmo-core",
- "gizmo-keyframes",
  "gizmo-package",
  "gizmo-player",
- "gizmo-timeline",
  "serde",
  "serde_json",
 ]

@@ -1,6 +1,6 @@
 {
   "gizmo": "fsm@0.5.0",
-  "caption": "A linear walkthrough (fsm's steps shorthand): step buttons and a caption, no timeline.",
+  "caption": "A walkthrough (an fsm with a sequence): step buttons and a caption, no timeline.",
   "views": {
     "schema": {
       "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 220 380\" role=\"img\" aria-label=\"Dendritic neuron schematic (Sequence A to B to C)\">\n  <defs>\n    <filter id=\"dpc-glow\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\">\n      <feGaussianBlur stdDeviation=\"5.5\" result=\"blur\"/>\n    </filter>\n  </defs>\n\n  <!-- Background -->\n  <rect x=\"0\" y=\"0\" width=\"220\" height=\"380\" fill=\"#ffffff\"/>\n\n  <!-- Glow halos (opacity driven by keyframes) -->\n  <g filter=\"url(#dpc-glow)\">\n    <path\n      id=\"seg-a-glow\"\n      d=\"M 136,48 C 149.8,48 153,59.1 153,72.9 V 109.1 C 153,122.9 149.8,134 136,134 C 122.2,134 119,122.9 119,109.1 V 72.9 C 119,59.1 122.2,48 136,48 Z\"\n      fill=\"#26a269\"\n      opacity=\"0\"\n    />\n    <path\n      id=\"seg-b-glow\"\n      d=\"M 136,154 C 149.8,154 153,165.1 153,178.9 V 215.1 C 153,228.9 149.8,240 136,240 C 122.2,240 119,228.9 119,215.1 V 178.9 C 119,165.1 122.2,154 136,154 Z\"\n      fill=\"#7c3aed\"\n      opacity=\"0\"\n    />\n    <circle id=\"soma-glow\" cx=\"136\" cy=\"296\" r=\"27\" fill=\"#f59e0b\" opacity=\"0\"/>\n  </g>\n\n  <!-- Curved axon emerging from soma bottom (matches figure2_overlay.svg #999999 curve) -->\n  <path\n    id=\"axon-path\"\n    d=\"M 136,321 C 136,343 150,358 188,364\"\n    fill=\"none\"\n    stroke=\"#999999\"\n    stroke-width=\"3\"\n    stroke-linecap=\"round\"\n  />\n  <polygon id=\"axon-tip\" points=\"196,365 184,359 186,369\" fill=\"#999999\"/>\n  <text x=\"166\" y=\"352\" fill=\"#64748b\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"9.5\" font-style=\"italic\">axon</text>\n\n  <!-- Synaptic input fibers & terminal boutons -->\n  <g fill=\"none\" stroke-linecap=\"round\">\n    <!-- Seg A inputs: a1, a2 -->\n    <path id=\"syn-a1-wire\" d=\"M 32,56.5 C 72,56.5 82,73 114,73\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n    <path id=\"syn-a2-wire\" d=\"M 32,89.5 C 72,89.5 82,107 114,107\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n\n    <!-- Seg B inputs: b1, b2 -->\n    <path id=\"syn-b1-wire\" d=\"M 32,155.5 C 72,155.5 82,179 114,179\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n    <path id=\"syn-b2-wire\" d=\"M 32,188.5 C 72,188.5 82,213 114,213\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n\n    <!-- Soma inputs: c1, c2 -->\n    <path id=\"syn-c1-wire\" d=\"M 32,254.5 C 68,254.5 78,284 106,284\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n    <path id=\"syn-c2-wire\" d=\"M 32,287.5 C 68,287.5 78,306 106,306\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n  </g>\n\n  <!-- Synaptic terminal dots (explicit circles for smooth color/radius keyframing) -->\n  <g stroke=\"#ffffff\" stroke-width=\"1\">\n    <circle id=\"syn-a1-dot\" cx=\"114\" cy=\"73\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-a2-dot\" cx=\"114\" cy=\"107\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-b1-dot\" cx=\"114\" cy=\"179\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-b2-dot\" cx=\"114\" cy=\"213\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-c1-dot\" cx=\"106\" cy=\"284\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-c2-dot\" cx=\"106\" cy=\"306\" r=\"3.8\" fill=\"#94a3b8\"/>\n  </g>\n\n  <!-- Synaptic labels aligned with timeline input lanes -->\n  <g font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"11.5\" font-weight=\"600\" text-anchor=\"end\">\n    <text id=\"syn-a1-label\" x=\"26\" y=\"60.5\" fill=\"#64748b\">a₁</text>\n    <text id=\"syn-a2-label\" x=\"26\" y=\"93.5\" fill=\"#64748b\">a₂</text>\n    <text id=\"syn-b1-label\" x=\"26\" y=\"159.5\" fill=\"#64748b\">b₁</text>\n    <text id=\"syn-b2-label\" x=\"26\" y=\"192.5\" fill=\"#64748b\">b₂</text>\n    <text id=\"syn-c1-label\" x=\"26\" y=\"258.5\" fill=\"#64748b\">c₁</text>\n    <text id=\"syn-c2-label\" x=\"26\" y=\"291.5\" fill=\"#64748b\">c₂</text>\n  </g>\n\n  <!-- Pinched hourglass necks between compartments (Inkscape #888a85 style) -->\n  <g stroke=\"#1e293b\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path\n      id=\"neck-ab\"\n      d=\"M 127,132 C 131.5,140 131.5,148 127,156 L 145,156 C 140.5,148 140.5,140 145,132 Z\"\n      fill=\"#888a85\"\n    />\n    <path\n      id=\"neck-bs\"\n      d=\"M 127,238 C 131.5,249 131.5,260 127,272 L 145,272 C 140.5,260 140.5,249 145,238 Z\"\n      fill=\"#888a85\"\n    />\n  </g>\n\n  <!-- Gating / primed highlight rings (appear when upstream plateau gates downstream segment) -->\n  <path\n    id=\"seg-b-gate\"\n    d=\"M 136,150.5 C 152.2,150.5 156.5,163 156.5,178.9 V 215.1 C 156.5,231 152.2,243.5 136,243.5 C 119.8,243.5 115.5,231 115.5,215.1 V 178.9 C 115.5,163 119.8,150.5 136,150.5 Z\"\n    fill=\"none\"\n    stroke=\"#26a269\"\n    stroke-width=\"2.2\"\n    stroke-dasharray=\"4 3\"\n    opacity=\"0\"\n  />\n  <circle\n    id=\"soma-gate\"\n    cx=\"136\"\n    cy=\"296\"\n    r=\"29.5\"\n    fill=\"none\"\n    stroke=\"#7c3aed\"\n    stroke-width=\"2.2\"\n    stroke-dasharray=\"4 3\"\n    opacity=\"0\"\n  />\n\n  <!-- Dendritic compartments & Soma (Inkscape #d3d7cf fill, crisp #1e293b outline) -->\n  <g stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <!-- Apical Compartment: Seg A -->\n    <path\n      id=\"seg-a-body\"\n      d=\"M 136,48 C 149.8,48 153,59.1 153,72.9 V 109.1 C 153,122.9 149.8,134 136,134 C 122.2,134 119,122.9 119,109.1 V 72.9 C 119,59.1 122.2,48 136,48 Z\"\n      fill=\"#d3d7cf\"\n      stroke=\"#1e293b\"\n    />\n    <!-- Proximal Compartment: Seg B -->\n    <path\n      id=\"seg-b-body\"\n      d=\"M 136,154 C 149.8,154 153,165.1 153,178.9 V 215.1 C 153,228.9 149.8,240 136,240 C 122.2,240 119,228.9 119,215.1 V 178.9 C 119,165.1 122.2,154 136,154 Z\"\n      fill=\"#d3d7cf\"\n      stroke=\"#1e293b\"\n    />\n    <!-- Soma -->\n    <circle\n      id=\"soma-body\"\n      cx=\"136\"\n      cy=\"296\"\n      r=\"25\"\n      fill=\"#d3d7cf\"\n      stroke=\"#1e293b\"\n    />\n  </g>\n\n  <!-- Compartment labels -->\n  <g font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"10.5\" font-weight=\"700\" text-anchor=\"middle\">\n    <text id=\"seg-a-label\" x=\"136\" y=\"95\" fill=\"#1e293b\">Seg A</text>\n    <text id=\"seg-b-label\" x=\"136\" y=\"201\" fill=\"#1e293b\">Seg B</text>\n    <text id=\"soma-label\" x=\"136\" y=\"300\" fill=\"#1e293b\">Soma</text>\n  </g>\n\n  <!-- Subtle gating badges next to necks -->\n  <g font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"9\" fill=\"#64748b\">\n    <text id=\"gate-ab-tag\" x=\"160\" y=\"147\" opacity=\"0\">gated ↓</text>\n    <text id=\"gate-bs-tag\" x=\"160\" y=\"258\" opacity=\"0\">gated ↓</text>\n  </g>\n\n  <!-- Minimal bottom hint -->\n  <text x=\"110\" y=\"374\" text-anchor=\"middle\" fill=\"#94a3b8\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"9\">Click neuron to restart</text>\n</svg>\n",
@@ -758,46 +758,124 @@
   },
   "engine": {
     "transition_s": 0.25,
-    "wrap": true,
-    "steps": [
-      {
-        "id": "rest",
+    "initial": "rest",
+    "sequence": [
+      "rest",
+      "seg_a",
+      "seg_b",
+      "soma"
+    ],
+    "action_order": [
+      "prev_step",
+      "next_step"
+    ],
+    "states": {
+      "rest": {
         "label": "Rest",
         "caption": "All compartments at rest; dendritic branches and soma are silent.",
-        "values": {}
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "soma"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "seg_a"
+          }
+        }
       },
-      {
-        "id": "seg_a",
+      "seg_a": {
         "label": "Coincident A",
         "caption": "Coincident volleys a₁ + a₂ trigger a sustained dendritic plateau in Seg A.",
-        "values": {
-          "syn_a1": 1.0,
-          "syn_a2": 1.0,
-          "seg_a": 1.0
+        "set": {
+          "syn_a1": {
+            "op": "=",
+            "value": 1.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 1.0
+          },
+          "seg_a": {
+            "op": "=",
+            "value": 1.0
+          }
+        },
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "rest"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "seg_b"
+          }
         }
       },
-      {
-        "id": "seg_b",
+      "seg_b": {
         "label": "Gated B",
         "caption": "Seg A's plateau primes Seg B; b₁ + b₂ arrive and ignite Seg B.",
-        "values": {
-          "seg_a": 0.5,
-          "syn_b1": 1.0,
-          "syn_b2": 1.0,
-          "seg_b": 1.0
+        "set": {
+          "seg_a": {
+            "op": "=",
+            "value": 0.5
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 1.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 1.0
+          },
+          "seg_b": {
+            "op": "=",
+            "value": 1.0
+          }
+        },
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "seg_a"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "soma"
+          }
         }
       },
-      {
-        "id": "soma",
+      "soma": {
         "label": "Soma Spike",
         "caption": "Seg B's plateau gates the soma; c₁ + c₂ fire a somatic output spike.",
-        "values": {
-          "seg_b": 0.5,
-          "syn_c1": 1.0,
-          "syn_c2": 1.0,
-          "soma": 1.0
+        "set": {
+          "seg_b": {
+            "op": "=",
+            "value": 0.5
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 1.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 1.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 1.0
+          }
+        },
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "seg_b"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "rest"
+          }
         }
       }
-    ]
+    }
   }
 }

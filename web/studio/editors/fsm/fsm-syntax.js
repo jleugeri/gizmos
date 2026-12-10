@@ -1,8 +1,5 @@
-// Compact text syntax for the fsm engine's structured guards and effects (Studio sugar only;
-// configs always store the JSON forms the engine reads).
-//
-//   guard:   n >= 3 && armed      !armed || (a < b && c == 1)
-//   effects: n += 1 max 5; x = 0; y = n; toggle lit; n--
+// Compact text syntax for the fsm engine's structured guards (Studio sugar only; configs always
+// store the JSON form the engine reads):  n >= 3 && armed      !armed || (a < b && c == 1)
 
 const OPS = ['==', '!=', '<=', '>=', '<', '>'];
 
@@ -85,7 +82,6 @@ export function guardVars(g, out = []) {
   for (const k of ['all', 'any']) for (const x of g[k] || []) guardVars(x, out);
   if (g.not) guardVars(g.not, out);
   if (g.var !== undefined) out.push(g.var);
-  if (g.var2) out.push(g.var2);
   if (typeof g.value === 'string') out.push(g.value);
   return out;
 }
@@ -103,58 +99,10 @@ export function formatGuard(g, nested = false) {
   }
   if (g.not) {
     const inner = formatGuard(g.not, true);
-    return g.not.var !== undefined && !g.not.op && !g.not.var2 && typeof g.not.value !== 'string' ? `!${inner}` : `!(${formatGuard(g.not)})`;
+    return g.not.var !== undefined && !g.not.op && typeof g.not.value !== 'string' ? `!${inner}` : `!(${formatGuard(g.not)})`;
   }
   const op = g.op || '!=';
-  const rhs = g.var2 ?? g.value ?? 0;
+  const rhs = g.value ?? 0;
   if (op === '!=' && typeof rhs === 'number' && rhs === 0) return g.var;
   return `${g.var} ${op} ${rhs}`;
-}
-
-/** Parse effect text (`;`- or `,`-separated) into the engine's effect list. */
-export function parseEffects(text) {
-  const src = (text || '').trim();
-  if (!src) return [];
-  return src
-    .split(/[;,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((stmt) => {
-      const t = tokenize(stmt);
-      if (t[0] === 'toggle' && isIdent(t[1]) && t.length === 2) return { toggle: t[1] };
-      const v = t[0];
-      if (!isIdent(v)) throw new Error(`“${stmt}”: expected a variable`);
-      if ((t[1] === '++' || t[1] === '--') && t.length === 2) return { add: v, value: t[1] === '++' ? 1 : -1 };
-      if (t[1] === '=' && t.length === 3) {
-        if (isNum(t[2])) return { set: v, value: Number(t[2]) };
-        if (isIdent(t[2])) return { set: v, from: t[2] };
-      }
-      if ((t[1] === '+=' || t[1] === '-=') && isNum(t[2])) {
-        const e = { add: v, value: (t[1] === '+=' ? 1 : -1) * Number(t[2]) };
-        for (let k = 3; k < t.length; k += 2) {
-          if ((t[k] === 'min' || t[k] === 'max') && isNum(t[k + 1])) e[t[k]] = Number(t[k + 1]);
-          else throw new Error(`“${stmt}”: expected “min N” or “max N”`);
-        }
-        return e;
-      }
-      throw new Error(`“${stmt}”: use x = 1, x = y, x += 1 [max N], x--, toggle x`);
-    });
-}
-
-/** Effect list back to text. */
-export function formatEffects(effects) {
-  return (effects || [])
-    .map((e) => {
-      if (e.toggle !== undefined) return `toggle ${e.toggle}`;
-      if (e.set !== undefined) return e.from ? `${e.set} = ${e.from}` : `${e.set} = ${e.value ?? 0}`;
-      if (e.add !== undefined) {
-        const v = e.value ?? 1;
-        let s = v === 1 && e.min === undefined && e.max === undefined ? `${e.add}++` : v === -1 && e.min === undefined && e.max === undefined ? `${e.add}--` : `${e.add} ${v < 0 ? '-=' : '+='} ${Math.abs(v)}`;
-        if (e.min !== undefined) s += ` min ${e.min}`;
-        if (e.max !== undefined) s += ` max ${e.max}`;
-        return s;
-      }
-      return JSON.stringify(e);
-    })
-    .join('; ');
 }

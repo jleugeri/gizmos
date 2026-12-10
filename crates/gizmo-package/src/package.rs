@@ -18,9 +18,21 @@ pub trait GizmoPackage: Send + Sync {
         Vec::new()
     }
 
-    /// The instance a new session starts from.
+    /// The package's example instance, if it has one.
     fn demo(&self) -> Option<Instance> {
         None
+    }
+
+    /// A new, empty instance: every required block with a default holds it; the rest is missing.
+    fn blank(&self) -> Instance {
+        let m = self.manifest();
+        let mut inst = Instance::new(&m.id, &m.version);
+        for b in m.blocks {
+            if let (false, Some(v)) = (b.optional, b.default) {
+                inst.set(&b.at, v).expect("a block pointer");
+            }
+        }
+        inst
     }
 
     /// Problems in `inst`, each at a JSON Pointer.

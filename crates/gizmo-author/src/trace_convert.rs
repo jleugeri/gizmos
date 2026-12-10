@@ -106,7 +106,7 @@ fn binary_psf_error() -> String {
     "Detected binary Cadence PSF (`psfbin`/SST2), which has no pure-Rust parser. \
      Export to PSF ASCII first using Cadence `psf -i <sim.tran> -o <out.psf.asc>` \
      or convert to `.csv` with Python (`uv run ...` using `psf_utils`/`libpsf`), \
-     then pass the ASCII/CSV file to `gizmo convert-trace`."
+     then use the ASCII/CSV file."
         .to_string()
 }
 
@@ -299,7 +299,7 @@ fn parse_spice_raw_bytes(bytes: &[u8]) -> Result<RawTable, String> {
 
     if flags.contains("complex") {
         return Err(
-            "SPICE .raw `complex` (AC) plots are not supported by `convert-trace`; export a real transient simulation.".into(),
+            "SPICE .raw `complex` (AC) plots are not supported; export a real transient simulation.".into(),
         );
     }
     if n_vars < 2 || names.len() != n_vars {

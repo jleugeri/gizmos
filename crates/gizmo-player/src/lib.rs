@@ -13,9 +13,6 @@ pub use fsm::FsmGizmo;
 pub use inspector::KeyframeInspectorGizmo;
 pub use trace_player::TracePlayerGizmo;
 
-/// Backwards-compatible alias for linear step-by-step walkthroughs.
-pub type KeyframeStepperGizmo = FsmGizmo;
-
 /// Advance any `*:phase` keys present in `kf` by integrating the corresponding base key's value
 /// (e.g. CMOS current `i(Mp:d)` driving `i(Mp:d):phase` in `[-1, 1]`).
 pub fn advance_phase_keys(

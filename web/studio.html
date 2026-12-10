@@ -33,7 +33,8 @@
     <form method="dialog">
       <h3>New instance of <span id="newWhat"></span></h3>
       <label>Name <input id="newSlug" pattern="[a-z0-9][a-z0-9\-]*" required placeholder="e.g. lamp"></label>
-      <p class="ps-hint">Starts from the gizmo's demo.</p>
+      <label><input type="radio" name="newStart" id="newEmpty" checked> Empty</label>
+      <label id="newExampleRow"><input type="radio" name="newStart" id="newExample"> From the gizmo's example</label>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Create</button></menu>
     </form>
   </dialog>

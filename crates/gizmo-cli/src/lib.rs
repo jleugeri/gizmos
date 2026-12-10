@@ -13,13 +13,10 @@
 
 mod cli;
 mod dev;
-mod examples;
 mod packages;
 mod studio;
 mod tarball;
 mod validate;
-
-use gizmo_author::{eval, svg_xml, trace_convert};
 
 use std::process::ExitCode;
 

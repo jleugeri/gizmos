@@ -14,10 +14,5 @@ and its instances in `instances/<slug>/instance.json`:
 They are not part of the gizmos workspace (each has its own `[workspace]`) and depend on gizmos'
 crates by path. Run one with `gizmo dev examples/<name>`.
 
-To start a gizmo of your own from one, install `gizmo` with the examples embedded and scaffold a
-copy, which depends on gizmos by git:
-
-```bash
-cargo install --path crates/gizmo-cli --features examples
-gizmo init --example arm2d --dir my-arm
-```
+To start a gizmo of your own from one, copy its folder and point its gizmos dependencies at
+`https://github.com/jleugeri/gizmos` (by git) instead of the paths.

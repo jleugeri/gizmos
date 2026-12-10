@@ -26,7 +26,7 @@
   <p class="lead">
     Interactive figures from a Rust/WebAssembly engine, an SVG drawing with Rust-evaluated keyframes,
     plots and WebGPU canvases, and a control bar. The figures below are instances of gizmos' player
-    packages (<code>instances/</code>, made in <a href="https://jleugeri.github.io/gizmo-studio/">Gizmo Studio</a>); the examples
+    packages (<code>instances/</code>, made in <a href="https://leugering.science/gizmo-studio/">Gizmo Studio</a>); the examples
     at the end each bring an engine of their own.
   </p>
 
@@ -39,15 +39,14 @@
   <h2 id="trace">3. Recorded SPICE trace with captioned pause frames (<code>trace-player</code>)</h2>
   <figure class="gizmo" data-gizmo-src="instances/cmos-trace/" data-package="packages/player/package.js"></figure>
 
-  <h2 id="steps">4. Step-by-step walkthrough (<code>fsm</code> steps)</h2>
+  <h2 id="steps">4. Step-by-step walkthrough (<code>fsm</code> with a sequence)</h2>
   <figure class="gizmo" style="max-width: 300px; margin-inline: auto" data-gizmo-src="instances/walkthrough/" data-package="packages/player/package.js"></figure>
 
   <h2 id="examples">Examples: engines of your own</h2>
   <p>
     Each of these is a complete gizmo project in <code>examples/</code> of the gizmos repository
-    (a Rust crate with its gizmo package, plus <code>instances/</code>). Start your own from one with
-    <code>gizmo init --example &lt;name&gt;</code> (a <code>gizmo</code> installed with
-    <code>--features examples</code>).
+    (a Rust crate with its gizmo package, plus <code>instances/</code>). Start your own from a copy of one,
+    with its gizmos dependencies by git.
   </p>
   <ul>
     <li><a href="examples/arm2d/"><code>arm2d</code></a>: a two-segment PID robot arm, SVG keyframes next to a synced WebGPU plot.</li>

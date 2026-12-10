@@ -490,18 +490,7 @@ impl GizmoPackage for Package {
     }
 
     fn demo(&self) -> Option<Instance> {
-        let mut inst = match &self.demo {
-            Some(doc) => Instance::from_doc(doc.clone()),
-            None => {
-                let mut i = Instance::new(&self.id, &self.version);
-                for b in self.blocks() {
-                    if let Some(v) = b.default {
-                        i.set(&b.spec.at, v).ok()?;
-                    }
-                }
-                i
-            }
-        };
+        let mut inst = Instance::from_doc(self.demo.clone()?);
         inst.set("/gizmo", Value::String(self.package_ref())).ok()?;
         Some(inst)
     }

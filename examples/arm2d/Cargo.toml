@@ -1,6 +1,5 @@
-# Example gizmo project (`gizmo dev`, `gizmo bundle`). Scaffold a copy with
-# `gizmo init --example arm2d <dir>` (a `gizmo` installed with `--features examples`); the copy
-# depends on gizmos by git instead of these paths.
+# Example gizmo project (`gizmo dev`, `gizmo bundle`). A copy of it outside gizmos depends on
+# gizmos by git instead of these paths.
 [package]
 name = "gizmo-arm2d"
 version = "0.1.0"

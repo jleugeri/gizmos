@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Cuts before version 1: one way to do each thing.
+
+### Breaking
+
+- **State machines change things only through a state's `set`.** Gone: state `values`,
+  `on_enter` / `on_exit`, transition effects (`do` / `effects`), the linear `steps` shorthand,
+  string forms of `set` (`"n + 1"`, `"+= 1"`, bare numbers: write `{ "op", "value" }`), and guards'
+  `var2` (use `value` with a variable name). Configs with any of them are refused. A transition
+  without `to` enters its state again, so its `set` runs again. `KeyframeStepperGizmo` is gone.
+- **`circuit-fsm` is gone** (cmos-gizmos): any gizmo in gizmo-studio can take its drawing from a
+  schematic, which is the same thing. schem-gizmo's feature `packages` went with it.
+- **CLI:** `init` (and the `examples` feature), `inspect`, `eval`, `render-svg` and
+  `convert-trace` are gone (Studio converts traces when they are added). gizmo-author keeps only
+  `svg_xml::collect_svg_ids` (with its parser) and `trace_convert`.
+- **New instances start empty**, in Studio and with `gizmo new` (`--example` for the package's
+  example); Studio no longer adds a demo instance to a gizmo without instances.
+  `GizmoPackage::blank()` makes the empty instance; `demo()` is only the example (no longer
+  falls back to the blocks' defaults). fsm's default machine is one state.
+- **Links** point at leugering.science (Studio, gallery).
+- **gizmo-core:** views in capabilities are objects (`{ "id": … }`); bare strings are refused.
+
 ## 0.7.0 (2026-12-10)
 
 Studio is laid out by its packages: every editor runs in Studio's page, its views are panels

@@ -115,8 +115,8 @@ so a domain crate can bring a block and the adaptor that fills a core block from
 `schem_gizmo::SchemDrawing` does), `interface`, `validate` and `generate`, each seeing
 the instance with adapted blocks filled in; `validate` and `generate` also see the instance's whole
 interface (the engine's plus every component's), so controls can be computed from it.
-`ViewSlot::prop` gives a viewer settings shared by every instance (`aspect_ratio`, axis labels). Without a demo, a new instance gets the blocks'
-default values. `Package` validates in this order: the `gizmo` field, every block (missing,
+`ViewSlot::prop` gives a viewer settings shared by every instance (`aspect_ratio`, axis labels). A new instance is empty: its required
+blocks hold their default values (`GizmoPackage::blank`); a package's demo is its example. `Package` validates in this order: the `gizmo` field, every block (missing,
 adaptor marker, the block's type), adaptors, then components and `check`s; later stages run only
 when the earlier ones found no error.
 
@@ -184,7 +184,7 @@ Studio's `gizmo` (`run_with_packages` too) knows its preinstalled packages direc
 | Command | Does |
 |---|---|
 | `gizmo packages [--json]` | the packages this `gizmo` has (manifests as JSON) |
-| `gizmo new <slug> [--gizmo <id>] [--dir <repo>]` | `instances/<slug>/instance.json` from the demo (or the blocks' defaults) |
+| `gizmo new <slug> [--gizmo <id>] [--dir <repo>] [--example]` | `instances/<slug>/instance.json`, empty (the blocks' defaults) or the package's example |
 | `gizmo validate [repo]` | every instance with its package; issues as `instance.json#/pointer: message`; missing or stale `generated/` as warnings |
 | `gizmo generate [repo]` | rewrites each instance's `generated/` |
 | `gizmo dev [repo]` | serves the bundle layout live (below) |
@@ -332,9 +332,8 @@ forms of sidebar blocks.
 
 schem's editor is the first (`web/editor/schem.js` in cmos-gizmos): `canvas` (the drawing and
 its toolbar) and the sidebar sections `selection`, `probes`, `nets` and `components`. Its own page,
-`schem-editor.html`, mounts the same views in its old layout. `circuit-fsm` places them: the
-canvas next to the state machine and Preview, the sections in the sidebar, and no editor for the
-generated drawing or the control bar.
+`schem-editor.html`, mounts the same views in its old layout. In Studio, a gizmo whose drawing
+comes from a schematic shows the canvas as a tab and the sections in the sidebar.
 An unset schematic block opens blank; the editor's animation loop runs only while the canvas is on
 the page. One schem session at a time per page: its state is module-wide, so opening a second
 closes the first (no package has two schematic blocks yet).
@@ -412,7 +411,7 @@ URL, `suggested_editors` and the frame protocol are gone: an outside editor come
   where it came from.
 - **One gizmo at a time**: Studio works on one package (the gizmo menu in the top bar switches)
   and any number of its instances. Each gizmo keeps its own instances, so switching loses nothing.
-- **New instance**: from the package's demo, else from defaults of every block's type.
+- **New instance**: empty (the required blocks' defaults; what is missing shows as problems), or the package's example. Studio starts with no instances.
 - **Main pane**: tabs for `main` editors, plus **Preview**. A package without `main` blocks has
   only Preview.
 - **Sidebar**: the open tab's editor panels and the `sidebar` blocks' boxes (Editors, above).
@@ -508,15 +507,13 @@ with a feature.
 | `keyframe-inspector`, `fsm`, `trace-player` | `gizmo_player::package` (feature `package`) | a drawing, a nav bar; `fsm`: the machine (`player/fsm@1`); `trace-player`: a recording (asset, imported into `/trace` by an adaptor), the trace, player settings |
 | `arm2d`, `domain-color`, `scatter`, `wave2d` | `examples/` | GPU views (`gpu_engine`), a nav bar; `arm2d` also a drawing |
 | `dpc-svg` | dpc-gizmos, `gizmo_dpc::package` | the network (`dpc/network@1`, with the network editor), a drawing, the activity timeline, a nav bar |
-| `circuit-fsm` | cmos-gizmos, `schem_gizmo::circuit_fsm` (feature `packages`) | a schematic (`schem/schematic@1`, with schem's editor), the drawing generated from it, the machine (`player/fsm@1`), a nav bar |
 | `dpc` (explorer) | dpc-gizmos, `explorer/` | GPU view |
 
 `schem_gizmo` (cmos-gizmos, `crates/schem-gizmo`) also has a component:
 `SchemDrawing::new(slot)` adds an optional `/schematics/<slot>` block (`schem/schematic@1`,
 `.required()` for a package that always draws from one; schem's editor comes with it) and the
 adaptor `schem/keyed-svg@1` that makes `/views/<slot>` from it. gizmo-studio adds it to each
-of its packages; `circuit-fsm` is the player's `fsm` (`gizmo_player::package::state_machine`) with
-a required schematic. dpc drawings are still made by hand (no network → drawing
+of its packages, so any of their drawings can come from a schematic. dpc drawings are still made by hand (no network → drawing
 adaptor yet).
 
 ## Work plan
@@ -549,37 +546,92 @@ adaptor yet).
    dpc-gizmos and the blog's figures are instance documents. `gizmo.json`, the plugin crates, the
    old Studio and its engine editors are gone; `package-studio.html` is `studio.html`. schem's
    "Open in Studio →" hands its schematic over as an instance (Studio, above).
-6. **Packages lay out Studio** (started): in-page editors whose views are panels; packages place
-   panels and blocks (`main`, `sidebar`, `hidden`). Done: the contract, schem's, the fsm and the svg
-   keyframe editor as modules, `circuit-fsm`'s layout, the sidebar following the open tab,
-   Studio's boxes moved to where they are used, Preview fitted to the view, the controls editor, dpc's network
-   editor as a module and the frame protocol removed, editors' files as folders the crates declare (copied
-   by Studio's build, no longer embedded), package descriptions in one gizmo menu, readable form
-   labels, a smoke test with export (gizmo-studio's `scripts/smoke.mjs`, in its CI), Studio
-   assembled and deployed in a repository of its own (gizmo-studio). Next: package conversion
-   (`circuit-fsm` to a plain animated drawing).
-7. **Acceptance test**: the multi-neuron trace replay (network editor or hand-drawn neuron, trace
-   asset with bindings, raster settings, play/pause), built as a package outside gizmos, uploaded
-   to the hosted Studio, published to the blog.
-8. **The neuron editor** in dpc-gizmos on top.
-9. **Studio over MCP**: what schem's MCP server does for its standalone editor (an agent builds,
-   edits and inspects schematics, places notes, renders PNGs) moves into Studio, for any instance
-   and block. To decide first: over instance files with the native `gizmo` (no browser needed), or
-   live through `gizmo studio` to the open page.
-10. **Editors share the gizmos' code**: an editor draws with what its gizmo draws with. schem's
-    canvas and the schematic gizmo render through one renderer; the state-machine editor's graph
-    layout becomes the `fsm` gizmo's own view of its machine. Comes before 11 and 12.
-11. **State-machine editor, redesigned**: transitions are objects like states (click one; a "State"
-    and a "Transition" panel; a transition's properties are its own); transitions drawn by dragging
-    from state to state; memories (variables) as blocks of their own, with the states that read or
-    set them linked; conditions put together from drop-downs; new state-machine gizmos made in
-    Studio.
-12. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
-    Inkscape (add, remove, select a stop, edit its settings); click an element to pick which of its
-    properties a stop sets, with the resulting values shown beside it.
-13. **Loose ends**: schem with more than one session per page; editors carried
-    by uploaded packages (an `editors/` folder in the .tar); one runtime module per gizmo instead of
-    one with all of them (about 2 MB per export).
+6. ✓ **Packages lay out Studio**: in-page editors whose views are panels; packages place panels
+   and blocks (`main`, `sidebar`, `hidden`); the sidebar follows the open tab; editors' files are
+   folders the crates declare; one gizmo menu with descriptions; readable form labels; a smoke test
+   with export in gizmo-studio's CI; Studio assembled and deployed from its own repository.
+
+### Version 1
+
+Done when, in the hosted Studio and without writing JSON or code, one can make each of the three
+figures the blog needs (a circuit animated from a schematic, a state-machine walkthrough, a
+recorded trace replay) and publish it as a small figure (step 15). One rule throughout: each big
+capability has one implementation, in one crate, used wherever it is needed: drawing a
+schematic, a state machine or a dpc neuron happens in the same Rust code in the editor, in
+generated views and on the published page.
+
+Major:
+
+7. ✓ **Cuts** (first, so nothing new builds on them):
+   - the `circuit-fsm` package: a circuit is animated by any gizmo whose drawing comes from a
+     schematic (step 9);
+   - the state machine's several ways to change things: a state's `set` is the only one
+     (transitions only choose the next state; one without `to` enters its state again);
+     `values`, `on_enter`/`on_exit`, transition effects, the `steps` shorthand, string forms of
+     `set`, guards' `var2` and the `KeyframeStepperGizmo` alias go; the gallery's two machines are
+     converted;
+   - old formats: views as plain strings in gizmo-core;
+   - CLI commands nothing uses: `init` (and `--example`), `inspect`, `eval`, `render-svg`,
+     `convert-trace` (Studio converts traces when they are added). What
+     stays: `new`, `packages`, `validate`, `generate`, `bundle`, `dev`, `studio`. With them went
+     gizmo-author's keyframe evaluator, SVG inspector, Inkscape layer compiler and snapshot
+     renderer, which nothing else used (in git history if the keyframe editor wants layers).
+   Annotations stay.
+8. **One renderer per domain**, in Rust, shared by editor, gizmo and page:
+   - schematics: schem-layout draws (it already draws schem's canvas and the generated view);
+     what the editor still draws in JS on top (selection, ghosts, wires being drawn) stays an
+     overlay, never a second drawing;
+   - state machines: the graph layout and drawing move from `fsm-graph.js` into gizmo-player
+     (a layout with positions an instance may store); the editor draws through it, and the
+     `fsm` gizmo gains it as a view of its own;
+   - dpc neurons: one renderer in gizmo-dpc, used by the network editor and by `dpc-svg`'s
+     drawing (today a hand-drawn SVG asset and a JS drawing);
+   - keyframes: the editor's interpolation (`keyAt`) calls gizmo-keyframes.
+   Whether schematic routing and graph layout share code is decided while doing this: they share
+   a grid and obstacles, not much else; a common crate only if real code turns out shared.
+9. **Animate a circuit drawn in Studio** (replaces `circuit-fsm`): any gizmo's drawing can come from
+   a schematic ("Get it from → Schematic", which exists); the drawing then carries the circuit's
+   quantities as keys (`v(out)`, `i(Mp:d)`, …). What drives them:
+   - a state machine: its states set node voltages; the Set rows offer the circuit's
+     quantities by name (net and component labels from the schematic), with units;
+   - a recording: trace-player with a SPICE trace whose signals match the keys by name;
+   - later, a simulation run in the page (ngspice in WASM).
+   A new gizmo whose drawing comes from a schematic starts from an empty schematic.
+10. **Studio is the one server**: `gizmo studio` serves Studio and speaks MCP, both for the
+    open page (live editing, as schem's server does for its editor today) and on instance files
+    without a page (build, edit, inspect, render PNG). Everything schem's MCP does moves there, for
+    any instance and block; then `schem-cli`'s server, its standalone editor page and schem's MCP
+    are removed. Opening and saving instances on disk (`gizmo studio <repo>`) comes with it.
+11. **State-machine editor, redesigned**: states drag (positions stored in the instance),
+    text not selectable; transitions are objects (click one; "State" and "Transition" panels),
+    drawn by dragging from state to state; memories as blocks, linked to the states that read or
+    set them; conditions from drop-downs. Draws through step 8's renderer.
+12. **One runtime module per gizmo** instead of one with every package (about 2 MB per export).
+
+Minor:
+
+13. ✓ **Studio starts empty**: no demo instances (a gizmo without instances shows how to make one); a new
+    instance is empty (an fsm with one state, an empty schematic, no drawing); the gallery's
+    instances are the examples, opened from their `.tar`, and a package's demo is offered as its
+    example in the New instance dialog. The smoke test makes what it tests.
+14. ✓ **schem editor**: icons for actions (drawn for the editor, in the undo/redo icons' style);
+    the "add" dialog a gallery of symbols with their names; a faint component following the mouse
+    while placing; new schematics empty. Gallery and ghost are drawn by schem-layout's
+    `symbol_preview_svg` (the renderer the schematic uses), through the session's `symbol_svg`.
+15. **Acceptance test** (deferred; after the major steps): the three figures above, made in the hosted Studio and published to the
+    blog; whatever breaks on the way is fixed here.
+16. **Loose ends** (links to leugering.science done): replace the gallery's direct-input demo (drop `x`, a better drawing);
+    dpc-gizmos' lock pinned to pushed gizmos; links to `leugering.science`; tag releases.
+
+### Later
+
+17. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
+    Inkscape; click an element to pick which of its properties a stop sets.
+18. **The neuron editor** in dpc-gizmos, on step 8's renderer.
+19. **More from packages**: editors carried by uploaded packages (an `editors/` folder in the
+    .tar); schem with more than one session per page.
+20. **GPU line frozen**: the gpu viewer, `gizmo-plot`, the examples and dpc's explorer keep
+    working; no new work until after version 1.
 
 ## Open questions
 

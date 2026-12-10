@@ -22,7 +22,7 @@ domain; they ask the package. The design: [docs/packages.md](docs/packages.md).
 | `crates/gizmo-player` | Data-driven engines and, with feature `package`, their packages: `keyframe-inspector` (sliders for a drawing's keys), `fsm` (state machines and walkthroughs, `player/fsm@1`) and `trace-player` (recorded SPICE/CSV traces with pause frames). |
 | `crates/gizmo-author` | Pure-Rust SVG keyframe compiler, evaluator and trace converter. |
 | `crates/gizmo-plot` | Instanced WebGPU scatter and segment plotting (`InstancedPlotPass`). |
-| `crates/gizmo-cli` | The native `gizmo` CLI (`new`, `packages`, `validate`, `generate`, `dev`, `bundle`, `studio`, `init --example`, `convert-trace`, `inspect`, `eval`, `render-svg`), also a library: a gizmo's repository builds its own `gizmo` with `gizmo_cli::run_with_packages`. |
+| `crates/gizmo-cli` | The native `gizmo` CLI (`new`, `packages`, `validate`, `generate`, `dev`, `bundle`, `studio`), also a library: a gizmo's repository builds its own `gizmo` with `gizmo_cli::run_with_packages`. |
 | `crates/site-wasm` | The player packages' module for the gallery (`web/packages/player/`), and `gizmo-site`, `gizmo` with them (generates the gallery's instances). |
 | `examples/` | Gizmos with engines of their own: `arm2d`, `domain-color`, `wave2d`, `scatter` (WebGPU). See [examples/README.md](examples/README.md). |
 | `integrations/astro/` | `<Gizmo instance=… />` (`Gizmo.astro`), a one-line `data-gizmo-src` figure. |
@@ -34,7 +34,7 @@ crates name neither. A Studio is assembled in a repository of its own, which nam
 it includes and copies Studio's page from gizmos (gizmo-package declares it in its Cargo.toml,
 `[package.metadata.gizmo.studio]`): the hosted one is
 [gizmo-studio](https://github.com/jleugeri/gizmo-studio), at
-[jleugeri.github.io/gizmo-studio](https://jleugeri.github.io/gizmo-studio/).
+[leugering.science/gizmo-studio](https://leugering.science/gizmo-studio/).
 
 ---
 
@@ -48,9 +48,12 @@ or a recorded trace, and download a `.tar`. Step by step: [docs/tutorial.md](doc
 
 Prerequisites: `rustup target add wasm32-unknown-unknown`, `wasm-pack`, `binaryen` (`wasm-opt`).
 
+Start from a copy of one of the examples (`examples/<name>/`) and point its gizmos dependencies
+at `https://github.com/jleugeri/gizmos` (by git) instead of the paths:
+
 ```bash
-cargo install --path crates/gizmo-cli --features examples
-gizmo init --example arm2d --dir my-arm
+cargo install --path crates/gizmo-cli
+cp -r examples/arm2d my-arm
 cd my-arm
 ```
 
@@ -60,7 +63,7 @@ A gizmo's repository:
 Cargo.toml                       lib (cdylib + rlib) and a `gizmo` binary
 src/lib.rs                       the engine; pub fn package() -> Package; packages(); export!(packages)
 src/bin/gizmo.rs                 gizmo_cli::run_with_packages(my_gizmo::packages())
-instances/<slug>/instance.json   an instance (`gizmo new <slug>` makes one from the package's demo)
+instances/<slug>/instance.json   an instance (`gizmo new <slug>` makes an empty one, `--example` the package's example)
 instances/<slug>/assets/…        files it references
 instances/<slug>/generated/…     written by `gizmo generate`
 ```
@@ -114,6 +117,6 @@ gizmo studio                                       # Studio and the gallery at h
 
 ## Gallery
 
-[The live gallery](https://jleugeri.github.io/gizmos/) shows the player packages (a CMOS inverter
+[The live gallery](https://leugering.science/gizmos/) shows the player packages (a CMOS inverter
 with sliders, a protocol state machine, a recorded transient with pause frames, a walkthrough) and
 the examples, each a bundle under `web/examples/<name>/`.

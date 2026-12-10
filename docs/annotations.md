@@ -2,7 +2,7 @@
 
 An `svg` view can draw an **annotation overlay** above its SVG: notes (pop-up explanations),
 TeX labels, lines and arrows, rectangles, and axes with ticks for figures. Annotations are
-declared in the view's `keyframes.json` and animated by any engine (stepper, FSM, inspector,
+declared in the view's `keyframes.json` and animated by any engine (state machine, inspector,
 trace player) through ordinary keyframe keys, so they need no Rust code.
 
 ```json
@@ -22,7 +22,7 @@ trace player) through ordinary keyframe keys, so they need no Rust code.
 }
 ```
 
-A stepper step then just sets `"ann(n2)": 1, "ann(n2):active": 1`.
+A state of a state machine then just sets `ann(n2)` and `ann(n2):active` to 1.
 
 ## Coordinates and sizes
 

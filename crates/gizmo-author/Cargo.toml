@@ -3,10 +3,7 @@ name = "gizmo-author"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure-Rust SVG keyframe compiler, evaluator, and trace converter (native & WASM)"
+description = "Pure-Rust SVG id collection and simulation-trace conversion (native & WASM)"
 
 [dependencies]
-gizmo-keyframes = { path = "../gizmo-keyframes" }
 gizmo-timeline = { path = "../gizmo-timeline" }
-serde.workspace = true
-serde_json.workspace = true

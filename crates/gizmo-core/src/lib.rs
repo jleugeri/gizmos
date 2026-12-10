@@ -267,10 +267,7 @@ pub struct ActionSpec {
 }
 
 /// A view channel a [`Gizmo`] can drive (`poll_view` / `view_input` / `configure_view` id).
-///
-/// Deserializes from a bare string too (`"schema"`), the format of older engines.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "ViewSpecRaw")]
 pub struct ViewSpec {
     /// Channel id, e.g. `"schema"`, `"activity"`, `"nav"`, `"main"`.
     pub id: String,
@@ -286,44 +283,6 @@ pub struct ViewSpec {
     /// Several views may attach to this channel (e.g. two `nav` toolbars).
     #[serde(default)]
     pub multiple: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ViewSpecRaw {
-    Id(String),
-    Full {
-        id: String,
-        #[serde(default)]
-        label: String,
-        #[serde(default)]
-        kinds: Vec<String>,
-        #[serde(default)]
-        optional: bool,
-        #[serde(default)]
-        multiple: bool,
-    },
-}
-
-impl From<ViewSpecRaw> for ViewSpec {
-    fn from(raw: ViewSpecRaw) -> Self {
-        match raw {
-            ViewSpecRaw::Id(id) => Self::new(id, "", &[]),
-            ViewSpecRaw::Full {
-                id,
-                label,
-                kinds,
-                optional,
-                multiple,
-            } => Self {
-                id,
-                label,
-                kinds,
-                optional,
-                multiple,
-            },
-        }
-    }
 }
 
 impl ViewSpec {
@@ -642,14 +601,5 @@ mod tests {
         assert_eq!(parsed["params"][3]["enabled"], false);
         assert_eq!(parsed["actions"][0]["id"], "pause");
         assert_eq!(parsed["actions"][0]["enabled"], true);
-    }
-
-    #[test]
-    fn legacy_string_views_still_parse() {
-        let caps: GizmoCapabilities =
-            serde_json::from_str(r#"{"views":["schema","nav"],"params":[],"actions":[]}"#).unwrap();
-        assert_eq!(caps.views[0].id, "schema");
-        assert!(caps.views[0].kinds.is_empty());
-        assert!(caps.readouts.is_empty());
     }
 }

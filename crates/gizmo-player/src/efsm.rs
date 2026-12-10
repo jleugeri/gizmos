@@ -1,16 +1,14 @@
-//! Extended-state pieces of the `fsm` engine: numeric variables, structured guards and effects.
+//! Extended-state pieces of the `fsm` engine: numeric variables, structured guards, and what a
+//! state sets.
 //!
 //! Deliberately data-only (no expression language) so configs stay easy to author in Studio
 //! and safe to evaluate:
 //!
 //! ```json
-//! { "var": "count", "op": ">=", "value": 3 }          // guard: compare a variable
-//! { "var": "a", "op": "<", "var2": "b" }              // … or two variables
+//! { "var": "count", "op": ">=", "value": 3 }          // guard: compare a variable …
+//! { "var": "a", "op": "<", "value": "b" }             // … with a number or a variable
 //! { "all": [ … ] }, { "any": [ … ] }, { "not": { … } } // combinators
-//! { "set": "count", "value": 0 }                      // effect: assign
-//! { "add": "count", "value": 1, "max": 5 }            // effect: increment (optionally clamped)
-//! { "toggle": "armed" }                               // effect: 0 ↔ 1
-//! { "set": "a", "from": "b" }                         // effect: copy another variable
+//! "set": { "count": { "op": "+=", "value": 1 } }      // a state's set: = += -= *= /=
 //! ```
 
 use std::collections::BTreeMap;
@@ -137,16 +135,14 @@ pub enum Guard {
     Not {
         not: Box<Guard>,
     },
-    /// `{ var, op, value }` where `value` is a number or a variable name (older configs may use
-    /// `var2`); `op` defaults to `!=` and `value` to 0, so `{ "var": "armed" }` reads "armed is set".
+    /// `{ var, op, value }` where `value` is a number or a variable name; `op` defaults to `!=`
+    /// and `value` to 0, so `{ "var": "armed" }` reads "armed is set".
     Cmp {
         var: String,
         #[serde(default = "default_op")]
         op: CmpOp,
         #[serde(default)]
         value: Operand,
-        #[serde(default)]
-        var2: Option<String>,
     },
 }
 
@@ -156,18 +152,8 @@ impl Guard {
             Guard::All { all } => all.iter().all(|g| g.eval(vars)),
             Guard::Any { any } => any.iter().any(|g| g.eval(vars)),
             Guard::Not { not } => !not.eval(vars),
-            Guard::Cmp {
-                var,
-                op,
-                value,
-                var2,
-            } => {
-                let a = vars.get(var).copied().unwrap_or(0.0);
-                let b = var2
-                    .as_ref()
-                    .map(|v| vars.get(v).copied().unwrap_or(0.0))
-                    .unwrap_or_else(|| value.eval(vars));
-                op.eval(a, b)
+            Guard::Cmp { var, op, value } => {
+                op.eval(vars.get(var).copied().unwrap_or(0.0), value.eval(vars))
             }
         }
     }
@@ -177,13 +163,8 @@ impl Guard {
         match self {
             Guard::All { all } | Guard::Any { any: all } => all.iter().for_each(|g| g.vars(out)),
             Guard::Not { not } => not.vars(out),
-            Guard::Cmp {
-                var, value, var2, ..
-            } => {
+            Guard::Cmp { var, value, .. } => {
                 out.push(var);
-                if let Some(v) = var2 {
-                    out.push(v);
-                }
                 if let Operand::Var(v) = value {
                     out.push(v);
                 }
@@ -192,89 +173,14 @@ impl Guard {
     }
 }
 
+/// One entry of a state's `set`: `{ "op": "=" | "+=" | "-=" | "*=" | "/=", "value": number |
+/// "variable" }` (`op` defaults to `=`).
 #[derive(Clone, Debug, Deserialize)]
-#[serde(untagged)]
-pub enum Effect {
-    Set {
-        set: String,
-        #[serde(default)]
-        value: f32,
-        #[serde(default)]
-        from: Option<String>,
-    },
-    Add {
-        add: String,
-        #[serde(default = "one")]
-        value: f32,
-        #[serde(default)]
-        min: Option<f32>,
-        #[serde(default)]
-        max: Option<f32>,
-    },
-    Toggle {
-        toggle: String,
-    },
-}
-
-fn one() -> f32 {
-    1.0
-}
-
-impl Effect {
-    pub fn apply(&self, vars: &mut Vars) {
-        match self {
-            Effect::Set { set, value, from } => {
-                let v = from
-                    .as_ref()
-                    .map(|f| vars.get(f).copied().unwrap_or(0.0))
-                    .unwrap_or(*value);
-                vars.insert(set.clone(), v);
-            }
-            Effect::Add {
-                add,
-                value,
-                min,
-                max,
-            } => {
-                let mut v = vars.get(add).copied().unwrap_or(0.0) + value;
-                if let Some(lo) = min {
-                    v = v.max(*lo);
-                }
-                if let Some(hi) = max {
-                    v = v.min(*hi);
-                }
-                vars.insert(add.clone(), v);
-            }
-            Effect::Toggle { toggle } => {
-                let v = vars.get(toggle).copied().unwrap_or(0.0);
-                vars.insert(toggle.clone(), if v.abs() > 1e-6 { 0.0 } else { 1.0 });
-            }
-        }
-    }
-
-    pub fn var(&self) -> &str {
-        match self {
-            Effect::Set { set, .. } => set,
-            Effect::Add { add, .. } => add,
-            Effect::Toggle { toggle } => toggle,
-        }
-    }
-}
-
-/// A right-hand side in a state's `set` map: a number, or a string `"1.8"`, `"n"`, `"n + 1"`,
-/// `"n - 0.5"`.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(untagged)]
-pub enum SetValue {
-    Num(f32),
-    /// `{ "op": "=" | "+=" | "-=" | "*=" | "/=", "value": number | "variable" }` (Studio's form).
-    Full {
-        #[serde(default = "assign_op")]
-        op: String,
-        value: Operand,
-    },
-    /// Older string forms: `"n"`, `"n + 1"`, `"+= 1"`.
-    Text(String),
+#[serde(deny_unknown_fields)]
+pub struct SetValue {
+    #[serde(default = "assign_op")]
+    pub op: String,
+    pub value: Operand,
 }
 
 fn assign_op() -> String {
@@ -291,15 +197,14 @@ pub enum SetOp {
     Div,
 }
 
-/// Right-hand side: a number, or a variable (optionally `± k`, the older `"n + 1"` form).
+/// Right-hand side: a number or a variable.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Rhs {
     Const(f32),
-    Var { var: String, offset: f32 },
+    Var(String),
 }
 
-/// Parsed [`SetValue`]: `"= 1.8"`, `"+= 1"`, `"*= gain"`, `"/= 2"`, or (older forms) a bare
-/// number, `"n"`, `"n + 1"`.
+/// Parsed [`SetValue`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetExpr {
     pub op: SetOp,
@@ -308,54 +213,26 @@ pub struct SetExpr {
 
 impl SetExpr {
     pub fn parse(v: &SetValue) -> Result<Self, String> {
-        let text = match v {
-            SetValue::Num(n) => {
-                return Ok(SetExpr {
-                    op: SetOp::Assign,
-                    rhs: Rhs::Const(*n),
-                });
-            }
-            SetValue::Full { op, value } => {
-                let op = match op.trim() {
-                    "=" => SetOp::Assign,
-                    "+=" => SetOp::Add,
-                    "-=" => SetOp::Sub,
-                    "*=" => SetOp::Mul,
-                    "/=" => SetOp::Div,
-                    other => return Err(format!("unknown operator `{other}` (use = += -= *= /=)")),
-                };
-                let rhs = match value {
-                    Operand::Num(n) => Rhs::Const(*n),
-                    Operand::Var(v) => Rhs::Var {
-                        var: v.clone(),
-                        offset: 0.0,
-                    },
-                };
-                return Ok(SetExpr { op, rhs });
-            }
-            SetValue::Text(t) => t.trim(),
+        let op = match v.op.trim() {
+            "=" => SetOp::Assign,
+            "+=" => SetOp::Add,
+            "-=" => SetOp::Sub,
+            "*=" => SetOp::Mul,
+            "/=" => SetOp::Div,
+            other => return Err(format!("unknown operator `{other}` (use = += -= *= /=)")),
         };
-        let (op, rest) = [
-            ("+=", SetOp::Add),
-            ("-=", SetOp::Sub),
-            ("*=", SetOp::Mul),
-            ("/=", SetOp::Div),
-            ("=", SetOp::Assign),
-        ]
-        .iter()
-        .find_map(|(p, op)| text.strip_prefix(p).map(|r| (*op, r.trim())))
-        .unwrap_or((SetOp::Assign, text));
-        Ok(SetExpr {
-            op,
-            rhs: Rhs::parse(rest)?,
-        })
+        let rhs = match &v.value {
+            Operand::Num(n) => Rhs::Const(*n),
+            Operand::Var(v) => Rhs::Var(v.clone()),
+        };
+        Ok(SetExpr { op, rhs })
     }
 
     /// The new value given the current one.
     pub fn apply(&self, cur: f32, vars: &Vars) -> f32 {
         let r = match &self.rhs {
             Rhs::Const(c) => *c,
-            Rhs::Var { var, offset } => vars.get(var).copied().unwrap_or(0.0) + offset,
+            Rhs::Var(var) => vars.get(var).copied().unwrap_or(0.0),
         };
         match self.op {
             SetOp::Assign => r,
@@ -369,51 +246,9 @@ impl SetExpr {
 
     pub fn var(&self) -> Option<&str> {
         match &self.rhs {
-            Rhs::Var { var, .. } => Some(var),
+            Rhs::Var(var) => Some(var),
             Rhs::Const(_) => None,
         }
-    }
-}
-
-impl Rhs {
-    fn parse(text: &str) -> Result<Self, String> {
-        if let Ok(n) = text.parse::<f32>() {
-            return Ok(Rhs::Const(n));
-        }
-        let split = text
-            .char_indices()
-            .skip(1)
-            .find(|(_, c)| *c == '+' || *c == '-')
-            .map(|(i, _)| i);
-        let (name, offset) = match split {
-            Some(i) => {
-                let num: f32 = text[i + 1..]
-                    .trim()
-                    .parse()
-                    .map_err(|_| format!("`{text}`: expected a number or a variable"))?;
-                let sign = if &text[i..i + 1] == "-" { -1.0 } else { 1.0 };
-                (text[..i].trim(), sign * num)
-            }
-            None => (text, 0.0),
-        };
-        if name.is_empty()
-            || name.starts_with(|c: char| c.is_ascii_digit())
-            || !name
-                .chars()
-                .all(|c| c.is_alphanumeric() || "_.:()".contains(c))
-        {
-            return Err(format!("`{text}`: expected a number or a variable"));
-        }
-        Ok(Rhs::Var {
-            var: name.to_string(),
-            offset,
-        })
-    }
-}
-
-pub fn apply_all(effects: &[Effect], vars: &mut Vars) {
-    for e in effects {
-        e.apply(vars);
     }
 }
 
@@ -471,8 +306,6 @@ mod tests {
         let v = vars(&[("n", 3.0), ("m", 5.0), ("armed", 1.0)]);
         let g: Guard = serde_json::from_str(r#"{"var":"n","op":">=","value":3}"#).unwrap();
         assert!(g.eval(&v));
-        let g: Guard = serde_json::from_str(r#"{"var":"n","op":"<","var2":"m"}"#).unwrap();
-        assert!(g.eval(&v));
         let g: Guard = serde_json::from_str(r#"{"var":"n","op":"<","value":"m"}"#).unwrap();
         assert!(g.eval(&v));
         let g: Guard = serde_json::from_str(r#"{"var":"armed"}"#).unwrap();
@@ -485,49 +318,23 @@ mod tests {
     }
 
     #[test]
-    fn effects_update_vars() {
-        let mut v = vars(&[("n", 4.0), ("src", 7.0)]);
-        let effs: Vec<Effect> = serde_json::from_str(
-            r#"[{"add":"n","max":5},{"add":"n","max":5},{"toggle":"t"},{"set":"c","from":"src"},{"set":"z","value":2}]"#,
-        )
-        .unwrap();
-        apply_all(&effs, &mut v);
-        assert_eq!(v["n"], 5.0);
-        assert_eq!(v["t"], 1.0);
-        assert_eq!(v["c"], 7.0);
-        assert_eq!(v["z"], 2.0);
-    }
-
-    #[test]
     fn set_values_parse() {
-        let p = |t: &str| SetExpr::parse(&SetValue::Text(t.into()));
+        let p = |j: &str| SetExpr::parse(&serde_json::from_str::<SetValue>(j).unwrap());
         let c = |op, v| SetExpr {
             op,
             rhs: Rhs::Const(v),
         };
-        let var = |op, n: &str, o| SetExpr {
-            op,
-            rhs: Rhs::Var {
-                var: n.into(),
-                offset: o,
-            },
-        };
-        assert_eq!(p("1.5").unwrap(), c(SetOp::Assign, 1.5));
-        assert_eq!(p("= -2").unwrap(), c(SetOp::Assign, -2.0));
-        assert_eq!(p("+= 1").unwrap(), c(SetOp::Add, 1.0));
-        assert_eq!(p("*= gain").unwrap(), var(SetOp::Mul, "gain", 0.0));
-        assert_eq!(p("n").unwrap(), var(SetOp::Assign, "n", 0.0));
-        assert_eq!(p("n + 1").unwrap(), var(SetOp::Assign, "n", 1.0));
-        assert_eq!(p("v(x)-0.5").unwrap(), var(SetOp::Assign, "v(x)", -0.5));
-        assert!(p("n * 2").is_err());
-        assert!(p("").is_err());
-        assert!(p("+= ").is_err());
-        let full: SetValue = serde_json::from_str(r#"{"op":"*=","value":"gain"}"#).unwrap();
-        assert_eq!(SetExpr::parse(&full).unwrap(), var(SetOp::Mul, "gain", 0.0));
-        let full: SetValue = serde_json::from_str(r#"{"op":"-=","value":0.5}"#).unwrap();
-        assert_eq!(SetExpr::parse(&full).unwrap(), c(SetOp::Sub, 0.5));
-        let bad: SetValue = serde_json::from_str(r#"{"op":"%=","value":1}"#).unwrap();
-        assert!(SetExpr::parse(&bad).is_err());
+        assert_eq!(p(r#"{"value":1.5}"#).unwrap(), c(SetOp::Assign, 1.5));
+        assert_eq!(p(r#"{"op":"-=","value":0.5}"#).unwrap(), c(SetOp::Sub, 0.5));
+        assert_eq!(
+            p(r#"{"op":"*=","value":"gain"}"#).unwrap(),
+            SetExpr {
+                op: SetOp::Mul,
+                rhs: Rhs::Var("gain".into())
+            }
+        );
+        assert!(p(r#"{"op":"%=","value":1}"#).is_err());
+        assert!(serde_json::from_str::<SetValue>("1.5").is_err());
         let v = Vars::new();
         assert_eq!(c(SetOp::Div, 0.0).apply(3.0, &v), 3.0);
         assert_eq!(c(SetOp::Mul, 2.0).apply(3.0, &v), 6.0);

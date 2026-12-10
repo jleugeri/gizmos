@@ -7,7 +7,7 @@ instance of one, fill in its blocks with Studio's editors, and download the resu
 that is both a project and a publishable bundle. How packages, blocks and editors fit together:
 [packages.md](packages.md).
 
-Studio's layout: **+ New** makes an instance of a package (from its demo). The main pane has
+Studio's layout: Studio starts with no instances: **+ New instance** makes one, empty or from the package's example. The main pane has
 **Preview** plus a tab for each big block (a drawing, a state machine, a schematic); the sidebar
 has a box for each small one (settings, the control bar, a recording) and the problem list. Each
 block has an editor dropdown: Studio's own editors, the ones the package suggests by URL, and a
@@ -74,13 +74,13 @@ A state is four things:
 }
 ```
 
-- **`set`**: what the state sets, by name: `{ "op", "value" }` with `op` one of `= += -= *= /=` and `value` a number or a variable name. Studio shows each as a row (key or variable, operator, value) and only accepts a number or a declared variable. A bare number means `=`; older string forms (`"n"`, `"n + 1"`, `"+= 1"`) are still read.
+- **`set`**: what the state sets, by name: `{ "op", "value" }` with `op` one of `= += -= *= /=` (default `=`) and `value` a number or a variable name. This is the only way a machine changes anything; transitions only choose the next state. Studio shows each entry as a row (key or variable, operator, value) and only accepts a number or a declared variable.
   - *Picture keys* (any name that is not a declared variable, e.g. the keyframe key `v(x)`): `= number` slides there over `transition_s`; `= variable` makes the key follow it live while in this state; `+=` etc. compute a new target from the current picture on entry and slide there.
   - *Variables*: assigned once when the state is entered. All values are read from before entry, so `"n": { "op": "+=", "value": 1 }` counts visits. Dividing by zero leaves the value unchanged.
 - **`vars`**: memory that survives state changes, as a start value or `{ value, label, unit, readout }`. Each is shown as a number in the control bar unless `readout` is `false`, and `{n}` in a caption inserts it (`{{`/`}}` for literal braces).
-- **Transitions** (one table in Studio, three JSON fields): `transitions` for events (an event id maps to one transition or a list tried in order), `after` for a delay in seconds, `always` for "as soon as the condition holds" (re-checked after every event, at most 16 in a row). Each event becomes an action in the gizmo's capabilities; its button text comes from the control bar (default: the id humanized, `raise_x` → "Raise x"). In Studio the Event column lists the gizmo's actions plus "after (s)", "as soon as" and "New event…". Each transition may have a `guard`: `{ "var", "op", "value" }` with `op` one of `== != < <= > >=` (default `!= 0`) and `value` a number or a variable name (older configs: `var2`), combined with `{ "all": [...] }`, `{ "any": [...] }`, `{ "not": {...} }`. Studio's If column parses text like `n >= max && armed` and rejects undeclared variables. A button whose transitions all fail their guard is disabled. A transition without `to` stays in the state.
+- **Transitions** (one table in Studio, three JSON fields): `transitions` for events (an event id maps to one transition or a list tried in order), `after` for a delay in seconds, `always` for "as soon as the condition holds" (re-checked after every event, at most 16 in a row). Each event becomes an action in the gizmo's capabilities; its button text comes from the control bar (default: the id humanized, `raise_x` → "Raise x"). In Studio the Event column lists the gizmo's actions plus "after (s)", "as soon as" and "New event…". Each transition may have a `guard`: `{ "var", "op", "value" }` with `op` one of `== != < <= > >=` (default `!= 0`) and `value` a number or a variable name combined with `{ "all": [...] }`, `{ "any": [...] }`, `{ "not": {...} }`. Studio's If column parses text like `n >= max && armed` and rejects undeclared variables. A button whose transitions all fail their guard is disabled. A transition without `to` stays: the state is entered again, so its `set` runs again (a counter that counts presses).
 - **Reset** returns to `initial` with start values and enters it again.
-- **Step slider**: `"sequence": ["s1", "s2", …]` adds a Step slider and "Step k / n" readout for walkthroughs; **Start a linear walkthrough** in Studio creates states chained by `next_step` / `prev_step`. The old `"steps": [...]` shorthand and the `stepper` id still load in pages, and Studio converts them.
+- **Step slider**: `"sequence": ["s1", "s2", …]` adds a Step slider and "Step k / n" readout for walkthroughs; **Start a linear walkthrough** in Studio creates states chained by `next_step` / `prev_step`.
 - **Go to state**: every graph with more than one state offers a `state` parameter (a choice; the value is the state's index in id order) that jumps straight there, keeping variables and setting nothing. It is listed in capabilities, so it can go in a custom control bar, but has `"auto_nav": false`, so automatic bars leave it out. Studio's state selection uses it, and in Studio the param's row under **Initial values** edits the config's `initial` instead.
 
 ---
@@ -93,7 +93,6 @@ Scrub and play back SPICE/CSV waveforms next to an animated schematic.
    **Recording** box; the import settings (signals, renames, time unit, point budget, edge
    markers) say how it becomes the trace (`/trace`, kept channels, renames, time window and unit, point budget, markers), which
    is regenerated whenever either changes.
-   Offline, `gizmo convert-trace sim.raw -o run.trace.json --time-unit ns` does the same.
 2. Pause frames are the trace's markers (`label`, `t`, `caption`); they show as dashed lines on
    the `activity` timeline. **Edit a copy** on the trace makes it a held value you can edit.
 3. The player settings box (`/engine`) sets speed, the mode (loop, once, or stop at each
@@ -105,8 +104,8 @@ Scrub and play back SPICE/CSV waveforms next to an animated schematic.
 ## 4. A gizmo of your own
 
 A gizmo with an engine of its own is a Rust crate with a package (see
-[packages.md](packages.md), "A gizmo's repository"); `gizmo init --example <name>` starts from one
-of gizmos' examples. `gizmo dev` serves its instances live while you work; `gizmo bundle` writes
+[packages.md](packages.md), "A gizmo's repository"); a copy of one of gizmos' examples
+(`examples/<name>/`, its gizmos dependencies by git) is a good start. `gizmo dev` serves its instances live while you work; `gizmo bundle` writes
 the `.tar`. To edit its instances in Studio, upload the package (**Packages…** → a wasm-pack
 folder as `.tar`, or the URL its CI publishes), or add it to a Studio's crate (as
 [gizmo-studio](https://github.com/jleugeri/gizmo-studio) does).

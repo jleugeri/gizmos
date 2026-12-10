@@ -62,6 +62,8 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 .ps-status.err { color: var(--ps-err); }
 .ps-dialog { border: 1px solid var(--ps-bd); border-radius: 8px; min-width: 420px; }
 .ps-dialog label { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
+.ps-dialog label:has(> input[type=radio]) { flex-direction: row; align-items: center; gap: 6px; margin: 4px 0; }
+.ps-dialog label[hidden] { display: none; }
 .ps-dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; }
 .ps-pkg { padding: 4px 0; border-bottom: 1px solid var(--ps-bd); font-size: 13px; }
 .ps-files li { display: flex; gap: 6px; align-items: center; font-size: 12px; }

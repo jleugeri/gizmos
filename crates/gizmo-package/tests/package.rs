@@ -186,7 +186,8 @@ fn manifest_describes_blocks_adaptors_and_views() {
 #[test]
 fn blank_instance_has_defaults_and_names_what_is_missing() {
     let p = package();
-    let inst = p.demo().unwrap();
+    assert!(p.demo().is_none(), "no example");
+    let inst = p.blank();
     assert_eq!(inst.get("/engine/speed"), Some(&json!(1.0)));
     assert_eq!(inst.package(), Some(("toy", "0.1.0")));
     let at: Vec<String> = p.validate(&inst).into_iter().map(|i| i.at).collect();
@@ -289,7 +290,7 @@ fn packages_answer_in_json() {
     );
     let iface: Interface = serde_json::from_str(&ps.interface_json("toy", &inst).unwrap()).unwrap();
     assert_eq!(iface.inputs.len(), 2);
-    assert!(ps.demo_json("toy").unwrap().contains("toy@0.1.0"));
+    assert!(ps.demo_json("toy").is_none(), "the toy has no example");
     assert_eq!(ps.for_instance(&inst).unwrap().manifest().id, "toy");
 }
 

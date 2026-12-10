@@ -158,15 +158,12 @@ pub fn state_machine(p: Package) -> Package {
 /// A new machine: two states and a button between them.
 fn fsm_starter() -> serde_json::Value {
     json!({
-        "initial": "idle",
-        "states": {
-            "idle": { "label": "Idle", "transitions": { "go": { "to": "active" } } },
-            "active": { "label": "Active", "transitions": { "stop": { "to": "idle" } } }
-        }
+        "initial": "start",
+        "states": { "start": { "label": "Start" } }
     })
 }
 
-/// `fsm`'s demo: a traffic light with a crosswalk button (a circuit is `circuit-fsm`'s). Shows a
+/// `fsm`'s demo: a traffic light with a crosswalk button. Shows a
 /// button event (the request), timed transitions (the cycle) and the keys each state sets.
 fn fsm_demo() -> serde_json::Value {
     let lights = |red: f32, yellow: f32, green: f32, walk: f32| {
@@ -249,28 +246,6 @@ fn traffic_light() -> serde_json::Value {
                 ]
             }
         }
-    })
-}
-
-/// A machine for a CMOS inverter's drawing (SPICE keys): raise and lower `v(x)`.
-pub fn inverter_machine() -> serde_json::Value {
-    json!({
-            "initial": "low",
-            "transition_s": 0.3,
-            "states": {
-                "low": {
-                    "label": "Input low",
-                    "caption": "x is low, so y is pulled high.",
-                    "set": { "v(x)": { "op": "=", "value": 0 } },
-                    "transitions": { "raise_x": { "to": "high" } }
-                },
-                "high": {
-                    "label": "Input high",
-                    "caption": "x is high, so y is pulled low.",
-                    "set": { "v(x)": { "op": "=", "value": 1 } },
-                    "transitions": { "lower_x": { "to": "low" } }
-                }
-            }
     })
 }
 

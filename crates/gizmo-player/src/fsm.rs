@@ -6,9 +6,7 @@ use gizmo_core::{
 use gizmo_keyframes::{KeyframeView, State};
 use serde::{Deserialize, Serialize};
 
-use crate::efsm::{
-    Effect, Guard, Rhs, SetExpr, SetOp, SetValue, VarDef, Vars, apply_all, interpolate,
-};
+use crate::efsm::{Guard, Rhs, SetExpr, SetOp, SetValue, VarDef, Vars, interpolate};
 use crate::{advance_phase_keys, build_keyframe_state};
 
 /// Bound on chained eventless (`always`) transitions per event.
@@ -22,18 +20,9 @@ fn default_two() -> f32 {
     2.0
 }
 
+/// One transition. Without `to` it stays: the state is entered again, so its `set` runs again.
 #[derive(Clone, Debug, Deserialize)]
-pub struct StepDef {
-    pub id: String,
-    pub label: String,
-    #[serde(default)]
-    pub caption: String,
-    #[serde(default)]
-    pub values: BTreeMap<String, f32>,
-}
-
-/// One transition. `to` absent = internal transition (effects only, no exit/entry).
-#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TransitionDef {
     #[serde(default)]
     pub label: Option<String>,
@@ -42,25 +31,12 @@ pub struct TransitionDef {
     /// Taken only when the guard holds (see [`Guard`]).
     #[serde(default)]
     pub guard: Option<Guard>,
-    /// Run between the source's `on_exit` and the target's `on_enter`.
-    #[serde(default, alias = "do")]
-    pub effects: Vec<Effect>,
     /// For `after` transitions: seconds spent in the state before it fires.
     #[serde(default)]
     pub delay_s: f32,
 }
 
 impl TransitionDef {
-    pub fn goto(label: &str, to: &str) -> Self {
-        Self {
-            label: Some(label.to_string()),
-            to: Some(to.to_string()),
-            guard: None,
-            effects: Vec::new(),
-            delay_s: 0.0,
-        }
-    }
-
     fn allowed(&self, vars: &Vars) -> bool {
         self.guard.as_ref().is_none_or(|g| g.eval(vars))
     }
@@ -84,18 +60,13 @@ impl TransitionSpec {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FsmStateDef {
     pub label: String,
     #[serde(default)]
     pub caption: String,
     #[serde(default)]
-    pub values: BTreeMap<String, f32>,
-    #[serde(default)]
     pub transitions: BTreeMap<String, TransitionSpec>,
-    #[serde(default)]
-    pub on_enter: Vec<Effect>,
-    #[serde(default)]
-    pub on_exit: Vec<Effect>,
     /// Timed transitions (`delay_s` after entering; each fires at most once per visit).
     #[serde(default)]
     pub after: Vec<TransitionDef>,
@@ -104,9 +75,13 @@ pub struct FsmStateDef {
     pub always: Vec<TransitionDef>,
     /// What this state sets, by name: picture keys (anything that is not a declared variable)
     /// slide to numbers or follow a variable live; variables are assigned once on entry, all
-    /// right-hand sides read before any is written (so `"n": "n + 1"` counts visits).
+    /// right-hand sides read before any is written (so `"n": { "op": "+=", "value": 1 }` counts
+    /// visits).
     #[serde(default)]
     pub set: BTreeMap<String, SetValue>,
+    /// The picture values `set` gives as numbers.
+    #[serde(skip)]
+    values: BTreeMap<String, f32>,
     #[serde(skip)]
     assign: Vec<(String, SetExpr)>,
     #[serde(skip)]
@@ -116,23 +91,6 @@ pub struct FsmStateDef {
 }
 
 impl FsmStateDef {
-    fn simple(label: String, caption: String, values: BTreeMap<String, f32>) -> Self {
-        Self {
-            label,
-            caption,
-            values,
-            transitions: BTreeMap::new(),
-            on_enter: Vec::new(),
-            on_exit: Vec::new(),
-            after: Vec::new(),
-            always: Vec::new(),
-            set: BTreeMap::new(),
-            assign: Vec::new(),
-            bound: Vec::new(),
-            relative: Vec::new(),
-        }
-    }
-
     /// Split `set` into picture values, live picture bindings and variable assignments.
     fn compile_set(&mut self, sid: &str, vars: &BTreeMap<String, VarDef>) -> Result<(), String> {
         self.assign.clear();
@@ -165,41 +123,25 @@ impl FsmStateDef {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(untagged)]
-enum FsmConfigRaw {
-    Graph {
-        initial: String,
-        states: BTreeMap<String, FsmStateDef>,
-        #[serde(default)]
-        vars: BTreeMap<String, VarDef>,
-        /// Optional ordered walk through (some) states: enables the `step` param (jump slider)
-        /// and the "Step k / n" readout, as for linear `steps` configs.
-        #[serde(default)]
-        sequence: Vec<String>,
-        #[serde(default)]
-        action_order: Vec<String>,
-        #[serde(default = "default_transition")]
-        transition_s: f32,
-        #[serde(default = "default_two")]
-        phase_speed: f32,
-        #[serde(default)]
-        params: Option<Vec<String>>,
-        #[serde(default)]
-        actions: Option<Vec<String>>,
-    },
-    Linear {
-        steps: Vec<StepDef>,
-        #[serde(default)]
-        wrap: bool,
-        #[serde(default = "default_transition")]
-        transition_s: f32,
-        #[serde(default = "default_two")]
-        phase_speed: f32,
-        #[serde(default)]
-        params: Option<Vec<String>>,
-        #[serde(default)]
-        actions: Option<Vec<String>>,
-    },
+struct FsmConfig {
+    initial: String,
+    states: BTreeMap<String, FsmStateDef>,
+    #[serde(default)]
+    vars: BTreeMap<String, VarDef>,
+    /// Optional ordered walk through (some) states: enables the `step` param (jump slider)
+    /// and the "Step k / n" readout.
+    #[serde(default)]
+    sequence: Vec<String>,
+    #[serde(default)]
+    action_order: Vec<String>,
+    #[serde(default = "default_transition")]
+    transition_s: f32,
+    #[serde(default = "default_two")]
+    phase_speed: f32,
+    #[serde(default)]
+    params: Option<Vec<String>>,
+    #[serde(default)]
+    actions: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -229,10 +171,9 @@ fn humanize(id: &str) -> String {
     }
 }
 
-/// Finite-state machine and step-by-step keyframe walkthrough gizmo.
-/// Accepts either an explicit state graph (`states` + `initial`) or linear `steps` shorthand.
-/// Graphs may be *extended*: numeric `vars`, guarded transitions, `on_enter` / `on_exit` effects,
-/// timed (`after`) and eventless (`always`) transitions (see [`crate::efsm`]).
+/// Finite-state machine gizmo (walkthroughs are machines with a `sequence`): states set picture
+/// keys and numeric `vars`; transitions are events, timed (`after`) or eventless (`always`),
+/// optionally guarded (see [`crate::efsm`]).
 pub struct FsmGizmo {
     var_defs: BTreeMap<String, VarDef>,
     vars: Vars,
@@ -361,8 +302,7 @@ impl FsmGizmo {
             .find(|t| t.allowed(&self.vars))
     }
 
-    /// Take a transition: source `on_exit`, transition effects, then enter the target
-    /// (internal transitions without `to` only run their effects), then settle any
+    /// Take a transition (into its target, or into the same state again), then settle any
     /// eventless transitions the new variables or state enable.
     fn take(&mut self, tr: TransitionDef) {
         self.take_one(tr);
@@ -370,21 +310,11 @@ impl FsmGizmo {
     }
 
     fn take_one(&mut self, tr: TransitionDef) {
-        match tr.to.as_deref().filter(|to| self.states.contains_key(*to)) {
-            Some(to) => {
-                if let Some(exit) = self
-                    .states
-                    .get(&self.current_state)
-                    .map(|s| s.on_exit.clone())
-                {
-                    apply_all(&exit, &mut self.vars);
-                }
-                apply_all(&tr.effects, &mut self.vars);
-                let to = to.to_string();
-                self.enter(&to);
-            }
-            None => apply_all(&tr.effects, &mut self.vars),
-        }
+        let to = tr
+            .to
+            .filter(|to| self.states.contains_key(to))
+            .unwrap_or_else(|| self.current_state.clone());
+        self.enter(&to);
         self.last_nav_json = None;
     }
 
@@ -404,7 +334,7 @@ impl FsmGizmo {
         }
     }
 
-    /// Enter a state: start the value tween and run `on_enter`.
+    /// Enter a state: start the value tween and apply its `set`.
     fn enter(&mut self, id: &str) {
         let before = self.picture();
         self.go_to_state(id);
@@ -413,7 +343,6 @@ impl FsmGizmo {
         let Some(st) = self.states.get(id) else {
             return;
         };
-        let on_enter = st.on_enter.clone();
         // Every right-hand side reads the values from before entry.
         let vars0 = self.vars.clone();
         let new_vars: Vec<(String, f32)> = st
@@ -436,7 +365,6 @@ impl FsmGizmo {
                 )
             })
             .collect();
-        apply_all(&on_enter, &mut self.vars);
         self.vars.extend(new_vars);
         if !rel.is_empty() {
             // Relative picture changes slide from the picture as it was.
@@ -615,134 +543,76 @@ impl FsmGizmo {
 
 impl Gizmo for FsmGizmo {
     fn load_config(&mut self, json: &str) -> Result<(), String> {
-        let raw: FsmConfigRaw =
-            serde_json::from_str(json).map_err(|e| format!("Invalid FSM/stepper config: {e}"))?;
-        match raw {
-            FsmConfigRaw::Graph {
-                initial,
-                mut states,
-                vars,
-                sequence,
-                action_order,
-                transition_s,
-                phase_speed,
-                params,
-                actions,
-            } => {
-                if !states.contains_key(&initial) {
-                    return Err(format!("FSM initial state `{initial}` not found in states"));
-                }
-                for (sid, st) in states.iter_mut() {
-                    st.compile_set(sid, &vars)?;
-                }
-                let mut seen = BTreeSet::new();
-                let mut catalog = Vec::new();
-                let mut labels: BTreeMap<String, String> = BTreeMap::new();
-                for (sid, st) in &states {
-                    for (act_id, spec) in &st.transitions {
-                        labels.entry(act_id.clone()).or_insert_with(|| {
-                            spec.candidates()
-                                .iter()
-                                .find_map(|t| t.label.clone())
-                                .unwrap_or_else(|| humanize(act_id))
-                        });
-                    }
-                    for tr in st
-                        .transitions
-                        .values()
-                        .flat_map(|s| s.candidates())
-                        .chain(&st.after)
-                        .chain(&st.always)
-                    {
-                        if let Some(to) = &tr.to
-                            && !states.contains_key(to)
-                        {
-                            return Err(format!(
-                                "FSM state `{sid}`: transition to unknown state `{to}`"
-                            ));
-                        }
-                    }
-                }
-                if let Some(bad) = sequence.iter().find(|id| !states.contains_key(*id)) {
-                    return Err(format!("FSM sequence names unknown state `{bad}`"));
-                }
-                for act_id in action_order {
-                    if let Some(lbl) = labels.get(&act_id)
-                        && seen.insert(act_id.clone())
-                    {
-                        catalog.push((act_id, lbl.clone()));
-                    }
-                }
-                for (act_id, lbl) in labels {
-                    if seen.insert(act_id.clone()) {
-                        catalog.push((act_id, lbl));
-                    }
-                }
-                self.initial_state = initial.clone();
-                self.current_state = initial;
-                self.states = states;
-                self.var_defs = vars;
-                self.step_ids = sequence;
-                self.action_catalog = catalog;
-                self.transition_s = transition_s.max(0.0);
-                self.phase_speed = phase_speed;
-                self.allowed_params = params;
-                self.allowed_actions = actions;
+        let FsmConfig {
+            initial,
+            mut states,
+            vars,
+            sequence,
+            action_order,
+            transition_s,
+            phase_speed,
+            params,
+            actions,
+        } = serde_json::from_str(json).map_err(|e| format!("Invalid FSM config: {e}"))?;
+        if !states.contains_key(&initial) {
+            return Err(format!("FSM initial state `{initial}` not found in states"));
+        }
+        for (sid, st) in states.iter_mut() {
+            st.compile_set(sid, &vars)?;
+        }
+        let mut seen = BTreeSet::new();
+        let mut catalog = Vec::new();
+        let mut labels: BTreeMap<String, String> = BTreeMap::new();
+        for (sid, st) in &states {
+            for (act_id, spec) in &st.transitions {
+                labels.entry(act_id.clone()).or_insert_with(|| {
+                    spec.candidates()
+                        .iter()
+                        .find_map(|t| t.label.clone())
+                        .unwrap_or_else(|| humanize(act_id))
+                });
             }
-            FsmConfigRaw::Linear {
-                steps,
-                wrap,
-                transition_s,
-                phase_speed,
-                params,
-                actions,
-            } => {
-                if steps.is_empty() {
-                    return Err("Stepper config requires at least one step".to_string());
+            for tr in st
+                .transitions
+                .values()
+                .flat_map(|s| s.candidates())
+                .chain(&st.after)
+                .chain(&st.always)
+            {
+                if let Some(to) = &tr.to
+                    && !states.contains_key(to)
+                {
+                    return Err(format!(
+                        "FSM state `{sid}`: transition to unknown state `{to}`"
+                    ));
                 }
-                let n = steps.len();
-                let mut states = BTreeMap::new();
-                let mut step_ids = Vec::with_capacity(n);
-                for (i, step) in steps.iter().enumerate() {
-                    let mut transitions = BTreeMap::new();
-                    if i > 0 || wrap {
-                        let prev = if i > 0 { i - 1 } else { n - 1 };
-                        transitions.insert(
-                            "prev_step".into(),
-                            TransitionSpec::One(TransitionDef::goto("Prev", &steps[prev].id)),
-                        );
-                    }
-                    if i + 1 < n || wrap {
-                        let next = if i + 1 < n { i + 1 } else { 0 };
-                        transitions.insert(
-                            "next_step".into(),
-                            TransitionSpec::One(TransitionDef::goto("Next", &steps[next].id)),
-                        );
-                    }
-                    step_ids.push(step.id.clone());
-                    let mut st = FsmStateDef::simple(
-                        step.label.clone(),
-                        step.caption.clone(),
-                        step.values.clone(),
-                    );
-                    st.transitions = transitions;
-                    states.insert(step.id.clone(), st);
-                }
-                self.initial_state = step_ids[0].clone();
-                self.current_state = step_ids[0].clone();
-                self.states = states;
-                self.var_defs = BTreeMap::new();
-                self.step_ids = step_ids;
-                self.action_catalog = vec![
-                    ("prev_step".into(), "Prev".into()),
-                    ("next_step".into(), "Next".into()),
-                ];
-                self.transition_s = transition_s.max(0.0);
-                self.phase_speed = phase_speed;
-                self.allowed_params = params;
-                self.allowed_actions = actions;
             }
         }
+        if let Some(bad) = sequence.iter().find(|id| !states.contains_key(*id)) {
+            return Err(format!("FSM sequence names unknown state `{bad}`"));
+        }
+        for act_id in action_order {
+            if let Some(lbl) = labels.get(&act_id)
+                && seen.insert(act_id.clone())
+            {
+                catalog.push((act_id, lbl.clone()));
+            }
+        }
+        for (act_id, lbl) in labels {
+            if seen.insert(act_id.clone()) {
+                catalog.push((act_id, lbl));
+            }
+        }
+        self.initial_state = initial.clone();
+        self.current_state = initial;
+        self.states = states;
+        self.var_defs = vars;
+        self.step_ids = sequence;
+        self.action_catalog = catalog;
+        self.transition_s = transition_s.max(0.0);
+        self.phase_speed = phase_speed;
+        self.allowed_params = params;
+        self.allowed_actions = actions;
         self.current_values = self
             .states
             .get(&self.current_state)
@@ -887,12 +757,18 @@ impl Gizmo for FsmGizmo {
 mod tests {
     use super::*;
 
-    const LINEAR_CFG: &str = r#"{
+    /// A walkthrough: Prev/Next along a sequence.
+    const WALK_CFG: &str = r#"{
+        "initial": "idle",
         "transition_s": 0.5,
-        "steps": [
-            { "id": "idle", "label": "Idle", "caption": "Waiting", "values": { "syn_a1": 0.0 } },
-            { "id": "fire", "label": "Fire", "caption": "Active",  "values": { "syn_a1": 1.0 } }
-        ]
+        "sequence": ["idle", "fire"],
+        "action_order": ["prev_step", "next_step"],
+        "states": {
+            "idle": { "label": "Idle", "caption": "Waiting", "set": { "syn_a1": { "value": 0 } },
+                      "transitions": { "next_step": { "label": "Next", "to": "fire" } } },
+            "fire": { "label": "Fire", "caption": "Active", "set": { "syn_a1": { "value": 1 } },
+                      "transitions": { "prev_step": { "label": "Prev", "to": "idle" } } }
+        }
     }"#;
 
     const GRAPH_CFG: &str = r#"{
@@ -903,7 +779,7 @@ mod tests {
             "idle": {
                 "label": "Idle",
                 "caption": "Send A first",
-                "values": { "syn_a1": 0.0 },
+                "set": { "syn_a1": { "value": 0.0 } },
                 "transitions": {
                     "trig_a": { "label": "Pulse A", "to": "primed" }
                 }
@@ -911,7 +787,7 @@ mod tests {
             "primed": {
                 "label": "Primed",
                 "caption": "Now send B",
-                "values": { "syn_a1": 1.0 },
+                "set": { "syn_a1": { "value": 1.0 } },
                 "transitions": {
                     "trig_b": { "label": "Pulse B", "to": "fired" }
                 }
@@ -919,7 +795,7 @@ mod tests {
             "fired": {
                 "label": "Fired",
                 "caption": "Sequence detected",
-                "values": { "syn_a1": 1.0 },
+                "set": { "syn_a1": { "value": 1.0 } },
                 "transitions": {}
             }
         }
@@ -936,9 +812,9 @@ mod tests {
     }"#;
 
     #[test]
-    fn linear_steps_shorthand_tweens_and_reports_enabled_bounds() {
+    fn walkthrough_tweens_and_reports_enabled_bounds() {
         let mut g = FsmGizmo::new();
-        g.load_config(LINEAR_CFG).unwrap();
+        g.load_config(WALK_CFG).unwrap();
         g.configure_view("schema", SAMPLE_KF).unwrap();
 
         g.action("next_step");
@@ -982,6 +858,7 @@ mod tests {
         assert_eq!(a1[1]["enabled"], true); // trig_b
     }
 
+    /// Counting with variables: entering `count` adds a pulse; eventless transitions route on.
     const EFSM_CFG: &str = r#"{
         "initial": "idle",
         "transition_s": 0.0,
@@ -990,20 +867,31 @@ mod tests {
             "idle": {
                 "label": "Charging",
                 "caption": "{n} of {need} pulses",
-                "always": [ { "guard": { "var": "n", "op": ">=", "var2": "need" }, "to": "fired" } ],
                 "transitions": {
-                    "pulse": { "label": "Pulse", "do": [ { "add": "n" } ] },
-                    "drain": [
-                        { "label": "Drain", "guard": { "var": "n", "op": ">", "value": 0 }, "do": [ { "add": "n", "value": -1 } ] }
-                    ]
+                    "pulse": { "label": "Pulse", "to": "count" },
+                    "drain": [ { "label": "Drain", "guard": { "var": "n", "op": ">", "value": 0 }, "to": "drain" } ]
                 }
+            },
+            "count": {
+                "label": "Counting",
+                "set": { "n": { "op": "+=", "value": 1 } },
+                "always": [ { "guard": { "var": "n", "op": ">=", "value": "need" }, "to": "fired" }, { "to": "idle" } ]
+            },
+            "drain": {
+                "label": "Draining",
+                "set": { "n": { "op": "-=", "value": 1 } },
+                "always": [ { "to": "idle" } ]
             },
             "fired": {
                 "label": "Fired",
                 "caption": "Spike!",
-                "on_enter": [ { "set": "lit", "value": 1 } ],
-                "on_exit": [ { "set": "lit", "value": 0 }, { "set": "n", "value": 0 } ],
-                "after": [ { "delay_s": 0.5, "to": "idle" } ]
+                "set": { "lit": { "value": 1 } },
+                "after": [ { "delay_s": 0.5, "to": "cool" } ]
+            },
+            "cool": {
+                "label": "Cooling",
+                "set": { "lit": { "value": 0 }, "n": { "value": 0 } },
+                "always": [ { "to": "idle" } ]
             }
         }
     }"#;
@@ -1023,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn extended_fsm_guards_effects_timers_and_entry_exit() {
+    fn extended_fsm_guards_sets_timers_and_eventless_routing() {
         let mut g = FsmGizmo::new();
         g.load_config(EFSM_CFG).unwrap();
 
@@ -1042,7 +930,7 @@ mod tests {
         g.action("pulse");
         g.action("pulse");
         let n2 = nav(&mut g);
-        assert_eq!(n2["state_id"], "idle", "internal transitions stay put");
+        assert_eq!(n2["state_id"], "idle", "counting routes back");
         assert_eq!(n2["caption"], "2 of 3 pulses");
         assert!(action_enabled(&n2, "drain"));
         g.action("drain");
@@ -1053,9 +941,9 @@ mod tests {
         g.action("pulse");
         let nf = nav(&mut g);
         assert_eq!(nf["state_id"], "fired");
-        assert_eq!(nf["readouts"]["lit"], 1.0, "on_enter ran");
+        assert_eq!(nf["readouts"]["lit"], 1.0, "fired set lit");
 
-        // The timed transition returns to idle; on_exit clears the counter and the light.
+        // The timed transition cools down: the counter and the light are cleared.
         g.step(0.3);
         assert_eq!(nav(&mut g)["state_id"], "fired");
         g.step(0.3);
@@ -1075,7 +963,9 @@ mod tests {
         let mut g = FsmGizmo::new();
         g.load_config(
             r#"{"initial":"s","transition_s":0,"vars":{"lit":0},
-                "states":{"s":{"label":"S","set":{"syn_a1":"lit"},"transitions":{"on":{"do":[{"toggle":"lit"}]}}}}}"#,
+                "states":{
+                "s":{"label":"S","set":{"syn_a1":{"value":"lit"}},"transitions":{"on":{"to":"t"}}},
+                "t":{"label":"T","set":{"lit":{"value":1},"syn_a1":{"value":"lit"}}}}}"#,
         )
         .unwrap();
         g.configure_view("schema", SAMPLE_KF).unwrap();
@@ -1125,7 +1015,7 @@ mod tests {
         g.load_config(
             r#"{"initial":"a","transition_s":0,"vars":{"n":0},"states":{
                 "a":{"label":"A","transitions":{"go":{"to":"b"}}},
-                "b":{"label":"B","on_enter":[{"add":"n"}],"always":[{"to":"a","guard":{"var":"n","op":">=","value":5}}]}}}"#,
+                "b":{"label":"B","set":{"n":{"op":"+=","value":1}},"always":[{"to":"a","guard":{"var":"n","op":">=","value":5}}]}}}"#,
         )
         .unwrap();
         g.set_ui_value("state", 1.0);
@@ -1146,8 +1036,8 @@ mod tests {
         let mut g = FsmGizmo::new();
         g.load_config(
             r#"{"initial":"idle","transition_s":0,"vars":{"n":0,"m":5},"states":{
-                "idle":{"label":"Idle","set":{"a":0},"transitions":{"pulse":{"to":"hit"}}},
-                "hit":{"label":"Hit","set":{"a":1.5,"n":"n + 1","m":"n"},"transitions":{"back":{"to":"idle"}}}}}"#,
+                "idle":{"label":"Idle","set":{"a":{"value":0}},"transitions":{"pulse":{"to":"hit"}}},
+                "hit":{"label":"Hit","set":{"a":{"value":1.5},"n":{"op":"+=","value":1},"m":{"value":"n"}},"transitions":{"back":{"to":"idle"}}}}}"#,
         )
         .unwrap();
         g.action("pulse");
@@ -1161,7 +1051,9 @@ mod tests {
         g.action("pulse");
         assert_eq!(g.vars["n"], 2.0);
         let err = g
-            .load_config(r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":"zz + 1"}}}}"#)
+            .load_config(
+                r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":{"value":"zz"}}}}}"#,
+            )
             .unwrap_err();
         assert!(err.contains("zz"), "{err}");
     }
@@ -1171,7 +1063,7 @@ mod tests {
         let mut g = FsmGizmo::new();
         g.load_config(
             r#"{"initial":"a","transition_s":0,"vars":{"n":1,"k":3},"states":{
-                "a":{"label":"A","set":{"p":1},"transitions":{"go":{"to":"b"}}},
+                "a":{"label":"A","set":{"p":{"value":1}},"transitions":{"go":{"to":"b"}}},
                 "b":{"label":"B","set":{"n":{"op":"*=","value":"k"},"p":{"op":"+=","value":0.5},"q":{"op":"=","value":"n"}},"transitions":{"go_back":{"to":"a"}}}}}"#,
         )
         .unwrap();
@@ -1182,5 +1074,27 @@ mod tests {
         let caps = g.build_capabilities();
         let back = caps.actions.iter().find(|a| a.id == "go_back").unwrap();
         assert_eq!(back.label, "Go back");
+    }
+
+    #[test]
+    fn staying_enters_the_state_again_and_old_forms_are_refused() {
+        let mut g = FsmGizmo::new();
+        g.load_config(
+            r#"{"initial":"a","transition_s":0,"vars":{"n":0},"states":{
+                "a":{"label":"A","set":{"n":{"op":"+=","value":1}},"transitions":{"again":{}}}}}"#,
+        )
+        .unwrap();
+        g.action("again");
+        g.action("again");
+        assert_eq!(g.vars["n"], 3.0);
+        for old in [
+            r#"{"steps":[{"id":"a","label":"A"}]}"#,
+            r#"{"initial":"a","states":{"a":{"label":"A","values":{"k":1}}}}"#,
+            r#"{"initial":"a","states":{"a":{"label":"A","on_enter":[]}}}"#,
+            r#"{"initial":"a","states":{"a":{"label":"A","set":{"k":1}}}}"#,
+            r#"{"initial":"a","states":{"a":{"label":"A","transitions":{"x":{"do":[]}}}}}"#,
+        ] {
+            assert!(FsmGizmo::new().load_config(old).is_err(), "{old}");
+        }
     }
 }

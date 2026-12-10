@@ -35,7 +35,7 @@ jobs:
       - name: Studio lives at gizmo-studio
         run: |
           rm -rf web/studio
-          url=https://jleugeri.github.io/gizmo-studio/studio.html
+          url=https://leugering.science/gizmo-studio/studio.html
           printf '<!doctype html><meta charset="utf-8"><title>Gizmo Studio</title><meta http-equiv="refresh" content="0; url=%s"><script>location.replace("%s" + location.search)</script><p><a href="%s">Gizmo Studio</a> has moved.</p>\n' "$url" "$url" "$url" > web/studio.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

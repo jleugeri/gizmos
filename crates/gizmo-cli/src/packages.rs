@@ -262,7 +262,14 @@ fn safe_path(p: &str) -> bool {
 }
 
 /// Create `instances/<slug>/instance.json` from package `id`'s demo (or its blocks' defaults).
-pub fn new_instance(dir: &Path, slug: &str, id: Option<&str>) -> Result<PathBuf, String> {
+/// A new instance `slug` of package `id` (the only one if `None`) in `dir`: empty, or the
+/// package's example.
+pub fn new_instance(
+    dir: &Path,
+    slug: &str,
+    id: Option<&str>,
+    example: bool,
+) -> Result<PathBuf, String> {
     validate_slug(slug)?;
     let ids: Vec<String> = packages().manifests().into_iter().map(|m| m.id).collect();
     let id = match (id, ids.as_slice()) {
@@ -284,9 +291,11 @@ pub fn new_instance(dir: &Path, slug: &str, id: Option<&str>) -> Result<PathBuf,
     let pkg = packages()
         .get(&id)
         .ok_or_else(|| format!("no package `{id}`{}", missing_package_hint()))?;
-    let inst = pkg
-        .demo()
-        .ok_or_else(|| format!("`{id}` cannot make a new instance"))?;
+    let inst = if example {
+        pkg.demo().ok_or_else(|| format!("`{id}` has no example"))?
+    } else {
+        pkg.blank()
+    };
     let inst_dir = dir.join("instances").join(slug);
     let doc = inst_dir.join(DOCUMENT);
     if doc.exists() {
@@ -651,9 +660,17 @@ mod tests {
             p
         });
         let d = project("bundle");
-        new_instance(&d, "lamp", None).unwrap();
+        new_instance(&d, "empty", None, false).unwrap();
+        let r = validate(&d);
         assert!(
-            new_instance(&d, "lamp", None)
+            r.errors.iter().any(|e| e.contains("missing")),
+            "{:?}",
+            r.errors
+        );
+        fs::remove_dir_all(d.join("instances/empty")).unwrap();
+        new_instance(&d, "lamp", None, true).unwrap();
+        assert!(
+            new_instance(&d, "lamp", None, true)
                 .unwrap_err()
                 .contains("already exists")
         );

@@ -3,11 +3,7 @@ name = "gizmo-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The gizmo CLI: instances of gizmo packages (new, validate, generate, dev, bundle), Studio, and keyframe tools"
-
-[features]
-# Embed gizmos' example projects for `gizmo init --example <name>`.
-examples = []
+description = "The gizmo CLI: instances of gizmo packages (new, validate, generate, dev, bundle), and Studio"
 
 [lib]
 path = "src/lib.rs"
@@ -17,12 +13,8 @@ name = "gizmo"
 path = "src/main.rs"
 
 [dependencies]
-gizmo-author = { path = "../gizmo-author" }
-gizmo-core = { path = "../gizmo-core", default-features = false }
-gizmo-keyframes = { path = "../gizmo-keyframes" }
 gizmo-components = { path = "../gizmo-components" }
 gizmo-package = { path = "../gizmo-package" }
-gizmo-timeline = { path = "../gizmo-timeline" }
 serde.workspace = true
 serde_json.workspace = true
 
