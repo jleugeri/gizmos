@@ -654,15 +654,25 @@ function memoryTable(ctx, cfg, relink) {
     view.memClosed = !view.memClosed;
     ctx.render();
   });
+  const cols =
+    names.length && !view.memClosed
+      ? el('div', { class: 'studio-mem-row studio-mem-cols' }, [
+          el('span', {}, 'name'),
+          el('span', {}, 'start'),
+          ...(st ? [el('span', { title: `What entering ${st.label || ctx.selected} does to it` }, `entering ${st.label || ctx.selected}`)] : []),
+          el('span'),
+          el('span'),
+        ])
+      : null;
   const head = el('div', { class: 'studio-mem-hdr' }, [
     toggle,
-    st && !view.memClosed && names.length ? el('span', { class: 'studio-mem-in' }, `in ${st.label || ctx.selected}`) : el('span'),
+    el('span', { class: 'studio-mem-in' }),
     add,
   ]);
   const panel = el('div', { class: `studio-mem${view.memClosed ? ' closed' : ''}${st ? ' with-op' : ''}` }, [
     el('datalist', { id: 'fsmVarNames' }, names.map((n) => el('option', { value: n }))),
     head,
-    ...(view.memClosed ? [] : rows),
+    ...(view.memClosed ? [] : [cols, ...rows].filter(Boolean)),
   ]);
   panel.addEventListener('scroll', () => relink?.());
   return panel;
@@ -878,7 +888,7 @@ function stateView(container, ctx) {
     save();
   });
 
-  // The picture keys this state sets (what it does to memory is in the memory table).
+  // The picture keys this state sets (what it does to memory: below).
   const srows = Object.entries(st.set || {})
     .filter(([k]) => !varNames.includes(k))
     .map(([target, v]) => ({ target, op: v?.op || '=', operand: String(v?.value ?? 0) }));
@@ -954,6 +964,42 @@ function stateView(container, ctx) {
     }
   );
 
+  // What it does to each memory, on entering it (the same as the memory panel's column).
+  const addMem = el('button', { type: 'button', title: 'A new memory (it shows in the Memory panel too)' }, '+ Memory');
+  addMem.addEventListener('click', () => {
+    cfg.vars = cfg.vars || {};
+    let n = varNames.length + 1;
+    while (cfg.vars[`m${n}`] !== undefined) n++;
+    cfg.vars[`m${n}`] = 0;
+    save();
+  });
+  const memRows = varNames.map((name) => {
+    const cur = st.set?.[name];
+    const op = el('select', { title: `What entering ${st.label || id} does to ${name}` }, [['', 'unchanged'], ...SET_OPS].map(([v, l]) => el('option', { value: v }, l)));
+    op.value = cur ? cur.op || '=' : '';
+    op.addEventListener('change', () => {
+      st.set = st.set || {};
+      if (!op.value) delete st.set[name];
+      else st.set[name] = { op: op.value, value: cur?.value ?? (op.value === '=' ? 0 : 1) };
+      save();
+    });
+    const val = checkedInput(
+      cur ? String(cur.value) : '',
+      (v) => (cur ? parseOperand(v, varNames).error : null),
+      (v) => {
+        st.set[name] = { op: op.value, value: parseOperand(v, varNames).value };
+        save();
+      },
+      { placeholder: cur ? '' : '—', list: 'fsmVarNames', disabled: !cur, title: 'A number or a memory' }
+    );
+    return el('div', { class: 'studio-state-mem', dataset: { var: name } }, [el('code', {}, name), op, val]);
+  });
+  const memSection = [
+    el('div', { class: 'studio-th' }, 'Changes memory (on entering it)'),
+    ...(memRows.length ? memRows : [el('div', { class: 'studio-hint' }, 'No memories yet: a memory counts or remembers something across states (for conditions and captions).')]),
+    el('div', { class: 'studio-btn-row' }, [addMem]),
+  ];
+
   const starts = el('button', { type: 'button', disabled: id === cfg.initial }, 'Start here');
   starts.addEventListener('click', () => {
     cfg.initial = id;
@@ -979,6 +1025,7 @@ function stateView(container, ctx) {
       field('Caption (TeX, {memory})', caption),
       el('div', { class: 'studio-th' }, 'Sets in the picture'),
       setTable,
+      ...memSection,
       el('div', { class: 'studio-btn-row' }, [starts, del]),
     ].filter(Boolean)
   );

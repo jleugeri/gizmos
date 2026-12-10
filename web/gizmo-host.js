@@ -1401,6 +1401,19 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
           height: y1 - y0,
           fill: rgbaCss(mark.fill),
         });
+      } else if (mark.kind === 'arrow') {
+        // Up (an event, where an interval starts) or down (where it ends), across most of its lane.
+        const top = PLOT_Y0 + mark.lane * LANE_H + LANE_H * 0.14;
+        const bottom = PLOT_Y0 + (mark.lane + 1) * LANE_H - LANE_H * 0.14;
+        node = svgEl('path', {
+          fill: 'none',
+          stroke: rgbaCss(mark.color),
+          'stroke-width': mark.width ?? 2,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        });
+        node.dataset.top = top;
+        node.dataset.bottom = bottom;
       } else if (mark.kind === 'point') {
         const cy = mapYInLane(mark.lane, mark.y, mark.y_range);
         node = svgEl('circle', {
@@ -1504,6 +1517,16 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
         const x1 = mapT(mark.t_end, vMin, vMax);
         node.setAttribute('x', x0.toFixed(1));
         node.setAttribute('width', Math.max(1.0, x1 - x0).toFixed(1));
+      } else if (mark.kind === 'arrow') {
+        const x = mapT(mark.t, vMin, vMax);
+        const top = Number(node.dataset.top);
+        const bottom = Number(node.dataset.bottom);
+        const [tip, tail] = mark.up ? [top, bottom] : [bottom, top];
+        const head = mark.up ? 5 : -5;
+        node.setAttribute(
+          'd',
+          `M${x.toFixed(1)},${tail.toFixed(1)}V${tip.toFixed(1)}M${(x - 4).toFixed(1)},${(tip + head).toFixed(1)}L${x.toFixed(1)},${tip.toFixed(1)}L${(x + 4).toFixed(1)},${(tip + head).toFixed(1)}`
+        );
       } else if (mark.kind === 'point') {
         node.setAttribute('cx', mapT(mark.t, vMin, vMax).toFixed(1));
       } else if (mark.kind === 'series') {
@@ -1568,6 +1591,12 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
       if (m.kind === 'vline') {
         const [y0, y1] = spanToYBounds(m.span);
         if (y >= y0 && y <= y1 && Math.abs(x - mapT(m.t, view_min, view_max)) <= 6) {
+          hitMark = m;
+          break;
+        }
+      } else if (m.kind === 'arrow') {
+        const y0 = PLOT_Y0 + m.lane * LANE_H;
+        if (y >= y0 && y <= y0 + LANE_H && Math.abs(x - mapT(m.t, view_min, view_max)) <= 5) {
           hitMark = m;
           break;
         }

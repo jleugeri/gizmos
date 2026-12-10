@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.1 (2026-12-11)
+
+- **Traces: events, intervals, and how they look.** A channel is a signal (analog, digital) or
+  holds times: events, or on/off intervals (`kind: "intervals"`, `spans`). Each such channel
+  can show bars, arrows (up at an event or where an interval starts, down where it ends) and a
+  line at 0 between them. The player's Playback › Channels sets this per channel, together
+  with what readers may drag: one edge, one pulse, or the whole channel. It replaces `drag`.
+  The timeline draws arrows (a new `arrow` mark). DPC plateaus are filled bars again.
+- **State machine: states change memory where you see them.** The state's sidebar panel has
+  “Changes memory (on entering it)”, with one line per memory. The floating memory panel has
+  column headings (name, start, entering <state>).
+- **Two views of one thing, said in words:** a source's tab says what it makes (“Makes the
+  Trace: it follows every change here. Edit the Trace by hand”). A copy says it no longer follows
+  its source, and offers to make it from that source again.
+- **Adaptor settings appear only when they apply:** a block can be the settings of an adaptor
+  (`Block::settings_of`, manifest `settings_of`). Studio shows it only while that adaptor makes
+  a block. So the trace player's “Reading simulator output” (formerly “Import”) shows only for
+  a trace read from a simulator's file.
+- **A block held as JSON fills its tab** (a trace held by hand).
+- **Docs:** [docs/after-1.0.md](docs/after-1.0.md) plans the four redesigns after 1.0: the
+  trace editor, the network editor split into two generators, gizmos with several views, and
+  the keyframe editor.
+
 ## 0.9.0 (2026-12-10)
 
 - **State-machine editor, roomier:** the graph fills the editor and pans (drag the background,

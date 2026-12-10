@@ -275,11 +275,12 @@ pub struct PlayerSettings {
     /// Drag markers on the timeline (in the page only; not saved).
     #[schemars(title = "Movable markers")]
     pub edit_markers: bool,
-    /// Event channels readers may drag, a whole channel or one event (in the page only; not
-    /// saved). A trace generated from them (a simulation) is made again after each drag.
+    /// How channels of events or intervals look (bars, arrows, a line at 0), and what readers
+    /// may drag of each (an edge, a pulse, all of it; in the page only, not saved). A trace made
+    /// from them (a simulation) is made again after each drag.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[schemars(title = "Draggable channels")]
-    pub drag: Vec<String>,
+    #[schemars(title = "Channels")]
+    pub channels: Vec<crate::trace_player::ChannelOptions>,
     /// A button that plays the draggable channels in the opposite order.
     #[schemars(title = "Reverse button")]
     pub reverse: bool,
@@ -307,7 +308,7 @@ impl Default for PlayerSettings {
             scrub: true,
             zoom: true,
             edit_markers: false,
-            drag: Vec::new(),
+            channels: Vec::new(),
             reverse: false,
             channel_keys: BTreeMap::new(),
         }
@@ -372,8 +373,9 @@ pub fn trace_player() -> Package {
             FileInput::new("/recording", "Simulator output (CSV, SPICE raw, PSF ASCII)").optional(),
         )
         .block(
-            Block::form::<ImportSettings>("/import", "Import")
+            Block::form::<ImportSettings>("/import", "Reading simulator output")
                 .optional()
+                .settings_of("player/import@1")
                 .default_value(serde_json::to_value(ImportSettings::default()).unwrap()),
         )
         .block(Block::opaque("/trace", TRACE, "Trace").main())
@@ -608,7 +610,11 @@ mod tests {
             json!({ "adapted": { "by": "test/sim@1", "from": "/inputs" } }),
         )
         .unwrap();
-        inst.set("/engine/drag", json!(["a"])).unwrap();
+        inst.set(
+            "/engine/channels",
+            json!([{ "id": "a", "drag_trace": true }]),
+        )
+        .unwrap();
         let out_at = |g: &mut Box<dyn gizmo_core::Gizmo>| -> f32 {
             let v: Value = serde_json::from_str(&g.poll_view("activity", true).unwrap()).unwrap();
             let m = v["scene"]["marks"]

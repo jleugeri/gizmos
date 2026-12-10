@@ -141,6 +141,8 @@ async function update() {
 // “Generate from …” on a block it can fill.
 function dormant(m, b) {
   if (!b.optional || getAt(inst()?.doc, b.at) != null) return false;
+  // An adaptor's settings: only while a block is made by it.
+  if (b.settings_of) return !m.blocks.some((x) => adaptedOf(getAt(inst().doc, x.at))?.by === b.settings_of);
   const feeds = m.blocks.filter((x) => (x.adaptors || []).some((a) => a.from === b.at));
   return feeds.length > 0 && !feeds.some((x) => adaptedOf(getAt(inst().doc, x.at))?.from === b.at);
 }
@@ -237,7 +239,7 @@ function openTab(id) {
       const placed = (m.panels || []).some((q) => q.block === block.at);
       const chosen = placed ? null : chosenEditor(block, true);
       const menu = blockMenu(block, true, chosen);
-      const head = h('div', { class: 'ps-editor-head' }, blockInfo(block, chosen), menu);
+      const head = h('div', { class: 'ps-editor-head' }, blockInfo(block, chosen), menu, ...[whereFrom(block, true)].filter(Boolean));
       $('pane').replaceChildren(h('div', { class: 'ps-panel-wrap' }, head, el));
       // The editor's own controls for this view join the header (`session.tools(view)`), and the
       // ways it can fill the block (`session.sources(view)`, e.g. Load SVG…) join the menu.
@@ -607,11 +609,35 @@ function blockInfo(block, editor) {
   return h('span', { class: 'ps-info-wrap' }, btn, pop);
 }
 
+/** In words, how `block` relates to the blocks it makes or that made it, with the switch to the
+ * other way: “Makes the Trace: it follows every change here. [Edit the Trace by hand]”, or “A copy
+ * edited by hand: it no longer follows the Network. [Make it from the Network again]”. */
+function whereFrom(block, main) {
+  const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
+  const doc = inst().doc;
+  const made = (m?.blocks || []).filter((b) => adaptedOf(getAt(doc, b.at))?.from === block.at);
+  const btn = (label, title, fn) => h('button', { type: 'button', class: 'ps-link', title, onclick: fn }, label);
+  const list = (bs) => bs.map((b) => `the ${blockLabel(b.at)}`).join(' and ');
+  if (made.length) {
+    return h('span', { class: 'ps-where' },
+      `Makes ${list(made)}: ${made.length > 1 ? 'they follow' : 'it follows'} every change here. `,
+      ...made.map((b) => btn(`Edit the ${blockLabel(b.at)} by hand`, `A copy of the ${blockLabel(b.at)} as it is now, in its own tab; it stops following the ${blockLabel(block.at)}, which stays, so it can make it again`, () => editCopy(b, true))));
+  }
+  const origin = originOf(block);
+  const a = origin && !adaptedOf(getAt(doc, block.at)) && (block.adaptors || []).find((x) => x.from === origin);
+  if (a) {
+    return h('span', { class: 'ps-where' },
+      `A copy edited by hand: it no longer follows the ${blockLabel(origin)}. `,
+      btn(`Make it from the ${blockLabel(origin)} again`, `The ${blockLabel(origin)} makes it again (replacing this copy; Hold the earlier one again undoes it)`, () => adaptFrom(block, a, main)));
+  }
+  return null;
+}
+
 function openBlock(container, block, { main }) {
   const i = inst();
   const value = getAt(i.doc, block.at);
   const chosen = chosenEditor(block, main);
-  const head = h('div', { class: 'ps-editor-head' }, blockInfo(block, chosen), blockMenu(block, main, chosen));
+  const head = h('div', { class: 'ps-editor-head' }, blockInfo(block, chosen), blockMenu(block, main, chosen), ...(main ? [whereFrom(block, main)].filter(Boolean) : []));
   const body = h('div', { class: 'ps-editor-body' });
   container.replaceChildren(...(main ? [head, body] : [body]));
   const menu = head.querySelector('select');
@@ -627,8 +653,9 @@ function openBlock(container, block, { main }) {
     // A file field is where files are added, set or not ('(none)' unsets it).
     Object.assign(ed, fileEditor(body, block, value));
   } else if (value == null && block.optional) {
-    body.append(h('div', { class: 'ps-note' }, 'Not set. ',
-      h('button', { type: 'button', onclick: () => { setBlock(block.at, startValue(block)); main ? openTab(block.at) : renderSide(); } }, 'Set it')));
+    // (An adaptor's settings: unset, its defaults apply.)
+    body.append(h('div', { class: 'ps-note' }, block.settings_of ? 'Not set: the defaults apply. ' : 'Not set. ',
+      h('button', { type: 'button', onclick: () => { setBlock(block.at, startValue(block)); main ? openTab(block.at) : renderSide(); } }, block.settings_of ? 'Change them' : 'Set it')));
   } else if (chosen.id === FORM_EDITOR) {
     const form = schemaForm(block.schema, value ?? undefined, { onChange: (v) => setBlock(block.at, v) });
     // An optional block can go back to unset (the package's defaults).

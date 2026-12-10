@@ -71,6 +71,10 @@ pub struct BlockSpec {
     /// user sets an optional block or generates another block from it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
+    /// The adaptor whose settings it holds (`player/import@1`): it matters only while a block is
+    /// made by that adaptor (Studio hides it, unset, otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_of: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {

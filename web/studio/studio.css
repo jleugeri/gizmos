@@ -35,6 +35,9 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 .ps-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; background: var(--ps-bg2); }
 .ps-editor-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ps-bd); font-size: 13px; }
 .ps-editor-head select { max-width: 280px; }
+/* How a block relates to the ones it makes or that made it (app.js whereFrom). */
+.ps-where { color: var(--ps-muted, #64748b); font-size: 12px; min-width: 0; }
+.ps-link { border: 0; background: none; padding: 0; color: var(--ps-accent, #2563eb); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .ps-head-sep { width: 1px; align-self: stretch; background: var(--ps-bd); margin: 0 2px; }
 .ps-editor-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .ps-editor-body > .pf-form { padding: 12px; }
@@ -137,3 +140,7 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 .ps-info-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0 0; }
 .ps-info-pop dt { color: var(--ps-dim); }
 .ps-info-pop dd { margin: 0; overflow-wrap: anywhere; }
+/* A block with no form (its value as JSON, e.g. a trace) fills its tab. */
+.ps-editor-body > .pf-form:has(> div > .pf-json) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.ps-editor-body > .pf-form > div:has(> .pf-json) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.ps-editor-body > .pf-form > div > .pf-json { flex: 1; min-height: 12em; resize: none; }

@@ -755,6 +755,10 @@ trace player's new options).
 
 ### Later
 
+The four big redesigns after 1.0 (the trace editor, the network editor split into two
+generators, gizmos with several views, the keyframe editor) are planned in
+[after-1.0.md](after-1.0.md). Items 24, 25 and 27 are the start of three of them.
+
 24. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
     Inkscape; click an element to pick which of its properties a stop sets.
 25. **The DPC editor, overhauled** (the network editor in dpc-gizmos, on step 8's renderer;

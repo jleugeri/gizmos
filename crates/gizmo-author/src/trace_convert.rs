@@ -617,6 +617,8 @@ fn build_trace_set(table: RawTable, opts: &ConvertOptions) -> Result<TraceSet, S
                 y_range: None,
                 samples: std::mem::take(&mut sig_cols[i]),
                 events: Vec::new(),
+                spans: Vec::new(),
+                look: Default::default(),
             }
         })
         .collect();

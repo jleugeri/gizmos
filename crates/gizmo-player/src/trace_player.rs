@@ -5,7 +5,8 @@ use gizmo_core::{
 };
 use gizmo_keyframes::{KeyframeView, State};
 use gizmo_timeline::{
-    AxisMode, DragPhase, PlaybackMode, Playhead, TimelineAction, TimelineView, TraceKind, TraceSet,
+    AxisMode, DragPhase, PlaybackMode, Playhead, TimelineAction, TimelineView, TraceChannel,
+    TraceLook, TraceSet,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +18,12 @@ fn default_one() -> f32 {
 
 fn default_true() -> bool {
     true
+}
+
+/// `[a, b]` moved by `dt`, kept whole within `[lo, hi]`.
+fn shift_span([a, b]: [f32; 2], dt: f32, lo: f32, hi: f32) -> [f32; 2] {
+    let d = dt.clamp(lo - a, hi - b);
+    [a + d, b + d]
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -36,9 +43,9 @@ struct TracePlayerConfig {
     zoom: bool,
     #[serde(default)]
     edit_markers: bool,
-    /// Event channels readers may drag (a whole channel, or one event).
+    /// How channels look and what readers may drag of them.
     #[serde(default)]
-    drag: Vec<String>,
+    channels: Vec<ChannelOptions>,
     /// A “Reverse” button: the draggable channels play in the opposite order.
     #[serde(default)]
     reverse: bool,
@@ -46,6 +53,55 @@ struct TracePlayerConfig {
     params: Option<Vec<String>>,
     #[serde(default)]
     actions: Option<Vec<String>>,
+}
+
+/// How a channel of events or intervals looks, and what of it readers may drag (in the page
+/// only; not saved). A trace made from it (a simulation) is made again after each drag.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "package", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct ChannelOptions {
+    /// The channel (its id).
+    #[cfg_attr(feature = "package", schemars(title = "Channel"))]
+    pub id: String,
+    /// Intervals as filled bars.
+    #[cfg_attr(feature = "package", schemars(title = "Bars"))]
+    pub fill: bool,
+    /// Arrows: up at an event or where an interval starts, down where it ends.
+    #[cfg_attr(feature = "package", schemars(title = "Arrows"))]
+    pub arrows: bool,
+    /// The 0 line between events or intervals (the channel as a 0/1 signal).
+    #[cfg_attr(feature = "package", schemars(title = "Line at 0"))]
+    pub baseline: bool,
+    /// Readers drag one edge: an event, or where an interval starts or ends.
+    #[cfg_attr(feature = "package", schemars(title = "Drag an edge"))]
+    pub drag_edges: bool,
+    /// Readers drag one pulse: an event, or an interval (both its edges).
+    #[cfg_attr(feature = "package", schemars(title = "Drag a pulse"))]
+    pub drag_pulses: bool,
+    /// Readers drag the whole channel.
+    #[cfg_attr(feature = "package", schemars(title = "Drag all of it"))]
+    pub drag_trace: bool,
+}
+
+impl Default for ChannelOptions {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            fill: true,
+            arrows: false,
+            baseline: false,
+            drag_edges: false,
+            drag_pulses: false,
+            drag_trace: false,
+        }
+    }
+}
+
+impl ChannelOptions {
+    fn drags(&self) -> bool {
+        self.drag_edges || self.drag_pulses || self.drag_trace
+    }
 }
 
 #[derive(Serialize)]
@@ -72,11 +128,11 @@ pub struct TracePlayerGizmo {
     trace: Option<TraceSet>,
     /// The trace as loaded (Reset goes back to it).
     base: Option<TraceSet>,
-    drag: Vec<String>,
+    channels: Vec<ChannelOptions>,
     reverse: bool,
     reversed: bool,
-    /// The edited channel's events when a drag began.
-    drag_from: Vec<f32>,
+    /// The edited channel when a drag began.
+    drag_from: Option<TraceChannel>,
     regenerate: Option<Regenerate>,
     /// Sliders for what makes the trace (a simulation's parameters), and their values.
     knobs: Vec<ParamSpec>,
@@ -107,10 +163,10 @@ impl TracePlayerGizmo {
         Self {
             trace: None,
             base: None,
-            drag: Vec::new(),
+            channels: Vec::new(),
             reverse: false,
             reversed: false,
-            drag_from: Vec::new(),
+            drag_from: None,
             regenerate: None,
             knobs: Vec::new(),
             knob_values: BTreeMap::new(),
@@ -138,12 +194,32 @@ impl TracePlayerGizmo {
         self
     }
 
-    /// Whether readers may drag channel `idx`'s events.
+    /// The options of channel `idx` (by its id), if it is timed (events or intervals).
+    fn options(&self, idx: usize) -> Option<&ChannelOptions> {
+        let c = self.trace.as_ref()?.channels.get(idx)?;
+        if !c.is_timed() {
+            return None;
+        }
+        self.channels.iter().find(|o| o.id == c.id)
+    }
+
+    /// Whether readers may drag anything of channel `idx`.
     fn draggable(&self, idx: usize) -> bool {
-        self.trace
-            .as_ref()
-            .and_then(|t| t.channels.get(idx))
-            .is_some_and(|c| c.kind == TraceKind::Events && self.drag.contains(&c.id))
+        self.options(idx).is_some_and(ChannelOptions::drags)
+    }
+
+    /// `trace` with each channel's look from its options.
+    fn styled(&self, mut trace: TraceSet) -> TraceSet {
+        for c in &mut trace.channels {
+            if let Some(o) = self.channels.iter().find(|o| o.id == c.id) {
+                c.look = TraceLook {
+                    fill: Some(o.fill),
+                    arrows: Some(o.arrows),
+                    baseline: Some(o.baseline),
+                };
+            }
+        }
+        trace
     }
 
     /// Take `edited` as the trace (re-made from it, if there is a [`Regenerate`]), keeping the
@@ -154,34 +230,63 @@ impl TracePlayerGizmo {
             Some(f) => f(&edited, &self.knob_values).unwrap_or(edited),
             None => edited,
         };
-        let mut scene = Self::build_timeline_scene(&next, self.scrub, self.zoom, self.edit_markers);
-        self.mark_draggable(&next, &mut scene);
+        self.show(self.styled(next));
+    }
+
+    /// Show `trace` (styled) on the timeline.
+    fn show(&mut self, trace: TraceSet) {
+        let mut scene =
+            Self::build_timeline_scene(&trace, self.scrub, self.zoom, self.edit_markers);
+        self.mark_draggable(&trace, &mut scene);
         self.timeline.set_scene(scene);
-        self.trace = Some(next);
+        self.trace = Some(trace);
         self.last_nav_json = None;
     }
 
-    /// The draggable channels' lanes and events, draggable in `scene`.
+    /// What readers may drag of each channel, draggable in `scene`.
     fn mark_draggable(&self, trace: &TraceSet, scene: &mut gizmo_timeline::TimelineScene) {
-        let ok = |c: &gizmo_timeline::TraceChannel| {
-            c.kind == TraceKind::Events && self.drag.contains(&c.id)
-        };
+        let mut hints = Vec::new();
         for (lane, c) in trace.channels.iter().enumerate() {
-            if !ok(c) {
+            let Some(o) = self
+                .channels
+                .iter()
+                .find(|o| o.id == c.id)
+                .filter(|_| c.is_timed())
+            else {
                 continue;
-            }
+            };
             if let Some(l) = scene.lanes.get_mut(lane) {
-                l.draggable = true;
+                l.draggable = o.drag_trace;
             }
-            let prefix = format!("event:{lane}:");
             for m in &mut scene.marks {
-                if m.id.as_deref().is_some_and(|id| id.starts_with(&prefix)) {
-                    m.draggable = true;
+                let Some(id) = m.id.as_deref() else { continue };
+                let mut parts = id.split(':');
+                let (kind, of) = (
+                    parts.next(),
+                    parts.next().and_then(|x| x.parse::<usize>().ok()),
+                );
+                if of != Some(lane) {
+                    continue;
+                }
+                m.draggable = match kind {
+                    Some("event") => o.drag_edges || o.drag_pulses,
+                    Some("span") => o.drag_pulses,
+                    Some("edge") => o.drag_edges,
+                    _ => m.draggable,
+                };
+            }
+            for (on, what) in [
+                (o.drag_edges, "an edge"),
+                (o.drag_pulses, "a pulse"),
+                (o.drag_trace, "a whole channel"),
+            ] {
+                if on && !hints.contains(&what) {
+                    hints.push(what);
                 }
             }
         }
-        if !self.drag.is_empty() {
-            scene.hint = Some("Drag an event or a whole channel • Scroll to zoom".into());
+        if !hints.is_empty() {
+            scene.hint = Some(format!("Drag {} • Scroll to zoom", hints.join(", ")));
         }
     }
 
@@ -379,6 +484,37 @@ impl TracePlayerGizmo {
         self.last_nav_json = Some(json.clone());
         Some(json)
     }
+    /// A drag of channel `lane`: at its start, keep the channel as it is; then `edit` it (from
+    /// the kept one, within the trace) and show the result (made again from it, if it is made).
+    fn drag_channel(
+        &mut self,
+        lane: usize,
+        phase: DragPhase,
+        edit: impl FnOnce(&mut TraceChannel, &TraceChannel, f32, f32),
+    ) {
+        let Some(mut t) = self.trace.clone() else {
+            return;
+        };
+        let Some(c) = t.channels.get_mut(lane) else {
+            return;
+        };
+        if phase == DragPhase::Start {
+            self.drag_from = Some(c.clone());
+            return;
+        }
+        let Some(from) = self.drag_from.clone() else {
+            return;
+        };
+        let (lo, hi) = (t.t_min, t.t_max);
+        edit(c, &from, lo, hi);
+        if phase == DragPhase::End {
+            c.events.sort_by(f32::total_cmp);
+            c.spans.sort_by(|x, y| x[0].total_cmp(&y[0]));
+            self.drag_from = None;
+        }
+        self.apply_edit(t);
+    }
+
     fn build_timeline_scene(
         trace: &TraceSet,
         scrub: bool,
@@ -418,7 +554,7 @@ impl Gizmo for TracePlayerGizmo {
         self.zoom = cfg.zoom;
         self.edit_markers = cfg.edit_markers;
         self.channel_keys = cfg.channel_keys;
-        self.drag = cfg.drag;
+        self.channels = cfg.channels;
         self.reverse = cfg.reverse;
         self.reversed = false;
         self.allowed_params = cfg.params;
@@ -429,13 +565,11 @@ impl Gizmo for TracePlayerGizmo {
         ph.set_markers(cfg.trace.markers.clone());
         self.playhead = ph;
 
-        let mut scene =
-            Self::build_timeline_scene(&cfg.trace, self.scrub, self.zoom, self.edit_markers);
-        self.mark_draggable(&cfg.trace, &mut scene);
-        self.timeline.set_scene(scene);
-        self.base = Some(cfg.trace.clone());
-        self.trace = Some(cfg.trace);
-        self.last_nav_json = None;
+        // (Its options apply to the trace before it shows.)
+        self.trace = Some(cfg.trace.clone());
+        let trace = self.styled(cfg.trace);
+        self.base = Some(trace.clone());
+        self.show(trace);
         Ok(())
     }
 
@@ -501,16 +635,7 @@ impl Gizmo for TracePlayerGizmo {
                         .map(|k| (k.id.clone(), k.default))
                         .collect();
                     if let Some(base) = self.base.clone() {
-                        let mut scene = Self::build_timeline_scene(
-                            &base,
-                            self.scrub,
-                            self.zoom,
-                            self.edit_markers,
-                        );
-                        self.mark_draggable(&base, &mut scene);
-                        self.timeline.set_scene(scene);
-                        self.trace = Some(base);
-                        self.last_nav_json = None;
+                        self.show(base);
                     }
                 }
             }
@@ -577,53 +702,67 @@ impl Gizmo for TracePlayerGizmo {
             },
             TimelineAction::DragLane {
                 lane, dt, phase, ..
-            } if self.draggable(lane) => {
-                let Some(mut t) = self.trace.clone() else {
-                    return;
-                };
-                if phase == DragPhase::Start {
-                    self.drag_from = t.channels[lane].events.clone();
-                    return;
-                }
-                let (lo, hi) = (t.t_min, t.t_max);
-                t.channels[lane].events = self
-                    .drag_from
-                    .iter()
-                    .map(|&e| (e + dt).clamp(lo, hi))
-                    .collect();
-                if phase == DragPhase::End {
-                    t.channels[lane].events.sort_by(f32::total_cmp);
-                }
-                self.apply_edit(t);
+            } if self.options(lane).is_some_and(|o| o.drag_trace) => {
+                self.drag_channel(lane, phase, |c, from, lo, hi| {
+                    c.events = from
+                        .events
+                        .iter()
+                        .map(|&e| (e + dt).clamp(lo, hi))
+                        .collect();
+                    c.spans = from
+                        .spans
+                        .iter()
+                        .map(|&[a, b]| shift_span([a, b], dt, lo, hi))
+                        .collect();
+                });
             }
-            TimelineAction::DragMark { id, dt, phase, .. } if id.starts_with("event:") => {
-                let mut parts = id["event:".len()..]
-                    .split(':')
-                    .map(|x| x.parse::<usize>().ok());
-                let (Some(Some(lane)), Some(Some(k))) = (parts.next(), parts.next()) else {
+            TimelineAction::DragMark { id, dt, phase, .. }
+                if id.starts_with("event:")
+                    || id.starts_with("span:")
+                    || id.starts_with("edge:") =>
+            {
+                let mut parts = id.split(':');
+                let kind = parts.next().unwrap_or_default().to_string();
+                let mut num = || parts.next().and_then(|x| x.parse::<usize>().ok());
+                let (Some(lane), Some(k)) = (num(), num()) else {
                     return;
                 };
-                if !self.draggable(lane) {
-                    return;
-                }
-                let Some(mut t) = self.trace.clone() else {
+                let end = num();
+                let Some(o) = self.options(lane).cloned() else {
                     return;
                 };
-                if k >= t.channels[lane].events.len() {
-                    return;
+                match kind.as_str() {
+                    "event" if o.drag_edges || o.drag_pulses => {
+                        self.drag_channel(lane, phase, |c, from, lo, hi| {
+                            if let (Some(e), Some(&f)) = (c.events.get_mut(k), from.events.get(k)) {
+                                *e = (f + dt).clamp(lo, hi);
+                            }
+                        });
+                    }
+                    "span" if o.drag_pulses => {
+                        self.drag_channel(lane, phase, |c, from, lo, hi| {
+                            if let (Some(s), Some(&f)) = (c.spans.get_mut(k), from.spans.get(k)) {
+                                *s = shift_span(f, dt, lo, hi);
+                            }
+                        });
+                    }
+                    "edge" if o.drag_edges => {
+                        // An edge stays on its side of the other (a short interval at least).
+                        self.drag_channel(lane, phase, |c, from, lo, hi| {
+                            let (Some(s), Some(&[a, b])) = (c.spans.get_mut(k), from.spans.get(k))
+                            else {
+                                return;
+                            };
+                            let min = (hi - lo) * 0.002;
+                            if end == Some(0) {
+                                s[0] = (a + dt).clamp(lo, b - min);
+                            } else {
+                                s[1] = (b + dt).clamp(a + min, hi);
+                            }
+                        });
+                    }
+                    _ => {}
                 }
-                if phase == DragPhase::Start {
-                    self.drag_from = t.channels[lane].events.clone();
-                    return;
-                }
-                let Some(&from) = self.drag_from.get(k) else {
-                    return;
-                };
-                t.channels[lane].events[k] = (from + dt).clamp(t.t_min, t.t_max);
-                if phase == DragPhase::End {
-                    t.channels[lane].events.sort_by(f32::total_cmp);
-                }
-                self.apply_edit(t);
             }
             TimelineAction::DragMark { id, t, phase, .. } if self.edit_markers => {
                 if let Some(marker_id) = id.strip_prefix("marker:")
@@ -695,7 +834,10 @@ mod tests {
     }"#;
 
     const EVENTS_CFG: &str = r#"{
-        "drag": ["a", "b"],
+        "channels": [
+            { "id": "a", "drag_edges": true, "drag_trace": true },
+            { "id": "b", "drag_edges": true, "drag_trace": true }
+        ],
         "reverse": true,
         "trace": {
             "time_unit": "ms", "t_min": 0.0, "t_max": 100.0, "times": [0.0, 100.0],
@@ -709,6 +851,61 @@ mod tests {
 
     fn events(g: &TracePlayerGizmo, ch: usize) -> Vec<f32> {
         g.trace.as_ref().unwrap().channels[ch].events.clone()
+    }
+
+    /// An interval channel: bars with arrows; its edges and its pulses dragged, not all of it.
+    #[test]
+    fn readers_drag_an_intervals_edge_or_pulse_as_allowed() {
+        let cfg = r#"{
+            "trace": { "time_unit": "ms", "t_min": 0, "t_max": 100, "times": [],
+              "channels": [{ "id": "p", "label": "P", "kind": "intervals", "spans": [[10, 20]] }] },
+            "channels": [{ "id": "p", "arrows": true, "drag_edges": true, "drag_pulses": true }]
+        }"#;
+        let mut g = TracePlayerGizmo::new();
+        g.load_config(cfg).unwrap();
+        let scene: serde_json::Value =
+            serde_json::from_str(&g.poll_view("activity", true).unwrap()).unwrap();
+        let marks = scene["scene"]["marks"].as_array().unwrap();
+        let drags = |prefix: &str| {
+            marks
+                .iter()
+                .filter(|m| m["id"].as_str().unwrap().starts_with(prefix))
+                .all(|m| m["draggable"] == true)
+        };
+        assert!(drags("span:") && drags("edge:"));
+        assert!(
+            marks
+                .iter()
+                .any(|m| m["kind"] == "arrow" && m["up"] == false)
+        );
+        assert_eq!(
+            scene["scene"]["lanes"][0]["draggable"], false,
+            "not all of it"
+        );
+        let drag = |g: &mut TracePlayerGizmo, what: &str, dt: f32| {
+            for phase in ["start", "move", "end"] {
+                g.view_input(
+                    "activity",
+                    &format!(
+                        r#"{{"type":"{}","{what},"t":0,"dt":{dt},"phase":"{phase}"}}"#,
+                        if what.starts_with("id") {
+                            "drag_mark"
+                        } else {
+                            "drag_lane"
+                        }
+                    ),
+                );
+            }
+        };
+        let spans = |g: &TracePlayerGizmo| g.trace.as_ref().unwrap().channels[0].spans.clone();
+        drag(&mut g, r#"id":"edge:0:0:1""#, 5.0);
+        assert_eq!(spans(&g), [[10.0, 25.0]], "its end moved");
+        drag(&mut g, r#"id":"span:0:0""#, 10.0);
+        assert_eq!(spans(&g), [[20.0, 35.0]], "the whole pulse moved");
+        drag(&mut g, r#"id":"edge:0:0:0""#, 50.0);
+        assert!(spans(&g)[0][0] < 35.0, "a start stays before its end");
+        drag(&mut g, r#"lane":0"#, 10.0);
+        assert!(spans(&g)[0][1] == 35.0, "the channel as a whole stays");
     }
 
     #[test]

@@ -154,6 +154,16 @@ pub enum MarkKind {
         span: VLineSpan,
         fill: [f32; 4],
     },
+    /// An arrow in a lane at `t`: up (an event, where an interval starts) or down (where it
+    /// ends).
+    Arrow {
+        lane: usize,
+        t: f32,
+        up: bool,
+        color: [f32; 4],
+        #[serde(default = "default_vline_width")]
+        width: f32,
+    },
     /// Single `(t, y)` sample dot in a lane.
     Point {
         lane: usize,

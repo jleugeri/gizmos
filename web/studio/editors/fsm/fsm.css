@@ -316,3 +316,9 @@
 .studio-status.err { color: #dc2626; }
 .studio-fsm-view .studio-table > * { min-width: 0; }
 .studio-fsm-view .studio-table input:not([type='checkbox']), .studio-fsm-view .studio-table select { width: 100%; box-sizing: border-box; }
+
+/* The memory panel's column headings; a state's memory changes in the sidebar. */
+.studio-mem-cols { font-size: 10px; color: var(--gizmo-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.studio-mem-cols > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-state-mem { display: grid; grid-template-columns: minmax(7em, 1fr) 96px minmax(0, 1fr); gap: 6px; align-items: center; margin: 2px 0; }
+.studio-state-mem code { overflow: hidden; text-overflow: ellipsis; }

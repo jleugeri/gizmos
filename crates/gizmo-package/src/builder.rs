@@ -95,6 +95,13 @@ impl Block {
         self
     }
 
+    /// It holds the settings of adaptor `id` (`player/import@1`): it matters only while a block
+    /// is made by it.
+    pub fn settings_of(mut self, id: &str) -> Self {
+        self.spec.settings_of = Some(id.into());
+        self
+    }
+
     /// The value a new instance starts with.
     pub fn default_value(mut self, v: Value) -> Self {
         self.default = Some(v);
@@ -121,6 +128,7 @@ fn spec(at: &str, ty: TypeRef, label: &str, schema: Option<Value>) -> BlockSpec 
         adaptors: Vec::new(),
         accepts: Vec::new(),
         default: None,
+        settings_of: None,
     }
 }
 

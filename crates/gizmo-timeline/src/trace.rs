@@ -12,8 +12,41 @@ pub enum TraceKind {
     Analog,
     Digital,
     /// Events at times (`events`; spikes, requests), not samples: sampled as 1 for a short
-    /// pulse after each event, else 0; drawn as ticks.
+    /// pulse after each event, else 0; drawn as ticks (or up arrows).
     Events,
+    /// On/off intervals (`spans`; a plateau, a gate held open): sampled as 1 inside one, else
+    /// 0; drawn as filled bars (and/or arrows at their edges, a line at 0 between them).
+    Intervals,
+}
+
+/// How a channel of events or intervals is drawn (each unset: the kind's default).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraceLook {
+    /// Intervals as filled bars (default: yes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<bool>,
+    /// Arrows: up at an event or where an interval starts, down where it ends (default: no;
+    /// events show as ticks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrows: Option<bool>,
+    /// The 0 line between events or intervals: the channel as a 0/1 signal (default: no).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<bool>,
+}
+
+impl TraceLook {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+    pub fn fill(&self) -> bool {
+        self.fill.unwrap_or(true)
+    }
+    pub fn arrows(&self) -> bool {
+        self.arrows.unwrap_or(false)
+    }
+    pub fn baseline(&self) -> bool {
+        self.baseline.unwrap_or(false)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,6 +67,19 @@ pub struct TraceChannel {
     /// Event times (`Events` only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<f32>,
+    /// On/off intervals, `[on, off]` each (`Intervals` only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<[f32; 2]>,
+    /// How its events or intervals are drawn.
+    #[serde(default, skip_serializing_if = "TraceLook::is_default")]
+    pub look: TraceLook,
+}
+
+impl TraceChannel {
+    /// Whether it holds times (events or intervals) rather than samples.
+    pub fn is_timed(&self) -> bool {
+        matches!(self.kind, TraceKind::Events | TraceKind::Intervals)
+    }
 }
 
 fn default_color() -> [f32; 4] {
@@ -62,7 +108,7 @@ impl TraceSet {
         let trace: Self =
             serde_json::from_str(json).map_err(|e| format!("Invalid trace JSON: {e}"))?;
         for ch in &trace.channels {
-            if ch.kind != TraceKind::Events && ch.samples.len() != trace.times.len() {
+            if !ch.is_timed() && ch.samples.len() != trace.times.len() {
                 return Err(format!(
                     "Channel `{}` has {} samples but `times` has {}",
                     ch.id,
@@ -87,6 +133,10 @@ impl TraceSet {
             let on = ch.events.iter().any(|&e| e <= t && t < e + pulse);
             return Some(if on { 1.0 } else { 0.0 });
         }
+        if ch.kind == TraceKind::Intervals {
+            let on = ch.spans.iter().any(|&[a, b]| a <= t && t < b);
+            return Some(if on { 1.0 } else { 0.0 });
+        }
         if self.times.is_empty() || ch.samples.is_empty() {
             return None;
         }
@@ -99,7 +149,7 @@ impl TraceSet {
         }
         let idx = self.times.partition_point(|&x| x <= t).saturating_sub(1);
         match ch.kind {
-            TraceKind::Digital | TraceKind::Events => Some(ch.samples[idx]),
+            TraceKind::Digital | TraceKind::Events | TraceKind::Intervals => Some(ch.samples[idx]),
             TraceKind::Analog => {
                 let t0 = self.times[idx];
                 let t1 = self.times[idx + 1];
@@ -110,6 +160,27 @@ impl TraceSet {
                 Some(y0 + (y1 - y0) * frac)
             }
         }
+    }
+
+    /// A timed channel as a 0/1 step signal over the whole trace (for its baseline).
+    fn step_signal(&self, ch: &TraceChannel) -> (Vec<f32>, Vec<f32>) {
+        let mut edges: Vec<(f32, f32)> = ch
+            .spans
+            .iter()
+            .flat_map(|&[a, b]| [(a, 1.0), (b, 0.0)])
+            .collect();
+        let pulse = self.event_pulse();
+        edges.extend(ch.events.iter().flat_map(|&e| [(e, 1.0), (e + pulse, 0.0)]));
+        edges.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut times = vec![self.t_min];
+        let mut values = vec![0.0];
+        for (t, v) in edges {
+            times.push(t);
+            values.push(v);
+        }
+        times.push(self.t_max);
+        values.push(0.0);
+        (times, values)
     }
 
     /// How long an event reads as 1 when sampled: 2% of the trace.
@@ -130,7 +201,7 @@ impl TraceSet {
             .iter()
             .map(|ch| {
                 let y_range = ch.y_range.or_else(|| {
-                    if ch.kind == TraceKind::Events {
+                    if ch.is_timed() {
                         return Some([0.0, 1.0]);
                     }
                     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
@@ -169,7 +240,7 @@ impl TraceSet {
             .channels
             .iter()
             .enumerate()
-            .filter(|(_, ch)| ch.kind != TraceKind::Events)
+            .filter(|(_, ch)| !ch.is_timed())
             .map(|(lane, ch)| {
                 TimelineMark::new(MarkKind::Series {
                     lane,
@@ -185,20 +256,88 @@ impl TraceSet {
             })
             .collect();
 
-        // An event is a tick in its lane (`event:<lane>:<k>`, for dragging it).
+        // Events and intervals, by their look. Ids: `event:<lane>:<k>` (an event), `span:<lane>:<k>`
+        // (an interval), `edge:<lane>:<k>:<0 on|1 off>` (one of its edges: an arrow, or, without
+        // arrows, an invisible handle), for dragging them.
         for (lane, ch) in self.channels.iter().enumerate() {
-            for (k, &t) in ch.events.iter().enumerate() {
+            if !ch.is_timed() {
+                continue;
+            }
+            let look = ch.look;
+            if look.baseline() {
+                let (times, values) = self.step_signal(ch);
                 marks.push(
-                    TimelineMark::new(MarkKind::VLine {
+                    TimelineMark::new(MarkKind::Series {
+                        lane,
+                        times,
+                        values,
+                        y_range: Some([0.0, 1.0]),
+                        color: ch.color,
+                        width: 1.5,
+                        step: true,
+                        buffer_channel: None,
+                    })
+                    .with_id(format!("series:{}", ch.id)),
+                );
+            }
+            for (k, &t) in ch.events.iter().enumerate() {
+                let kind = if look.arrows() {
+                    MarkKind::Arrow {
+                        lane,
+                        t,
+                        up: true,
+                        color: ch.color,
+                        width: 2.0,
+                    }
+                } else {
+                    MarkKind::VLine {
                         t,
                         span: VLineSpan::SingleLane { lane },
                         color: ch.color,
                         width: 2.0,
                         dash: None,
                         badge: None,
-                    })
-                    .with_id(format!("event:{lane}:{k}")),
-                );
+                    }
+                };
+                marks.push(TimelineMark::new(kind).with_id(format!("event:{lane}:{k}")));
+            }
+            if look.fill() {
+                let mut fill = ch.color;
+                fill[3] *= 0.55;
+                for (k, &[a, b]) in ch.spans.iter().enumerate() {
+                    marks.push(
+                        TimelineMark::new(MarkKind::Pulse {
+                            lane,
+                            t_start: a,
+                            t_end: b,
+                            rx: 2.0,
+                            height_frac: 0.62,
+                            fill,
+                            stroke: Some(ch.color),
+                            stroke_width: 1.0,
+                        })
+                        .with_id(format!("span:{lane}:{k}")),
+                    );
+                }
+            }
+            // The edges last: over the bars, so an edge is grabbed before its bar.
+            let mut handle = ch.color;
+            if !look.arrows() {
+                handle[3] = 0.0;
+            }
+            for (k, &[a, b]) in ch.spans.iter().enumerate() {
+                for (e, (t, up)) in [(a, true), (b, false)].into_iter().enumerate() {
+                    marks.push(
+                        TimelineMark::new(MarkKind::Arrow {
+                            lane,
+                            t,
+                            up,
+                            color: handle,
+                            width: 2.0,
+                        })
+                        .with_id(format!("edge:{lane}:{k}:{e}")),
+                    );
+                }
             }
         }
 
@@ -254,6 +393,8 @@ mod tests {
                     y_range: Some([0.0, 1.8]),
                     samples: vec![0.0, 1.2, 1.8],
                     events: Vec::new(),
+                    spans: Vec::new(),
+                    look: Default::default(),
                 },
                 TraceChannel {
                     id: "clk".into(),
@@ -264,6 +405,8 @@ mod tests {
                     y_range: Some([0.0, 1.8]),
                     samples: vec![0.0, 1.8, 0.0],
                     events: Vec::new(),
+                    spans: Vec::new(),
+                    look: Default::default(),
                 },
             ],
             markers: vec![StopMarker::new("clk_rise", "CLK↑", 4.0)],
@@ -281,5 +424,58 @@ mod tests {
         });
         assert_eq!(scene.lanes.len(), 2);
         assert_eq!(scene.marks.len(), 3);
+    }
+
+    /// Intervals: 1 inside one; drawn as bars with an edge handle each, and the 0/1 line with
+    /// `baseline`.
+    #[test]
+    fn intervals_sample_and_draw_by_their_look() {
+        let ch = |look: TraceLook| TraceChannel {
+            id: "seg".into(),
+            label: "Segment".into(),
+            unit: String::new(),
+            kind: TraceKind::Intervals,
+            color: [0.2, 0.4, 0.9, 1.0],
+            y_range: None,
+            samples: Vec::new(),
+            events: Vec::new(),
+            spans: vec![[2.0, 5.0], [7.0, 8.0]],
+            look,
+        };
+        let mut trace = TraceSet {
+            time_unit: "ms".into(),
+            t_min: 0.0,
+            t_max: 10.0,
+            times: Vec::new(),
+            channels: vec![ch(TraceLook::default())],
+            markers: Vec::new(),
+        };
+        let json = trace.to_json_pretty().unwrap();
+        assert_eq!(TraceSet::from_json(&json).unwrap(), trace);
+        assert_eq!(trace.sample_by_id("seg", 3.0), Some(1.0));
+        assert_eq!(trace.sample_by_id("seg", 6.0), Some(0.0));
+        let mode = AxisMode::Finite {
+            t_min: 0.0,
+            t_max: 10.0,
+            zoomable: false,
+            pannable: false,
+        };
+        let kinds = |t: &TraceSet| {
+            t.to_timeline_scene(mode.clone())
+                .marks
+                .iter()
+                .map(|m| m.id.clone().unwrap().split(':').next().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kinds(&trace),
+            ["span", "span", "edge", "edge", "edge", "edge"]
+        );
+        trace.channels[0] = ch(TraceLook {
+            fill: Some(false),
+            arrows: Some(true),
+            baseline: Some(true),
+        });
+        assert_eq!(kinds(&trace), ["series", "edge", "edge", "edge", "edge"]);
     }
 }
