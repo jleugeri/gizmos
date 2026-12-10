@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2 (2026-12-11)
 
 - **State machine: keys keep their values.** Entering a state applies its keys on top of the
   picture so far; a key the state does not set keeps its value instead of falling back to the
