@@ -23,15 +23,18 @@ domain; they ask the package. The design: [docs/packages.md](docs/packages.md).
 | `crates/gizmo-author` | Pure-Rust SVG keyframe compiler, evaluator and trace converter. |
 | `crates/gizmo-plot` | Instanced WebGPU scatter and segment plotting (`InstancedPlotPass`). |
 | `crates/gizmo-cli` | The native `gizmo` CLI (`new`, `packages`, `validate`, `generate`, `dev`, `bundle`, `studio`, `init --example`, `convert-trace`, `inspect`, `eval`, `render-svg`), also a library: a gizmo's repository builds its own `gizmo` with `gizmo_cli::run_with_packages`. |
-| `crates/site-wasm` | The player packages' module for the gallery (`web/packages/player/`). |
-| `studio/` | Johannes' Studio: the player packages plus schem drawings and `circuit-fsm` (cmos-gizmos) and `dpc-svg` (dpc-gizmos), by git, with their editors (schem's, the dpc network editor); one crate for the hosted Studio's module and the local `gizmo`. `scripts/build-studio.sh [--install]`. A workspace of its own. |
+| `crates/site-wasm` | The player packages' module for the gallery (`web/packages/player/`), and `gizmo-site`, `gizmo` with them (generates the gallery's instances). |
 | `examples/` | Gizmos with engines of their own: `arm2d`, `domain-color`, `wave2d`, `scatter` (WebGPU). See [examples/README.md](examples/README.md). |
 | `integrations/astro/` | `<Gizmo instance=… />` (`Gizmo.astro`), a one-line `data-gizmo-src` figure. |
-| `web/` | `gizmo-host.js` (the page runtime: package instances, the `svg`, `timeline`, `gpu` and `nav` viewers, annotations, see [docs/annotations.md](docs/annotations.md)), `gizmo.css`, `studio.html` (Gizmo Studio, `web/studio/`), the gallery (`index.html`). |
+| `web/` | `gizmo-host.js` (the page runtime: package instances, the `svg`, `timeline`, `gpu` and `nav` viewers, annotations, see [docs/annotations.md](docs/annotations.md)), `gizmo.css`, `studio.html` (Gizmo Studio's page, `web/studio/`: a Studio assembles it with its packages), the gallery (`index.html`). |
 
 Domain gizmos live in their own repositories: dendritic plateau computation in
 [dpc-gizmos](../dpc-gizmos), schematics (schem) in [cmos-gizmos](../cmos-gizmos). gizmos' base
-crates name neither; the Studio crate `studio/` lists the packages it includes.
+crates name neither. A Studio is assembled in a repository of its own, which names the packages
+it includes and copies Studio's page from gizmos (gizmo-package declares it in its Cargo.toml,
+`[package.metadata.gizmo.studio]`): the hosted one is
+[gizmo-studio](https://github.com/jleugeri/gizmo-studio), at
+[jleugeri.github.io/gizmo-studio](https://jleugeri.github.io/gizmo-studio/).
 
 ---
 

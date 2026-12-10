@@ -1,11 +1,8 @@
 /target
 /web/pkg
-/web/engines
 /dist
 __pycache__/
 *.pyc
 .DS_Store
 /web/studio/plugins
 /web/examples/
-/studio/target/
-/studio/.cargo/

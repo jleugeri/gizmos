@@ -1,21 +1,37 @@
-//! `gizmo studio`: Gizmo Studio served locally (`studio.html` and its files, from the gizmos
-//! checkout this `gizmo` was built from, or `--web <dir>`). Studio itself runs in the browser:
-//! it has the packages compiled into its module and opens others by URL, upload or `.tar`.
+//! `gizmo studio`: Gizmo Studio served locally (`studio.html` and its files: the built `web/` of
+//! the Studio this `gizmo` belongs to, see [`crate::run_studio`], or `--web <dir>`). Studio itself
+//! runs in the browser: it has the packages compiled into its module and opens others by URL,
+//! upload or `.tar`.
 
 use std::io::{BufRead, BufReader};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::thread;
 
 use crate::dev::{redirect, serve_safe_file, write_http};
 
-/// gizmos' `web/` next to this crate (the checkout `gizmo` was built from).
-pub const DEFAULT_WEB_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web");
+static WEB_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Serve `dir` with `gizmo studio` unless `--web` says otherwise (before anything reads it).
+pub fn set_web_dir(dir: PathBuf) {
+    let _ = WEB_DIR.set(dir);
+}
+
+/// What `gizmo studio` serves: the Studio's built `web/` ([`set_web_dir`]); without one, gizmos'
+/// own `web/` (the checkout this `gizmo` was built from), which has Studio's page but no packages
+/// module.
+pub fn web_dir() -> PathBuf {
+    WEB_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web")))
+}
 
 pub fn run_studio_server(web: PathBuf, port: u16) -> Result<(), String> {
     if !web.join("studio.html").is_file() {
         return Err(format!(
-            "{} has no studio.html: pass --web <gizmos/web>",
+            "{} has no studio.html: build the Studio first, or pass --web <dir>",
             web.display()
         ));
     }

@@ -1,0 +1,92 @@
+# Changelog
+
+## 0.7.0 (2026-12-10)
+
+Studio is laid out by its packages: every editor runs in Studio's page, its views are panels
+(tabs and sidebar boxes), and the sidebar shows what the open tab needs. Package contract **2**.
+
+### For package authors (breaking)
+
+- **Package contract 2.** The manifest gained `panels`, block `place` and `default`, and
+  `description`; `suggested_editors` is gone; `package_editors()` lists `{ id, label, types,
+  module }`. Studio refuses modules built against contract 1: rebuild them with this gizmos.
+- **Editors are JS modules only.** The frame protocol (`frames.js`, `editors/protocol.js`,
+  message protocol v1) and editors by URL are gone. An editor exports `types`, `views` and
+  `open({ value, onChange, wasm, context, show })`; its session has `mount`, `update` and
+  optionally `issues`, `tools`, `sources` (ways to fill the block, offered in Studio's block menu)
+  and `close` (docs/packages.md, "Editors").
+- **`gizmo_package::Editor`** has no `entry` and no `files`; `module` is required.
+- **Editor files are a folder the crate declares** in its Cargo.toml instead of bytes embedded in
+  it:
+
+  ```toml
+  [package.metadata.gizmo.editors.<id>]
+  path = "../../editors/network"   # relative to the Cargo.toml
+  exclude = ["pkg"]                # optional
+  ```
+
+  A Studio's build copies the folders next to its module. `gizmo editors` is gone. A crate offers its
+  editor through `editors()` when its `editor` feature is on.
+- **Studio moved out of gizmos.** gizmos keeps Studio's page (`web/studio.html`, `web/studio/`,
+  declared in gizmo-package's Cargo.toml as `[package.metadata.gizmo.studio]`); the hosted Studio
+  is assembled and deployed by its own repository,
+  [gizmo-studio](https://github.com/jleugeri/gizmo-studio) (the former `studio/` crate and
+  `scripts/build-studio.sh`), at a new address: jleugeri.github.io/gizmo-studio. Its `Cargo.lock`
+  pins gizmos and the package repositories, so pushing them no longer breaks a deploy. gizmos'
+  Pages is the gallery alone, built from gizmos alone.
+- `gizmo_cli::run_studio(packages, web)`: a Studio's `gizmo`, whose `gizmo studio` serves the
+  Studio's built site. `gizmo studio --web` no longer defaults to gizmos' `web/` for a Studio.
+- `gizmo-site` (crate `site-wasm`): `gizmo` with the player packages, for the gallery.
+- **Packages place panels and blocks**: `.panel(Panel::new(editor, view, block).main())`,
+  `Panel::studio("preview").hidden()`, block places `main`, `sidebar`, `hidden`, and ranks.
+- **New**: `Package::description(text)` (shown in the gizmo menu), `Block::default_value(v)` (a
+  block's first value in Studio), `#[schemars(title = "…")]` on fields gives forms their labels.
+- gizmo-package turns on schemars' `preserve_order`, so serde_json keeps keys in insertion order
+  wherever it is built with gizmo-package (forms show fields in declaration order).
+
+### Studio
+
+- Editors' views are panels; an editor shows or hides its sidebar panels (`show`) and adds
+  controls to its tab's header (`tools`). The sidebar follows the open tab and disappears when
+  empty.
+- New editors: the SVG keyframe editor (drawing, selected element, keys, JSON), the state-machine
+  editor (graph, machine, selected state, variables) and the controls editor (the figure's actual
+  controls with the Preview tab: show, hide, rename, reorder). dpc's network editor is a module.
+- The gizmo menu shows every gizmo with its description and instance count, with Open and
+  New instance….
+- The instance chip renames (double-click) and removes (×); the caption is edited under the
+  preview; files are added, and deleted, in the fields that use them; unused files are warnings
+  with Delete; problems are listed from the status line.
+- Preview is shown as a page shows it, fitted to the view ("Fit to view") or at full width.
+- "Generate from…" can be undone ("Hold the earlier one again"); a source block only feeding
+  adaptors stays out of the way until something is generated from it; optional blocks can be
+  unset again.
+- One menu per block, labelled with where the block stands ("Held here", "Generated from
+  Schematic"): "Edit with" (the editors, when there is a choice) and "Get it from" (Load SVG…,
+  Load keyframes…, Generate from …, Edit a copy, Hold the earlier one again). Type names such as
+  `gizmo/keyed-svg@1` are gone from the UI; a block's ⓘ shows them, with its place, editor and
+  adaptors.
+- Keyframe editor: each key has a slider over its stops (stops as ticks under it, interpolated as
+  the engine does) and one 👁 that shows it on the drawing; stops lost theirs. A stop's values are
+  rows of element, attribute and value instead of JSON.
+- State-machine editor: "+ Row" in a state's Set adds the first key or variable it does not set
+  yet (it used to reset an existing row's value), and a key another row sets cannot be picked
+  twice.
+- Form fields are labelled in words and come in the order they are declared.
+- `studio.html?store=<name>` keeps a separate session. gizmo-studio has a smoke test of Studio
+  without dependencies, export included, which its CI runs in headless Chrome before deploying.
+
+### Packages and the page runtime
+
+- The state-machine demo is a traffic light with a button to cross.
+- A label an instance gives a control stays (the engine's no longer replaces it).
+- schem's editor (cmos-gizmos): an unset schematic opens blank; its animation loop runs only while
+  the canvas is shown.
+
+### Known gaps
+
+- schem's editor runs one session per page (a package with two schematic blocks would share it).
+- Uploaded packages bring no editors; a package loaded by URL needs its editors published in
+  `editors/<id>/` next to its module.
+- Every exported figure ships one runtime module with all of Studio's gizmos (about 2 MB).
+- Existing instances keep their documents: only new state-machine instances get the traffic light.

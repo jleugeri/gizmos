@@ -472,7 +472,11 @@ pub fn build_module(dir: &Path, out_dir: &Path, release: bool) -> Result<u128, S
 
 /// The module files of a wasm-pack output folder: its `.js` entry and `_bg.wasm`, as
 /// `package.js` / `package_bg.wasm` (a re-exporting `package.js` when the names differ).
-fn module_entries(pkg_dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+/// Files of a bundle: path and bytes.
+type Files = Vec<(String, Vec<u8>)>;
+
+/// A wasm-pack output folder's module: its name and its two files (`<name>.js`, `<name>_bg.wasm`).
+fn module_entries(pkg_dir: &Path) -> Result<(String, Files), String> {
     let wasm = fs::read_dir(pkg_dir)
         .map_err(|e| format!("{}: {e}", pkg_dir.display()))?
         .flatten()
@@ -487,16 +491,17 @@ fn module_entries(pkg_dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         .to_string();
     let js = pkg_dir.join(format!("{name}.js"));
     let read = |p: &Path| fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
-    let mut out = vec![
+    let files = vec![
         (format!("{name}.js"), read(&js)?),
         (format!("{name}_bg.wasm"), read(&wasm)?),
     ];
-    if name != MODULE_NAME {
-        let shim =
-            format!("export * from './{name}.js';\nexport {{ default }} from './{name}.js';\n");
-        out.push((format!("{MODULE_NAME}.js"), shim.into_bytes()));
-    }
-    Ok(out)
+    Ok((name, files))
+}
+
+/// `packages/<id>/package.js` of a bundle: the module, shipped once in `modules/<name>/`.
+pub fn package_shim(module: &str) -> String {
+    let js = format!("../../modules/{module}/{module}.js");
+    format!("export * from '{js}';\nexport {{ default }} from '{js}';\n")
 }
 
 /// A page showing every instance (`index.html` of a bundle and of `gizmo dev`).
@@ -523,8 +528,9 @@ pub enum ModuleSource {
 }
 
 /// A bundle of the package instances in `dir`: `instances/<slug>/{instance.json, assets,
-/// generated}`, `packages/<id>/package.js` (+ wasm), `gizmo-host.js`, `gizmo.css`, `index.html`
-/// (the layout Studio exports).
+/// generated}`, the package module once (`modules/<name>/`) with a `packages/<id>/package.js`
+/// for each package that points to it, `gizmo-host.js`, `gizmo.css`, `index.html` (the layout
+/// Studio exports).
 pub fn bundle(dir: &Path, module: &ModuleSource) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut entries = Vec::new();
     let mut ids = std::collections::BTreeSet::new();
@@ -579,13 +585,17 @@ pub fn bundle(dir: &Path, module: &ModuleSource) -> Result<Vec<(String, Vec<u8>)
         ModuleSource::Skip => None,
     };
     if let Some(md) = &module_dir {
-        let files = module_entries(md);
+        let module = module_entries(md);
         let _ = fs::remove_dir_all(&tmp);
-        let files = files?;
+        let (name, files) = module?;
+        for (file, b) in files {
+            entries.push((format!("modules/{name}/{file}"), b));
+        }
         for id in &ids {
-            for (name, b) in &files {
-                entries.push((format!("packages/{id}/{name}"), b.clone()));
-            }
+            entries.push((
+                format!("packages/{id}/{MODULE_NAME}.js"),
+                package_shim(&name).into_bytes(),
+            ));
         }
     }
     entries.push((
@@ -666,7 +676,7 @@ mod tests {
             assert!(names.contains(&want), "{want} missing from {names:?}");
         }
 
-        // A module folder with another name gets a `package.js` that re-exports it.
+        // The module is shipped once; each package's `package.js` re-exports it.
         let m = d.join("pkg");
         fs::create_dir_all(&m).unwrap();
         fs::write(m.join("lamp.js"), "export default 1;").unwrap();
@@ -676,7 +686,17 @@ mod tests {
             .iter()
             .find(|(n, _)| n == "packages/keyframe-inspector/package.js")
             .unwrap();
-        assert!(String::from_utf8_lossy(&shim.1).contains("./lamp.js"));
+        assert!(String::from_utf8_lossy(&shim.1).contains("../../modules/lamp/lamp.js"));
+        assert!(
+            entries
+                .iter()
+                .any(|(n, _)| n == "modules/lamp/lamp_bg.wasm")
+        );
+        assert!(
+            !entries
+                .iter()
+                .any(|(n, _)| n.starts_with("packages/") && n.ends_with(".wasm"))
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -3,16 +3,15 @@
 // A session holds instances of any packages Studio has: `{ slug, doc, assets }`, where `doc` is
 // the instance document and `assets` a Map path → Uint8Array of its files. The package's manifest
 // decides the UI: its `main` blocks are tabs next to Preview, its `sidebar` blocks boxes in the
-// sidebar. Each block opens in an editor for its type (chosen per block, remembered here): a
-// preinstalled frame editor, one the package suggests, one added by URL, or a form from the type's
-// schema. After every change Studio validates, generates and refreshes the preview, and gives each
+// sidebar. Each block opens in an editor for its type (chosen per block, remembered here): one of
+// Studio's, one a package brings (in-page modules whose views are panels), or a form from the
+// type's schema. After every change Studio validates, generates and refreshes the preview, and gives each
 // issue to the block that owns its pointer.
 
 import { definePackageInstance, initGizmos, unmountGizmos, assetPathsOf } from '../gizmo-host.js';
 import { buildTar, parseTar } from './tar.js';
 import { adaptedOf, escapeToken, getAt, relativeTo, routeIssues, setAt } from './doc.js';
 import { initialValue, schemaForm } from './forms.js';
-import { openFrameEditor } from './frames.js';
 import { studioPackages, uploadedPackages, urlPackages } from './packages.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,26 +31,29 @@ const dec = new TextDecoder();
 
 /** Editors that come with Studio, by the types they handle. */
 const PREINSTALLED = [
-  { url: new URL('./editors/keyed-svg.html', import.meta.url).href, label: 'SVG keyframes', types: ['gizmo/keyed-svg@1'] },
-  { url: new URL('./editors/fsm/index.html', import.meta.url).href, label: 'State machine', types: ['player/fsm@1'] },
+  { id: 'keyed-svg', moduleUrl: new URL('./editors/keyed-svg/editor.js', import.meta.url).href, label: 'SVG keyframes', types: ['gizmo/keyed-svg@1'] },
+  { id: 'fsm', moduleUrl: new URL('./editors/fsm/editor.js', import.meta.url).href, label: 'State machine', types: ['player/fsm@1'] },
+  { id: 'controls', moduleUrl: new URL('./editors/controls/editor.js', import.meta.url).href, label: 'Controls', types: ['gizmo/controls@1'] },
 ];
 const FILE_EDITOR = 'file';
 const FORM_EDITOR = 'form';
+const PREVIEW = 'panel:studio:preview:'; // the Preview tab: Studio's own `preview` view
 
 const S = {
   sources: [], // package sources (packages.js)
   uploads: [], // { name, files: [[path, bytes]] } for the session
   urls: [], // package URLs for the session
-  instances: [], // { slug, doc, assets: Map }
+  gizmo: null, // the package id Studio is working on
+  instances: [], // its instances: { slug, doc, assets: Map }
   active: 0,
-  tab: 'preview',
+  tab: PREVIEW,
   // Results for the active instance.
   issues: [],
   generated: null, // Map path → Uint8Array
   iface: null,
 };
 
-let current = null; // the open editor: { block, form?, frame?, close() }
+let current = null; // the open editor: { block, form?, close() }
 const blobUrls = [];
 
 function status(msg, err = false) {
@@ -83,6 +85,7 @@ const inst = () => S.instances[S.active] || null;
 async function addSource(load, what) {
   try {
     const src = await load();
+    await loadEditorModules(src);
     S.sources = S.sources.filter((s) => s.key !== src.key);
     S.sources.push(src);
     status(`${what}: ${src.manifests.map((m) => m.label).join(', ') || 'no packages'}`);
@@ -121,10 +124,22 @@ async function update() {
     const f = S.generated ? src.interface(id, i.doc, i.assets) : null;
     S.iface = f?.ok || null;
   }
+  const used = assetPathsOf(i.doc);
+  for (const p of i.assets.keys()) {
+    if (!used.has(p)) S.issues.push({ severity: 'warning', at: '', asset: p, message: `${p} is not used (it is left out of the export)` });
+  }
   i.bad = S.issues.some((x) => x.severity === 'error');
+  for (const [k, s] of sessions) s.then((x) => x.update?.(getAt(i.doc, k.split('\n')[1]) ?? null), () => {});
   refreshIssues();
-  if (S.tab === 'preview') renderPreview();
-  current?.frame?.sendContext?.();
+}
+
+// An optional block that only feeds adaptors (a schematic a drawing can be generated from) is
+// left out while it is unset and nothing is generated from it: it appears once the user picks
+// “Generate from …” on a block it can fill.
+function dormant(m, b) {
+  if (!b.optional || getAt(inst()?.doc, b.at) != null) return false;
+  const feeds = m.blocks.filter((x) => (x.adaptors || []).some((a) => a.from === b.at));
+  return feeds.length > 0 && !feeds.some((x) => adaptedOf(getAt(inst().doc, x.at))?.from === b.at);
 }
 
 function blocksOf(m) {
@@ -137,8 +152,13 @@ function refreshIssues() {
   if (current) {
     const own = (routed.get(current.block.at) || []).map((x) => ({ ...x, at: relativeTo(x.at, current.block.at) }));
     current.form?.setIssues(own);
-    current.frame?.setIssues(own);
     current.fileIssues?.(own);
+  }
+  // In-page editors get their block's issues (pointers relative to the block), if they take them.
+  for (const [k, sess] of sessions) {
+    const at = k.split('\n')[1];
+    const own = (at ? routed.get(at) || [] : S.issues).map((x) => ({ ...x, at: relativeTo(x.at, at) }));
+    sess.then((x) => x.issues?.(own), () => {});
   }
   for (const [at, f] of sideForms) {
     f.setIssues((routed.get(at) || []).map((x) => ({ ...x, at: relativeTo(x.at, at) })));
@@ -148,18 +168,28 @@ function refreshIssues() {
   renderProblems(routed);
   renderInstanceBar();
   const n = S.issues.filter((x) => x.severity === 'error').length;
-  status(n ? `${n} problem(s)` : S.issues.length ? `OK, ${S.issues.length} warning(s)` : 'OK');
+  const w = S.issues.length - n;
+  status(n ? `${n} problem(s)${w ? `, ${w} warning(s)` : ''} ▴` : w ? `OK, ${w} warning(s) ▴` : 'OK');
+  $('status').classList.toggle('ps-has-issues', S.issues.length > 0);
+  if (!S.issues.length) problemsPop.hidden = true;
 }
 
 // --- main pane -----------------------------------------------------------------------------------
 
 function renderTabs(routed = routeIssues(S.issues, blocksOf(manifestOf(idOf(inst()?.doc), versionOf(inst()?.doc))))) {
   const m = manifestOf(idOf(inst()?.doc), versionOf(inst()?.doc));
-  const tabs = [...(m?.blocks || []).filter((b) => b.place === 'main').map((b) => ({ id: b.at, label: b.label })), { id: 'preview', label: 'Preview' }];
-  if (!tabs.some((t) => t.id === S.tab)) S.tab = 'preview';
+  const panels = panelsOf(m);
+  const panelled = new Set(panels.map((p) => p.block));
+  const mains = panels.filter((p) => p.place === 'main');
+  const tabs = [
+    ...mains.filter((p) => p.rank <= 0).map((p) => ({ id: p.key, label: p.label, issuesOf: p.block || undefined })),
+    ...(m?.blocks || []).filter((b) => b.place === 'main' && !panelled.has(b.at) && !dormant(m, b)).map((b) => ({ id: b.at, label: b.label })),
+    ...mains.filter((p) => p.rank > 0).map((p) => ({ id: p.key, label: p.label, issuesOf: p.block || undefined })),
+  ];
+  if (!tabs.some((t) => t.id === S.tab)) S.tab = tabs.find((t) => t.id === PREVIEW)?.id || tabs[0]?.id || PREVIEW;
   $('tabs').replaceChildren(
     ...tabs.map((t) => {
-      const own = routed.get(t.id) || [];
+      const own = t.id === PREVIEW ? [] : routed.get(t.issuesOf ?? t.id) || [];
       const errs = own.filter((x) => x.severity === 'error').length;
       const warns = own.length - errs;
       return h('button', { type: 'button', role: 'tab', class: t.id === S.tab ? 'on' : '', onclick: () => openTab(t.id) },
@@ -178,8 +208,40 @@ function openTab(id) {
   S.tab = id;
   closeEditor();
   renderTabs();
-  if (id === 'preview') return renderPreview();
+  showSidePanels();
+  if (!inst()) {
+    unmountGizmos($('pane'));
+    return $('pane').replaceChildren(h('div', { class: 'ps-note' }, 'No instance yet: create one with “+ New instance”.'));
+  }
   const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
+  // A block edited in panels opens as its main panel.
+  const panel = panelsOf(m).find((p) => p.key === id || (p.block === id && p.place === 'main'));
+  if (panel) {
+    S.tab = panel.key;
+    renderTabs();
+    showSidePanels();
+    unmountGizmos($('pane'));
+    const el = h('div', { class: 'ps-panel' });
+    const block = m.blocks.find((b) => b.at === panel.block);
+    if (block) {
+      // A block's main panel keeps the block's header: its details (ⓘ) and its menu (the editor,
+      // when Studio chose it and not the package, and where the block comes from).
+      const placed = (m.panels || []).some((q) => q.block === block.at);
+      const chosen = placed ? null : chosenEditor(block, true);
+      const menu = blockMenu(block, true, chosen);
+      const head = h('div', { class: 'ps-editor-head' }, blockInfo(block, chosen), menu);
+      $('pane').replaceChildren(h('div', { class: 'ps-panel-wrap' }, head, el));
+      // The editor's own controls for this view join the header (`session.tools(view)`), and the
+      // ways it can fill the block (`session.sources(view)`, e.g. Load SVG…) join the menu.
+      sessionFor(panel).then((sess) => {
+        if (!adaptedOf(getAt(inst().doc, block.at))) menu?.addSources(sess.sources?.(panel.view) || []);
+        const tools = sess.tools?.(panel.view) || [];
+        if (tools.length && head.isConnected) head.append(h('span', { class: 'ps-head-sep' }), ...tools);
+      }, () => {});
+    } else $('pane').replaceChildren(el);
+    current = { block: block || { at: '' }, close: mountPanel(el, panel) };
+    return refreshIssues();
+  }
   const block = m.blocks.find((b) => b.at === id);
   openBlock($('pane'), block, { main: true });
   refreshIssues();
@@ -190,18 +252,77 @@ function revokeBlobs() {
 }
 
 let previewSeq = 0;
-async function renderPreview() {
-  const pane = $('pane');
+// The preview shows the figure as a page would. A figure fills its container's width (all do
+// today), so it is shown at the size that fits the view (“Fit”), or at the view's full width
+// (“Fill”, scrolling as a page would).
+const SIZE_KEY = 'gizmo-studio:preview-size';
+let previewObserver = null;
+
+function previewBar(refit) {
+  const sel = h('select', { title: 'How big to show the figure' },
+    h('option', { value: 'fit' }, 'Fit to view'),
+    h('option', { value: 'fill' }, 'Full width'));
+  sel.value = localStorage.getItem(SIZE_KEY) || 'fit';
+  sel.addEventListener('change', () => {
+    localStorage.setItem(SIZE_KEY, sel.value);
+    refit();
+  });
+  return h('div', { class: 'ps-preview-bar' }, h('label', { class: 'ps-dim' }, 'Size ', sel));
+}
+
+function fitFigure(box, fig) {
+  previewObserver?.disconnect();
+  fig.style.width = '';
+  if ((localStorage.getItem(SIZE_KEY) || 'fit') !== 'fit') return;
+  const pad = (k) => parseFloat(getComputedStyle(box)[k]) || 0;
+  const W = box.clientWidth - pad('paddingLeft') - pad('paddingRight');
+  // Only a figure that fills its container is fitted; one with a size of its own keeps it.
+  if (Math.abs(fig.offsetWidth - W) > 2) return;
+  const fit = () => {
+    // Room below the figure's top (padding, margins), down to the bottom padding.
+    const top = fig.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const H = box.clientHeight - top - pad('paddingBottom') - (parseFloat(getComputedStyle(fig).marginBottom) || 0);
+    const W = box.clientWidth - pad('paddingLeft') - pad('paddingRight');
+    // The widest width whose height fits (height grows with width, not in proportion: the
+    // control bar's does not).
+    const fits = (w) => {
+      fig.style.width = `${w}px`;
+      return fig.offsetHeight <= H - 1;
+    };
+    if (fits(Math.floor(W))) return;
+    let lo = 240;
+    let hi = Math.floor(W);
+    while (hi - lo > 2) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    fig.style.width = `${lo}px`;
+  };
+  fit();
+  // Refit when the view resizes, or when the figure's height changes on its own (late drawings).
+  let frame = 0;
+  previewObserver = new ResizeObserver(() => {
+    if (!fig.isConnected) return previewObserver?.disconnect();
+    cancelAnimationFrame(frame);
+    // (A fit that ends at the same size reports nothing, so this does not loop.)
+    frame = requestAnimationFrame(fit);
+  });
+  previewObserver.observe(box);
+  previewObserver.observe(fig);
+}
+
+async function renderPreview(pane) {
   const seq = ++previewSeq;
   unmountGizmos(pane);
   revokeBlobs();
   const i = inst();
-  if (!i) return pane.replaceChildren(h('div', { class: 'ps-note' }, 'No instance yet: create one with “+ New”.'));
   if (!S.generated) {
     return pane.replaceChildren(h('div', { class: 'ps-note' }, 'Nothing to show until the problems are fixed (see the sidebar).'));
   }
   const fig = h('figure', { class: 'gizmo' });
-  pane.replaceChildren(h('div', { class: 'ps-preview' }, fig));
+  const box = h('div', { class: 'ps-preview' }, fig);
+  pane.replaceChildren(previewBar(() => fitFigure(box, fig)), box);
   const files = S.generated;
   const type = (p) => (p.endsWith('.svg') ? 'image/svg+xml' : p.endsWith('.json') ? 'application/json' : 'application/octet-stream');
   try {
@@ -222,37 +343,50 @@ async function renderPreview() {
     });
     if (seq !== previewSeq) return;
     await initGizmos(pane);
+    if (seq !== previewSeq) return;
+    editableCaption(fig, i);
+    fitFigure(box, fig);
   } catch (e) {
     if (seq === previewSeq) pane.replaceChildren(h('div', { class: 'ps-note' }, `Preview failed: ${e.message || e}`));
   }
 }
 
+// The caption is edited where it shows: under the figure (its plain text; blank removes it).
+function editableCaption(fig, i) {
+  let cap = fig.querySelector(':scope > figcaption');
+  if (!cap) fig.append((cap = h('figcaption', { class: 'ps-caption-empty' })));
+  cap.contentEditable = 'plaintext-only';
+  cap.spellcheck = true;
+  cap.dataset.placeholder = 'Add a caption';
+  cap.title = 'The caption: click to edit';
+  cap.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      cap.blur();
+    }
+  });
+  cap.addEventListener('blur', () => {
+    const text = cap.textContent.trim();
+    if (text !== (i.doc.caption || '')) setBlock('/caption', text || undefined);
+  });
+}
+
 // --- editors -------------------------------------------------------------------------------------
 
-const hostOf = (u) => {
-  try {
-    const x = new URL(u, location.href);
-    return x.origin === location.origin ? x.pathname : x.host + x.pathname;
-  } catch {
-    return u;
-  }
-};
 const prefKey = (pkg, at) => `gizmo-studio:editor:${pkg}:${at}`;
-const userEditorsKey = (type) => `gizmo-studio:editors:${type}`;
-const userEditors = (type) => JSON.parse(localStorage.getItem(userEditorsKey(type)) || '[]');
-
+// A block's editors: Studio's own and those its packages bring (editors only come in packages).
 function editorsFor(block) {
   const list = [];
   if (block.type === 'gizmo/asset@1') list.push({ id: FILE_EDITOR, label: 'File', from: 'Studio' });
-  for (const e of PREINSTALLED) if (e.types.includes(block.type)) list.push({ id: e.url, url: e.url, label: e.label, from: 'Studio' });
+  // Only editors whose module loaded.
+  for (const e of PREINSTALLED) if (e.mod && e.types.includes(block.type)) list.push({ id: e.id, label: e.label, from: 'Studio', editor: e });
   for (const src of S.sources) {
     for (const e of src.editors || []) {
-      if (e.types.includes(block.type) && !list.some((x) => x.id === e.url)) list.push({ id: e.url, url: e.url, label: e.label, from: src.label });
+      if (e.mod && e.types.includes(block.type) && !list.some((x) => x.id === e.id)) list.push({ id: e.id, label: e.label, from: src.label, editor: e });
     }
   }
-  for (const u of block.suggested_editors || []) if (!list.some((e) => e.id === u)) list.push({ id: u, url: u, label: hostOf(u), from: 'suggested by the package' });
-  for (const u of userEditors(block.type)) if (!list.some((e) => e.id === u)) list.push({ id: u, url: u, label: hostOf(u), from: 'added by you' });
-  list.push({ id: FORM_EDITOR, label: 'Form', from: 'Studio, from the type’s schema' });
+  // The form is built from the block's schema: offered when there is one, or as the last resort.
+  if (block.schema || !list.length) list.push({ id: FORM_EDITOR, label: 'Form', from: 'Studio, from the type’s schema' });
   return list;
 }
 
@@ -260,27 +394,57 @@ function chosenEditor(block, main) {
   const list = editorsFor(block);
   const pref = localStorage.getItem(prefKey(idOf(inst().doc), block.at));
   if (pref && list.some((e) => e.id === pref)) return list.find((e) => e.id === pref);
-  return main ? list[0] : list.find((e) => e.id === FILE_EDITOR) || list.find((e) => e.id === FORM_EDITOR);
+  if (main) return list[0];
+  // In the sidebar: an in-page editor, else the file picker or the form.
+  return list.find((e) => e.editor) || list.find((e) => e.id === FILE_EDITOR) || list.find((e) => e.id === FORM_EDITOR) || list[0];
 }
 
-function editorSelect(block, chosen, onPick) {
-  const list = editorsFor(block);
-  const sel = h('select', { title: `Editors for ${block.type}` },
-    list.map((e) => h('option', { value: e.id, title: e.url || '' }, `${e.label} — ${e.from}`)),
-    h('option', { value: '+url' }, 'Add an editor by URL…'));
-  sel.value = chosen.id;
+/** A block's menu: which editor edits it (“Edit with”, when there is a choice and `chosen` is
+ * given) and where it comes from (“Get it from”: the editor's sources added later by
+ * `addSources([{ label, title?, run() }])`, generating it from another block, and back). Its closed
+ * label says where the block stands. Null when it offers nothing. */
+function blockMenu(block, main, chosen) {
+  const value = getAt(inst().doc, block.at);
+  const adapted = adaptedOf(value);
+  const reopen = () => (main ? openTab(block.at) : renderSide());
+  const acts = new Map();
+  const opt = (label, act, title) => {
+    const k = `a${acts.size}`;
+    acts.set(k, act);
+    return h('option', { value: k, title }, label);
+  };
+  const editors = chosen ? editorsFor(block) : [];
+  const edit = editors.length > 1
+    ? h('optgroup', { label: 'Edit with' }, editors.map((e) => opt(`${e.id === chosen.id ? '✓ ' : '\u2003'}${e.label} (${e.from})`, () => {
+      localStorage.setItem(prefKey(idOf(inst().doc), block.at), e.id);
+      reopen();
+    })))
+    : null;
+  const get = h('optgroup', { label: 'Get it from' });
+  if (adapted) {
+    get.append(opt('Edit a copy', () => editCopy(block, main), 'Hold a copy of the current output instead; it stops following its source'));
+    if (inst().held?.[block.at]) get.append(opt('Hold the earlier one again', () => holdAgain(block, main), 'Undo generating it: go back to what this block held before'));
+  } else {
+    for (const a of block.adaptors || []) get.append(opt(`Generate from ${blockLabel(a.from)}`, () => adaptFrom(block, a, main), `${blockLabel(a.from)} makes it; it follows every change there`));
+  }
+  const where = adapted ? `Generated from ${blockLabel(adapted.from)}` : value == null ? 'Not set' : 'Held here';
+  const summary = h('option', { value: '', hidden: true }, edit ? `${chosen.label} · ${where}` : where);
+  const sel = h('select', { class: 'ps-block-menu', title: 'Which editor, and where this block comes from' }, summary, edit, get);
+  sel.value = '';
+  const sync = () => {
+    get.hidden = !get.children.length;
+    sel.hidden = !edit && get.hidden;
+  };
+  sync();
   sel.addEventListener('change', () => {
-    let id = sel.value;
-    if (id === '+url') {
-      const u = prompt(`URL of an editor for ${block.type} (it speaks Studio's editor protocol v1):`);
-      if (!u) return (sel.value = chosen.id);
-      const href = new URL(u, location.href).href;
-      localStorage.setItem(userEditorsKey(block.type), JSON.stringify([...new Set([...userEditors(block.type), href])]));
-      id = href;
-    }
-    localStorage.setItem(prefKey(idOf(inst().doc), block.at), id);
-    onPick();
+    const act = acts.get(sel.value);
+    sel.value = '';
+    act?.();
   });
+  sel.addSources = (list) => {
+    get.prepend(...list.map((x) => opt(x.label, () => x.run(), x.title)));
+    sync();
+  };
   return sel;
 }
 
@@ -294,9 +458,31 @@ function setBlock(at, value) {
 function adaptFrom(block, a, main) {
   const i = inst();
   const src = manifestOf(idOf(i.doc), versionOf(i.doc))?.blocks.find((b) => b.at === a.from);
-  if (getAt(i.doc, a.from) == null && src) i.doc = setAt(i.doc, a.from, initialValue(src.schema));
+  // Kept so that “Hold it again” can undo this: the held value, and the source if this sets it.
+  const before = { value: getAt(i.doc, block.at) ?? null, from: a.from, source: null };
+  if (getAt(i.doc, a.from) == null && src) {
+    i.doc = setAt(i.doc, a.from, startValue(src));
+    before.source = JSON.stringify(getAt(i.doc, a.from));
+  }
+  i.held = { ...(i.held || {}), [block.at]: before };
   setBlock(block.at, { adapted: { by: a.id, from: a.from } });
-  main ? openTab(block.at) : renderSide();
+  // The source block may sit in the sidebar (it appears or goes with this).
+  if (main) openTab(block.at);
+  renderSide();
+}
+
+/** Undo “Generate from…”: hold `block`'s earlier value again; a source that it set and nobody
+ *  changed since is unset again. */
+function holdAgain(block, main) {
+  const i = inst();
+  const before = i.held?.[block.at];
+  if (!before) return;
+  if (before.source && JSON.stringify(getAt(i.doc, before.from)) === before.source) i.doc = setAt(i.doc, before.from, undefined);
+  delete i.held[block.at];
+  setBlock(block.at, before.value ?? undefined);
+  // The source block may sit in the sidebar (it appears or goes with this).
+  if (main) openTab(block.at);
+  renderSide();
 }
 
 /** Replace adapted `block` by a held copy of what its adaptor makes now. */
@@ -305,64 +491,110 @@ function editCopy(block, main) {
   const id = idOf(i.doc);
   const r = sourceOf(id, versionOf(i.doc)).resolve(id, i.doc, i.assets);
   if (!r.ok) return status(`Cannot copy ${block.at}: ${(r.issues || []).map((x) => x.message).join('; ')}`, true);
+  if (i.held) delete i.held[block.at];
   setBlock(block.at, getAt(r.ok, block.at));
-  main ? openTab(block.at) : renderSide();
+  // The source block may sit in the sidebar (it appears or goes with this).
+  if (main) openTab(block.at);
+  renderSide();
 }
 
 /** Open `block`'s chosen editor in `container` (the main pane, or a sidebar box body). */
+/** A block's first value: the package's default for it, else one built from its schema. */
+const startValue = (b) => structuredClone(b.default ?? initialValue(b.schema));
+
+// --- what Studio says about blocks: labels in words, the internals behind an ⓘ ---------------------
+
+/** A block's label, by its place in the instance document. */
+function blockLabel(at) {
+  const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
+  return m?.blocks.find((b) => b.at === at)?.label || at.split('/').pop() || at;
+}
+
+/** A type in words: `event-trace@1` → “Event trace”. */
+function typeWords(t) {
+  const w = String(t || '').replace(/@\d+$/, '').split('/').pop().replace(/[-_]+/g, ' ').trim();
+  return w ? w[0].toUpperCase() + w.slice(1) : '';
+}
+
+/** An ⓘ that opens a block's details: its type, place, editor, what it is generated from. For
+ * when something does not work; the rest of Studio speaks of blocks by their labels. */
+function blockInfo(block, editor) {
+  const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
+  const adapted = adaptedOf(getAt(inst().doc, block.at));
+  const row = (k, v) => (v ? [h('dt', {}, k), h('dd', {}, h('code', {}, v))] : []);
+  const pop = h('div', { class: 'ps-info-pop', popover: 'auto' },
+    h('strong', {}, block.label || block.at),
+    h('dl', {},
+      ...row('Type', block.type),
+      ...row('In the document at', block.at),
+      ...row('Editor', editor ? `${editor.label} (${editor.from})` : ''),
+      ...row('Generated from', adapted ? `${adapted.from} by ${adapted.by}` : ''),
+      ...row('Can be generated by', (block.adaptors || []).map((a) => `${a.id} from ${a.from}`).join(', ')),
+      ...row('Accepts', (block.accepts || []).join(', ')),
+      ...row('Package', m ? `${m.id}@${m.version}` : '')));
+  const btn = h('button', { type: 'button', class: 'ps-info', title: 'Details of this block' }, 'ⓘ');
+  btn.addEventListener('click', () => {
+    const r = btn.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 360))}px`;
+    pop.style.top = `${r.bottom + 4}px`;
+    pop.togglePopover();
+  });
+  return h('span', { class: 'ps-info-wrap' }, btn, pop);
+}
+
 function openBlock(container, block, { main }) {
   const i = inst();
   const value = getAt(i.doc, block.at);
   const chosen = chosenEditor(block, main);
-  const head = h('div', { class: 'ps-editor-head' },
-    h('span', { class: 'ps-dim' }, block.type),
-    editorSelect(block, chosen, () => (main ? openTab(block.at) : renderSide())));
+  const head = h('div', { class: 'ps-editor-head' }, blockInfo(block, chosen), blockMenu(block, main, chosen));
   const body = h('div', { class: 'ps-editor-body' });
   container.replaceChildren(...(main ? [head, body] : [body]));
-  if (!main) container.parentElement.querySelector('header')?.append(head.lastChild);
+  const menu = head.querySelector('select');
+  const boxHead = main ? null : container.parentElement.querySelector('header');
+  if (boxHead && menu) boxHead.append(menu);
+  if (boxHead && !boxHead.querySelector('.ps-info-wrap')) boxHead.append(head.querySelector('.ps-info-wrap'));
   const ed = { block, close() {} };
   const adapted = adaptedOf(value);
-  // A block that adaptors can fill: switch between holding it and generating it.
-  const ways = block.adaptors || [];
-  if (ways.length && !adapted) {
-    head.append(h('select', {
-      title: 'Generate this block from another one instead of holding it',
-      onchange: (e) => {
-        const a = ways[+e.target.value];
-        if (a) adaptFrom(block, a, main);
-      },
-    }, h('option', { value: '' }, 'Generate from…'), ways.map((a, k) => h('option', { value: k }, `${a.from} (${a.id})`))));
-  }
   if (adapted) {
     body.append(h('div', { class: 'ps-note' },
-      `Generated from ${adapted.from} by ${adapted.by}: edit ${adapted.from}. `,
-      h('button', {
-        type: 'button',
-        title: 'Hold a copy of the current output instead; it stops following its source',
-        onclick: () => editCopy(block, main),
-      }, 'Edit a copy')));
+      `Generated from ${blockLabel(adapted.from)}: edit that instead, or pick “Edit a copy” in the menu above.`));
+  } else if (chosen.id === FILE_EDITOR) {
+    // A file field is where files are added, set or not ('(none)' unsets it).
+    Object.assign(ed, fileEditor(body, block, value));
   } else if (value == null && block.optional) {
     body.append(h('div', { class: 'ps-note' }, 'Not set. ',
-      h('button', { type: 'button', onclick: () => { setBlock(block.at, initialValue(block.schema)); main ? openTab(block.at) : renderSide(); } }, 'Set it')));
-  } else if (chosen.id === FILE_EDITOR) {
-    Object.assign(ed, fileEditor(body, block, value));
+      h('button', { type: 'button', onclick: () => { setBlock(block.at, startValue(block)); main ? openTab(block.at) : renderSide(); } }, 'Set it')));
   } else if (chosen.id === FORM_EDITOR) {
     const form = schemaForm(block.schema, value ?? undefined, { onChange: (v) => setBlock(block.at, v) });
+    // An optional block can go back to unset (the package's defaults).
+    if (block.optional) {
+      body.append(h('div', { class: 'ps-unset' }, h('button', {
+        type: 'button',
+        title: 'Leave this block unset: the gizmo’s defaults apply',
+        onclick: () => {
+          setBlock(block.at, undefined);
+          main ? openTab(block.at) : renderSide();
+        },
+      }, 'Unset')));
+    }
     body.append(form.el);
     ed.form = form;
   } else {
-    ed.frame = openFrameEditor(body, {
-      url: chosen.url,
-      block,
-      value: value ?? null,
-      schema: block.schema,
-      onChange: (v) => setBlock(block.at, v),
-      context: () => ({ doc: inst().doc, interface: S.iface }),
-    });
-    ed.close = () => ed.frame.close();
+    // An in-page editor's views are panels (panelsOf); a block only lands here without one.
+    body.append(h('div', { class: 'ps-note' }, `The ${chosen.label} editor shows this block in its own panels.`));
   }
   if (main) current = ed;
   return ed;
+}
+
+/** Delete file `path` from the instance. */
+function deleteAsset(path) {
+  const i = inst();
+  if (!i?.assets.has(path)) return;
+  i.assets.delete(path);
+  status(`Deleted ${path}`);
+  renderSide();
+  changed();
 }
 
 /** A `gizmo/asset@1` block: pick one of the instance's files (of an accepted format), or add one. */
@@ -371,9 +603,10 @@ function fileEditor(body, block, value) {
   const accepts = block.accepts || [];
   const sel = h('select', {}, h('option', { value: '' }, '(none)'), [...i.assets.keys()].map((p) => h('option', { value: p }, p)));
   sel.value = value?.asset || '';
-  const fmt = h('select', { title: 'The file’s format' }, (accepts.length ? accepts : [value?.type || '']).map((t) => h('option', { value: t }, t || '(any)')));
+  const fmt = h('select', { title: 'The file’s format' }, (accepts.length ? accepts : [value?.type || '']).map((t) => h('option', { value: t }, typeWords(t) || '(any)')));
+  if (accepts.length <= 1) fmt.hidden = true;
   if (value?.type) fmt.value = value.type;
-  const put = () => setBlock(block.at, sel.value ? { asset: sel.value, ...(fmt.value ? { type: fmt.value } : {}) } : null);
+  const put = () => setBlock(block.at, sel.value ? { asset: sel.value, ...(fmt.value ? { type: fmt.value } : {}) } : undefined);
   sel.addEventListener('change', put);
   fmt.addEventListener('change', put);
   const input = h('input', { type: 'file', hidden: true });
@@ -390,16 +623,186 @@ function fileEditor(body, block, value) {
   const issuesBox = h('div');
   body.append(h('div', { class: 'ps-box-body' },
     h('div', { class: 'ps-row' }, sel, fmt),
-    h('div', { class: 'ps-row' }, h('button', { type: 'button', onclick: () => input.click() }, 'Add a file…'), input),
-    accepts.length ? h('div', { class: 'ps-hint' }, `Takes ${accepts.join(', ')}.`) : null,
+    h('div', { class: 'ps-row' },
+      h('button', { type: 'button', onclick: () => input.click() }, 'Add a file…'), input,
+      value?.asset && i.assets.has(value.asset)
+        ? h('button', { type: 'button', title: 'Delete this file from the instance and leave this field unset', onclick: () => {
+          if (!confirm(`Delete ${value.asset} from this instance?`)) return;
+          setBlock(block.at, undefined);
+          deleteAsset(value.asset);
+        } }, 'Delete file')
+        : null),
+    accepts.length ? h('div', { class: 'ps-hint' }, `Takes: ${accepts.map(typeWords).join(', ')}.`) : null,
     issuesBox));
   const setIssues = (list) => issuesBox.replaceChildren(...list.map((x) => h('div', { class: `pf-issue pf-${x.severity}` }, x.message)));
   return { fileIssues: setIssues, setIssues };
 }
 
+// --- in-page editors ----------------------------------------------------------------------------
+//
+// An editor that is a module (docs/packages.md) edits one block in a session, whose views Studio
+// mounts as panels: tabs in the main pane and boxes in the sidebar. The package places them
+// (`manifest.panels`); for a block it left to Studio whose chosen editor is a module, every view
+// goes where the view itself asks (`views[].place`).
+
+async function loadEditorModules(src) {
+  for (const e of src.editors || []) {
+    if (!e.moduleUrl) continue;
+    try {
+      e.mod = await import(e.moduleUrl);
+    } catch (err) {
+      status(`${src.label}: the ${e.label} editor did not load (${err.message || err})`, true);
+    }
+  }
+}
+
+const moduleEditor = (id) => [STUDIO_EDITOR, ...PREINSTALLED, ...S.sources.flatMap((s) => s.editors || [])].find((e) => e.id === id && e.mod);
+
+function panelsOf(m) {
+  if (!m || !inst()) return [];
+  const viewOf = (editor, view) => moduleEditor(editor)?.mod.views.find((v) => v.id === view);
+  const placed = (m.panels || []).filter((p) => moduleEditor(p.editor));
+  // Studio's own views: where they ask to go, unless the package placed (or hid) them.
+  for (const v of STUDIO_EDITOR.mod.views) {
+    if (!placed.some((p) => p.editor === 'studio' && p.view === v.id)) placed.push({ editor: 'studio', view: v.id, block: '', place: v.place });
+  }
+  const out = placed.filter((p) => p.place !== 'hidden').map((p) => ({ ...p, label: p.label || viewOf(p.editor, p.view)?.label || p.view }));
+  const panelled = new Set((m.panels || []).map((p) => p.block));
+  for (const b of m.blocks) {
+    if (b.place === 'hidden' || panelled.has(b.at) || adaptedOf(getAt(inst().doc, b.at)) || dormant(m, b)) continue;
+    const e = chosenEditor(b, b.place === 'main').editor;
+    if (!e?.mod) continue;
+    for (const v of e.mod.views) {
+      const place = v.place === 'main' ? 'main' : 'sidebar';
+      out.push({ editor: e.id, view: v.id, block: b.at, place, label: place === 'main' ? b.label : v.label });
+    }
+  }
+  return out
+    .map((p) => {
+      const v = viewOf(p.editor, p.view) || {};
+      return { ...p, rank: v.rank || 0, with: v.with, key: `panel:${p.editor}:${p.view}:${p.block}` };
+    })
+    .sort((a, b) => a.rank - b.rank);
+}
+
+const sessions = new Map(); // `${editor}\n${block}` → Promise<session>
+
+function sessionFor(p) {
+  const k = `${p.editor}\n${p.block}`;
+  if (!sessions.has(k)) {
+    const e = moduleEditor(p.editor);
+    sessions.set(k, Promise.resolve().then(() => e.mod.open({
+      value: getAt(inst().doc, p.block) ?? null,
+      at: p.block,
+      onChange: (v) => setBlock(p.block, v),
+      wasm: e.wasm,
+      // The instance's actions and generated files, as of the last update.
+      context: () => ({ interface: S.iface, generated: S.generated }),
+      show: (view, on) => {
+        shown.set(`panel:${p.editor}:${view}:${p.block}`, !!on);
+        showSidePanels();
+      },
+    })));
+  }
+  return sessions.get(k);
+}
+
+function closeSessions() {
+  for (const s of sessions.values()) s.then((x) => x.close(), () => {});
+  sessions.clear();
+  shown.clear();
+}
+
+// Which sidebar panels show: an editor's panels only while its main panel is the open tab (an
+// editor without one: whatever the tab), and only those the editor itself wants now (`show`).
+const shown = new Map(); // panel key → false when its editor hides it
+
+function showSidePanels() {
+  const m = manifestOf(idOf(inst()?.doc), versionOf(inst()?.doc));
+  const mains = panelsOf(m).filter((p) => p.place === 'main');
+  const open = mains.find((p) => p.key === S.tab);
+  const same = (a, b) => a && b && a.editor === b.editor && a.block === b.block;
+  for (const { p, box } of sideBoxes) {
+    const hasMain = mains.some((q) => same(q, p));
+    // A view `with: 'preview'` belongs to the Preview tab (the figure's controls).
+    const away = p.with === 'preview' ? S.tab !== PREVIEW : hasMain && !same(open, p);
+    box.hidden = away || shown.get(p.key) === false;
+  }
+  // Nothing to show in the sidebar: the main pane takes the whole width.
+  const side = $('side');
+  document.querySelector('.ps-body').classList.toggle('ps-no-side', ![...side.children].some((b) => !b.hidden));
+}
+
+/** Mounts panel `p` in `el`; returns what unmounts it. */
+function mountPanel(el, p) {
+  let unmount = null;
+  let gone = false;
+  el.replaceChildren(h('div', { class: 'ps-note' }, 'Loading…'));
+  sessionFor(p).then(
+    (s) => {
+      if (gone) return;
+      el.replaceChildren();
+      unmount = s.mount(p.view, el);
+    },
+    (e) => el.replaceChildren(h('div', { class: 'ps-note' }, `The ${p.editor} editor failed: ${e.message || e}`))
+  );
+  return () => {
+    gone = true;
+    unmount?.();
+  };
+}
+
+// --- Studio's own views ------------------------------------------------------------------------
+//
+// Preview is a view of a built-in editor (`studio`) over the whole instance (block ``), so it is
+// a panel like any editor's: placed by the same rules (`rank` 1: after the package's tabs), and a
+// package may move or hide it (`Panel::studio("preview")`). The instance's name and removal are on
+// its chip, the caption under the preview, files in the file fields that use them, problems in
+// the status line.
+
+const STUDIO_EDITOR = {
+  id: 'studio',
+  label: 'Studio',
+  types: [],
+  mod: {
+    types: [],
+    views: [
+      { id: 'preview', label: 'Preview', place: 'main', rank: 1 },
+    ],
+    open() {
+      const mounted = new Map(); // view → element
+      const draw = (view, el) => {
+        const i = inst();
+        if (!i) return el.replaceChildren();
+        if (view === 'preview') renderPreview(el);
+      };
+      return {
+        mount(view, el) {
+          mounted.set(view, el);
+          draw(view, el);
+          return () => {
+            mounted.delete(view);
+            if (view === 'preview') unmountGizmos(el);
+            el.replaceChildren();
+          };
+        },
+        // The instance changed: the preview regenerates.
+        update() {
+          if (mounted.has('preview')) renderPreview(mounted.get('preview'));
+        },
+        close() {
+          mounted.clear();
+        },
+      };
+    },
+  },
+};
+
 // --- sidebar -----------------------------------------------------------------------------------
 
 const sideForms = new Map(); // block pointer → { setIssues, box }
+const sidePanels = []; // unmounts the sidebar's panels
+let sideBoxes = []; // { p, box }: the sidebar's panels, for showSidePanels
 
 function box(title, ...body) {
   return h('section', { class: 'ps-box' }, h('header', {}, title), h('div', { class: 'ps-box-body' }, ...body));
@@ -408,69 +811,56 @@ function box(title, ...body) {
 function renderSide() {
   for (const f of sideForms.values()) f.close?.();
   sideForms.clear();
+  while (sidePanels.length) sidePanels.pop()();
+  sideBoxes = [];
   const side = $('side');
   const i = inst();
-  if (!i) return side.replaceChildren(box('Start', h('p', { class: 'ps-hint' }, 'Create an instance of a gizmo with “+ New”, or import a .tar.')));
+  if (!i) return side.replaceChildren(box('Start', h('p', { class: 'ps-hint' }, 'Create an instance with “+ New instance”, or import a .tar.')));
   const id = idOf(i.doc);
   const m = manifestOf(id, versionOf(i.doc));
-  const slug = h('input', { value: i.slug, pattern: '[a-z0-9][a-z0-9-]*' });
-  slug.addEventListener('change', () => {
-    const s = slug.value.trim();
-    if (/^[a-z0-9][a-z0-9-]*$/.test(s) && !S.instances.some((x) => x !== i && x.slug === s)) {
-      i.slug = s;
-      renderInstanceBar();
-      scheduleSave();
-    } else slug.value = i.slug;
-  });
-  const caption = h('textarea', { rows: 2, placeholder: 'Shown under the figure', spellcheck: 'true' });
-  caption.value = i.doc.caption || '';
-  caption.addEventListener('change', () => setBlock('/caption', caption.value || undefined));
-  const del = h('button', { type: 'button', title: 'Remove this instance from the session' }, 'Remove');
-  del.addEventListener('click', () => {
-    if (!confirm(`Remove “${i.slug}” from this session?`)) return;
-    S.instances.splice(S.active, 1);
-    S.active = Math.max(0, S.active - 1);
-    selectInstance(S.active);
-  });
-  const boxes = [
-    box(h('span', {}, 'Instance'),
-      h('label', { class: 'ps-field' }, 'Name', slug),
-      h('label', { class: 'ps-field' }, 'Caption', caption),
-      h('div', { class: 'ps-row ps-hint' }, `${m?.label || id} (${i.doc.gizmo})`, h('span', { style: 'flex:1' }), del)),
-  ];
-  for (const block of (m?.blocks || []).filter((b) => b.place === 'sidebar')) {
+  const boxes = [];
+  const panels = panelsOf(m);
+  const panelled = new Set(panels.map((p) => p.block));
+  const sidePanel = (p) => {
+    const el = h('div', { class: 'ps-panel' });
+    const b = h('section', { class: 'ps-box ps-panel-box', title: p.label }, el);
+    boxes.push(b);
+    sideBoxes.push({ p, box: b });
+    sidePanels.push(mountPanel(el, p));
+  };
+  // Panels ranked first, sidebar blocks' forms, then the panels ranked last.
+  const sides = panels.filter((x) => x.place === 'sidebar');
+  sides.filter((p) => p.rank <= 0).forEach(sidePanel);
+  for (const block of (m?.blocks || []).filter((b) => b.place === 'sidebar' && !panelled.has(b.at) && !dormant(m, b))) {
     const b = h('section', { class: 'ps-box' }, h('header', {}, block.label), h('div', { class: 'ps-box-body' }));
     boxes.push(b);
     const ed = openBlock(b.querySelector('.ps-box-body'), block, { main: false });
     sideForms.set(block.at, {
       box: b,
-      setIssues: (l) => (ed.form?.setIssues(l), ed.frame?.setIssues(l), ed.setIssues?.(l)),
+      setIssues: (l) => (ed.form?.setIssues(l), ed.setIssues?.(l)),
       close: () => ed.close?.(),
     });
   }
-  boxes.push(filesBox(i));
-  boxes.push(h('section', { class: 'ps-box', id: 'problems' }, h('header', {}, 'Problems'), h('div', { class: 'ps-box-body' })));
+  sides.filter((p) => p.rank > 0).forEach(sidePanel);
   side.replaceChildren(...boxes);
+  showSidePanels();
   refreshIssues();
 }
 
-function filesBox(i) {
-  const used = assetPathsOf(i.doc);
-  const input = h('input', { type: 'file', multiple: true, hidden: true });
-  input.addEventListener('change', async () => {
-    for (const f of input.files) i.assets.set(`assets/${f.name}`, new Uint8Array(await f.arrayBuffer()));
-    changed();
-    renderSide();
-  });
-  const list = h('ul', { class: 'ps-files', style: 'margin:0;padding:0;list-style:none' },
-    [...i.assets.entries()].map(([p, b]) =>
-      h('li', {}, h('span', { title: p }, p), h('span', { class: 'ps-dim', style: 'flex:none' }, `${(b.length / 1024).toFixed(1)} kB${used.has(p) ? '' : ', unused'}`),
-        h('button', { type: 'button', class: 'pf-del', title: 'Remove', onclick: () => { i.assets.delete(p); changed(); renderSide(); } }, '×'))));
-  return box('Files', list, h('div', { class: 'ps-row' }, h('button', { type: 'button', onclick: () => input.click() }, 'Add files…'), input));
-}
+// The status line counts the problems; clicking it lists them (click one to go to its tab).
+const problemsPop = h('div', { class: 'ps-problems-pop', hidden: true }, h('div', { class: 'ps-problems' }));
+document.body.append(problemsPop);
+$('status').addEventListener('click', (e) => {
+  if (!S.issues.length) return;
+  e.stopPropagation();
+  problemsPop.hidden = !problemsPop.hidden;
+});
+document.addEventListener('click', (e) => {
+  if (!problemsPop.contains(e.target)) problemsPop.hidden = true;
+});
 
 function renderProblems(routed) {
-  const body = document.querySelector('#problems .ps-box-body');
+  const body = problemsPop.querySelector('.ps-problems');
   if (!body) return;
   const m = manifestOf(idOf(inst()?.doc), versionOf(inst()?.doc));
   const label = (at) => m?.blocks.find((b) => b.at === at)?.label || at;
@@ -479,9 +869,19 @@ function renderProblems(routed) {
     for (const x of list) {
       const go = () => {
         const b = m?.blocks.find((bb) => bb.at === at);
-        if (b?.place === 'main') openTab(at);
+        const panel = panelsOf(m).find((p) => p.block === at && p.place === 'main');
+        problemsPop.hidden = true;
+        if (panel) openTab(panel.key);
+        else if (b?.place === 'main') openTab(at);
       };
-      rows.push(h('div', { class: `ps-problem ${x.severity}`, onclick: go, title: x.at }, `${at ? label(at) + ': ' : ''}${x.message}`));
+      // An unused file: delete it from the instance.
+      const del = x.asset
+        ? h('button', { type: 'button', class: 'ps-problem-act', title: `Delete ${x.asset} from this instance`, onclick: (e) => {
+          e.stopPropagation();
+          deleteAsset(x.asset);
+        } }, 'Delete')
+        : null;
+      rows.push(h('div', { class: `ps-problem ${x.severity}`, onclick: go, title: x.at }, `${at ? label(at) + ': ' : ''}${x.message}`, del));
     }
   }
   body.replaceChildren(...(rows.length ? rows : [h('span', { class: 'ps-hint' }, 'None.')]));
@@ -491,14 +891,56 @@ function renderProblems(routed) {
 
 function renderInstanceBar() {
   $('instances').replaceChildren(
-    ...S.instances.map((x, n) => h('button', { type: 'button', class: `${n === S.active ? 'on' : ''} ${x.bad ? 'bad' : ''}`, onclick: () => selectInstance(n) }, x.slug)),
-    h('button', { type: 'button', title: 'A new instance of a gizmo', onclick: newInstanceDialog }, '+ New')
+    ...S.instances.map((x, n) => instanceChip(x, n)),
+    h('button', { type: 'button', title: `Another instance of ${manifestOf(S.gizmo)?.label || 'this gizmo'}`, onclick: newInstanceDialog }, '+ New instance')
   );
+  const m = manifestOf(S.gizmo);
+  $('btnGizmo').textContent = `${m?.label || S.gizmo || 'No gizmo'} ▾`;
+}
+
+// An instance's chip: click selects it; on the selected one, double-click renames it and × removes it.
+function instanceChip(x, n) {
+  const on = n === S.active;
+  const chip = h('button', { type: 'button', class: `${on ? 'on' : ''} ${x.bad ? 'bad' : ''}`, title: on ? 'Double-click to rename' : '', onclick: () => on || selectInstance(n) }, x.slug);
+  if (!on) return chip;
+  const del = h('span', { class: 'ps-chip-x', title: 'Remove this instance' }, '×');
+  del.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!confirm(`Remove “${x.slug}”?`)) return;
+    S.instances.splice(S.active, 1);
+    S.active = Math.max(0, S.active - 1);
+    selectInstance(S.active);
+  });
+  chip.append(del);
+  chip.addEventListener('dblclick', () => {
+    const input = h('input', { class: 'ps-chip-edit', value: x.slug, size: Math.max(6, x.slug.length) });
+    const done = (keep) => {
+      const s = input.value.trim();
+      if (keep && /^[a-z0-9][a-z0-9-]*$/.test(s) && !S.instances.some((y) => y !== x && y.slug === s)) {
+        x.slug = s;
+        scheduleSave();
+      } else if (keep && s !== x.slug) status('An instance name is lowercase letters, digits and dashes, and unique.', true);
+      renderInstanceBar();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') input.blur();
+      if (e.key === 'Escape') {
+        input.value = x.slug;
+        input.blur();
+      }
+    });
+    input.addEventListener('blur', () => done(true));
+    chip.replaceWith(input);
+    input.focus();
+    input.select();
+  });
+  return chip;
 }
 
 async function selectInstance(n) {
-  S.active = Math.min(n, S.instances.length - 1);
+  S.active = Math.max(0, Math.min(n, S.instances.length - 1));
   closeEditor();
+  closeSessions();
   S.issues = [];
   S.generated = null;
   renderInstanceBar();
@@ -514,21 +956,56 @@ function uniqueSlug(base) {
   return s;
 }
 
+function demoInstance(m, slug = m.id.split('-').pop()) {
+  return { slug: uniqueSlug(slug), doc: sourceOf(m.id, m.version)?.demo(m.id) || { gizmo: `${m.id}@${m.version}` }, assets: new Map() };
+}
+
 function newInstanceDialog() {
-  const all = S.sources.flatMap((src) => src.manifests.map((m) => ({ src, m })));
-  if (!all.length) return status('No packages: add one under Packages…', true);
-  $('newPackage').replaceChildren(...all.map(({ src, m }, n) => h('option', { value: String(n) }, `${m.label} (${m.id}@${m.version}, ${src.label})`)));
-  $('newSlug').value = uniqueSlug(all[0].m.id.split('-').pop());
-  $('newPackage').onchange = () => ($('newSlug').value = uniqueSlug(all[+$('newPackage').value].m.id.split('-').pop()));
+  const m = manifestOf(S.gizmo);
+  if (!m) return openGizmoDialog();
+  $('newWhat').textContent = m.label;
+  $('newSlug').value = uniqueSlug(m.id.split('-').pop());
   $('newDialog').onclose = () => {
     if ($('newDialog').returnValue !== 'ok') return;
-    const { src, m } = all[+$('newPackage').value];
-    const doc = src.demo(m.id) || { gizmo: `${m.id}@${m.version}` };
-    S.instances.push({ slug: uniqueSlug($('newSlug').value.trim() || m.id), doc, assets: new Map() });
-    S.tab = 'preview';
+    S.instances.push(demoInstance(m, $('newSlug').value.trim() || m.id));
+    S.tab = PREVIEW;
     selectInstance(S.instances.length - 1);
   };
   $('newDialog').showModal();
+}
+
+// --- the gizmo ---------------------------------------------------------------------------------
+//
+// Studio works on one gizmo (package) at a time, with any number of its instances. Each gizmo's
+// instances are kept apart (IndexedDB, `gizmo:<id>`), so switching loses nothing.
+
+/** Work on gizmo `id`, adding instances `add` ({ slug, doc, assets }) to it. */
+async function openGizmo(id, add = []) {
+  const m = manifestOf(id);
+  if (!m) return status(`This Studio has no gizmo \`${id}\` (add it under the gizmo menu)`, true);
+  if (S.gizmo !== id) {
+    if (S.gizmo) await saveNow();
+    closeEditor();
+    closeSessions();
+    const rec = await idb('readonly', (st) => st.get(`gizmo:${id}`)).catch(() => null);
+    S.gizmo = id;
+    S.instances = (rec?.instances || []).map(fromSaved);
+    S.active = rec?.active || 0;
+    S.tab = rec?.tab || PREVIEW;
+    if (!S.instances.length && !add.length) S.instances.push(demoInstance(m));
+  }
+  for (const x of add) S.instances.push({ ...x, slug: uniqueSlug(x.slug) });
+  if (add.length) {
+    S.active = S.instances.length - add.length;
+    S.tab = PREVIEW;
+  }
+  renderInstanceBar();
+  await selectInstance(S.active);
+}
+
+async function openGizmoDialog() {
+  await renderPackageList();
+  $('packagesDialog').showModal();
 }
 
 // --- instances from the page that opened Studio -----------------------------------------------
@@ -551,13 +1028,12 @@ function openHandedOff(msg) {
   // Required blocks the sender left out start from their defaults, as in a new instance.
   let full = doc;
   for (const b of m.blocks) {
-    if (!b.optional && b.schema && getAt(full, b.at) == null) full = setAt(full, b.at, initialValue(b.schema));
+    if (!b.optional && b.schema && getAt(full, b.at) == null) full = setAt(full, b.at, startValue(b));
   }
   const assets = new Map(Object.entries(msg.assets || {}).map(([k, v]) => [k, v instanceof Uint8Array ? v : new Uint8Array(v)]));
-  S.instances.push({ slug: uniqueSlug(String(msg.slug || m.id).replace(/[^A-Za-z0-9_-]+/g, '-') || m.id), doc: full, assets });
-  S.tab = 'preview';
-  status(`Opened ${S.instances.at(-1).slug} (${m.label})`);
-  return selectInstance(S.instances.length - 1);
+  const slug = String(msg.slug || m.id).replace(/[^A-Za-z0-9_-]+/g, '-') || m.id;
+  status(`Opened ${slug} (${m.label})`);
+  return openGizmo(m.id, [{ slug, doc: full, assets }]);
 }
 
 function listenToOpener(started) {
@@ -574,11 +1050,34 @@ function listenToOpener(started) {
 
 // --- packages dialog ---------------------------------------------------------------------------
 
-function renderPackageList() {
+// The gizmo menu: every gizmo Studio has, with what it is (`description`), how many instances it
+// has here, and Open / New instance… (the one place to start something).
+async function renderPackageList() {
+  const counts = new Map();
+  await Promise.all(S.sources.flatMap((src) => src.manifests.map(async (m) => {
+    const n = m.id === S.gizmo
+      ? S.instances.length
+      : ((await idb('readonly', (st) => st.get(`gizmo:${m.id}`)).catch(() => null))?.instances || []).length;
+    counts.set(m.id, n);
+  })));
+  const go = async (m, fresh) => {
+    $('packagesDialog').close();
+    await openGizmo(m.id);
+    if (fresh) newInstanceDialog();
+  };
   $('packageList').replaceChildren(
-    ...S.sources.map((src) =>
-      h('div', { class: 'ps-pkg' }, h('strong', {}, src.label), h('span', { class: 'ps-dim' }, ` (${src.origin})`),
-        h('ul', {}, src.manifests.map((m) => h('li', {}, `${m.label} — ${m.id}@${m.version}`)))))
+    ...S.sources.flatMap((src) => src.manifests.map((m) => {
+      const on = m.id === S.gizmo;
+      const n = counts.get(m.id) || 0;
+      return h('div', { class: `ps-gizmo-card${on ? ' on' : ''}` },
+        h('div', { class: 'ps-gizmo-text' },
+          h('strong', {}, m.label),
+          m.description ? h('div', { class: 'ps-gizmo-desc' }, m.description) : null,
+          h('div', { class: 'ps-dim' }, `${n ? `${n} instance${n === 1 ? '' : 's'}` : 'no instances yet'} · ${m.id}@${m.version} · ${src.label}`)),
+        h('div', { class: 'ps-gizmo-acts' },
+          n && !on ? h('button', { type: 'button', onclick: () => go(m, false) }, 'Open') : null,
+          h('button', { type: 'button', class: n ? '' : 'primary', title: m.demo ? 'Starts from the gizmo’s demo' : 'Starts from the blocks’ defaults', onclick: () => go(m, true) }, 'New instance…')));
+    }))
   );
 }
 
@@ -592,10 +1091,7 @@ async function addUpload(name, files) {
   return src;
 }
 
-$('btnPackages').addEventListener('click', () => {
-  renderPackageList();
-  $('packagesDialog').showModal();
-});
+$('btnGizmo').addEventListener('click', openGizmoDialog);
 $('btnUploadPackage').addEventListener('click', () => $('packageFile').click());
 $('packageFile').addEventListener('change', async (e) => {
   const f = e.target.files[0];
@@ -619,40 +1115,45 @@ $('btnAddUrl').addEventListener('click', async () => {
 
 // --- import / export ---------------------------------------------------------------------------
 
+/** The module a bundle ships for `src`'s packages: Studio's own packages go out without their
+ * editors (`exportUrl`, from the Studio's build); others as they were loaded. */
 async function moduleFiles(src) {
   if (src.origin === 'upload') return [src.files.js, src.files.wasm];
-  const jsUrl = src.key;
+  const jsUrl = src.exportUrl || src.key;
   const wasmUrl = jsUrl.replace(/\.js$/, '_bg.wasm');
   const [js, wasm] = await Promise.all([jsUrl, wasmUrl].map(async (u) => {
     const r = await fetch(u);
-    if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
+    if (!r.ok) throw new Error(`${u}: HTTP ${r.status}${src.exportUrl ? ' (the Studio\'s build makes it)' : ''}`);
     return new Uint8Array(await r.arrayBuffer());
   }));
   return [{ name: jsUrl.split('/').pop(), data: js }, { name: wasmUrl.split('/').pop(), data: wasm }];
 }
 
+// A bundle of the gizmo Studio is working on (the layout of `gizmo bundle`):
+//   instances/<slug>/{instance.json, assets/…, generated/…}   one per instance
+//   modules/<name>/{<name>.js, <name>_bg.wasm}               the package module, once
+//   packages/<id>/package.js                                  points to it (gizmo-host.js loads it)
+//   gizmo-host.js, gizmo.css, index.html                      a page with every instance
 async function exportTar() {
+  const id = S.gizmo;
+  const src = sourceOf(id);
+  if (!src) throw new Error(`this Studio has no gizmo \`${id}\``);
   const entries = [];
-  const used = new Map(); // package id → source
   const skipped = [];
   for (const x of S.instances) {
-    const id = idOf(x.doc);
-    const src = sourceOf(id, versionOf(x.doc));
     const dir = `instances/${x.slug}`;
     entries.push({ name: `${dir}/instance.json`, data: JSON.stringify(x.doc, null, 2) + '\n' });
-    for (const [p, b] of x.assets) entries.push({ name: `${dir}/${p}`, data: b });
-    const g = src?.generate(id, x.doc, x.assets);
-    if (g?.ok) {
-      for (const [p, b] of g.ok) entries.push({ name: `${dir}/generated/${p}`, data: b });
-      used.set(id, src);
-    } else skipped.push(x.slug);
+    const used = assetPathsOf(x.doc);
+    for (const [p, b] of x.assets) if (used.has(p)) entries.push({ name: `${dir}/${p}`, data: b });
+    const g = src.generate(id, x.doc, x.assets);
+    if (g?.ok) for (const [p, b] of g.ok) entries.push({ name: `${dir}/generated/${p}`, data: b });
+    else skipped.push(x.slug);
   }
-  for (const [id, src] of used) {
-    const files = await moduleFiles(src);
-    for (const f of files) entries.push({ name: `packages/${id}/${f.name}`, data: f.data });
-    const js = files[0].name;
-    entries.push({ name: `packages/${id}/package.js`, data: `export * from './${js}';\nexport { default } from './${js}';\n` });
-  }
+  const files = await moduleFiles(src);
+  const name = files[0].name.replace(/\.js$/, '');
+  for (const f of files) entries.push({ name: `modules/${name}/${f.name}`, data: f.data });
+  const js = `../../modules/${name}/${files[0].name}`;
+  entries.push({ name: `packages/${id}/package.js`, data: `export * from '${js}';\nexport { default } from '${js}';\n` });
   for (const f of ['gizmo-host.js', 'gizmo.css']) {
     const r = await fetch(new URL(`../${f}`, import.meta.url));
     entries.push({ name: f, data: new Uint8Array(await r.arrayBuffer()) });
@@ -673,35 +1174,55 @@ ${figs}
 </html>
 ` });
   const blob = new Blob([buildTar(entries)], { type: 'application/x-tar' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: 'gizmos.tar' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${id}.tar` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  status(skipped.length ? `Exported; not generated (fix their problems first): ${skipped.join(', ')}` : `Exported ${S.instances.length} instance(s).`, skipped.length > 0);
+  status(skipped.length ? `Exported; not generated (fix their problems first): ${skipped.join(', ')}` : `Exported ${id}.tar: ${S.instances.length} instance(s).`, skipped.length > 0);
 }
 
 async function importTar(name, buf) {
   const files = parseTar(buf);
-  if ([...files.keys()].some((p) => p.endsWith('_bg.wasm') && !p.startsWith('packages/'))) await addUpload(name.replace(/\.tar$/, ''), files);
-  let n = 0;
+  // A package's wasm-pack folder (no bundle around it).
+  const isBundle = [...files.keys()].some((p) => /(^|\/)instances\//.test(p));
+  if (!isBundle) {
+    await addUpload(name.replace(/\.tar$/, ''), files);
+    return renderInstanceBar();
+  }
+  // A bundle's packages this Studio does not have yet: `packages/<id>/package.js` points to its
+  // module in `modules/<name>/`.
+  for (const [p, b] of files) {
+    const m = /^(.*\/)?packages\/([^/]+)\/package\.js$/.exec(p);
+    if (!m || manifestOf(m[2])) continue;
+    const mod = /modules\/([^/]+)\//.exec(dec.decode(b));
+    if (!mod) continue;
+    const dir = `${m[1] || ''}modules/${mod[1]}/`;
+    await addUpload(m[2], new Map([...files].filter(([q]) => q.startsWith(dir))));
+  }
+  // Its instances, by gizmo.
+  const byGizmo = new Map();
   for (const [p, b] of files) {
     const m = /^(?:.*\/)?instances\/([^/]+)\/instance\.json$/.exec(p);
     if (!m) continue;
     const dir = p.slice(0, -'instance.json'.length);
     const assets = new Map();
     for (const [q, c] of files) if (q.startsWith(`${dir}assets/`)) assets.set(q.slice(dir.length), c);
-    S.instances.push({ slug: uniqueSlug(m[1]), doc: JSON.parse(dec.decode(b)), assets });
-    n++;
+    const doc = JSON.parse(dec.decode(b));
+    const id = idOf(doc);
+    if (!byGizmo.has(id)) byGizmo.set(id, []);
+    byGizmo.get(id).push({ slug: m[1], doc, assets });
   }
-  // A bundle's packages this Studio does not have yet.
-  for (const [p] of files) {
-    const m = /^(?:.*\/)?packages\/([^/]+)\/package\.js$/.exec(p);
-    if (!m || manifestOf(m[1])) continue;
-    const dir = p.slice(0, -'package.js'.length);
-    const pkgFiles = new Map([...files].filter(([q]) => q.startsWith(dir) && !q.endsWith('/package.js')));
-    await addUpload(m[1], pkgFiles);
+  if (!byGizmo.size) return status(`${name}: no instances in it`, true);
+  const ids = [...byGizmo.keys()];
+  const target = byGizmo.has(S.gizmo) ? S.gizmo : ids[0];
+  // Instances of other gizmos (an old mixed bundle) join those gizmos' saved instances.
+  for (const id of ids.filter((x) => x !== target)) {
+    const rec = (await idb('readonly', (st) => st.get(`gizmo:${id}`)).catch(() => null)) || { instances: [] };
+    rec.instances.push(...byGizmo.get(id).map(toSaved));
+    await idb('readwrite', (st) => st.put(rec, `gizmo:${id}`));
   }
-  status(`${name}: ${n} instance(s)`);
-  if (n) await selectInstance(S.instances.length - n);
+  const others = ids.length > 1 ? ` (and ${ids.filter((x) => x !== target).join(', ')}, under those gizmos)` : '';
+  status(`${name}: ${byGizmo.get(target).length} instance(s) of ${manifestOf(target)?.label || target}${others}`);
+  await openGizmo(target, byGizmo.get(target));
 }
 
 $('btnExport').addEventListener('click', () => exportTar().catch((e) => status(`Export failed: ${e.message || e}`, true)));
@@ -714,7 +1235,9 @@ $('importFile').addEventListener('change', async (e) => {
 
 // --- session (IndexedDB) -----------------------------------------------------------------------
 
-const DB = { name: 'gizmo-package-studio', store: 'session', key: 'current' };
+// `?store=<name>` keeps a separate session (a smoke test runs Studio on a throwaway one).
+const STORE = new URLSearchParams(location.search).get('store');
+const DB = { name: `gizmo-package-studio${STORE ? `:${STORE}` : ''}`, store: 'session', key: 'current' };
 function idb(mode, fn) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(DB.name, 1);
@@ -728,51 +1251,61 @@ function idb(mode, fn) {
     };
   });
 }
+const toSaved = (x) => ({ slug: x.slug, doc: x.doc, assets: [...x.assets], held: x.held || {} });
+const fromSaved = (x) => ({ slug: x.slug, doc: x.doc, assets: new Map(x.assets), held: x.held || {} });
+
 let saveTimer = 0;
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const data = {
-      version: 1,
-      active: S.active,
-      tab: S.tab,
-      urls: S.urls,
-      uploads: S.uploads,
-      instances: S.instances.map((x) => ({ slug: x.slug, doc: x.doc, assets: [...x.assets] })),
-    };
-    idb('readwrite', (st) => st.put(data, DB.key)).catch((e) => console.warn('[studio] save failed', e));
-  }, 500);
+  saveTimer = setTimeout(() => saveNow().catch((e) => console.warn('[studio] save failed', e)), 500);
 }
+
+// `current`: which gizmo, and the packages added to this Studio; `gizmo:<id>`: its instances.
+function saveNow() {
+  clearTimeout(saveTimer);
+  const current = { version: 2, gizmo: S.gizmo, urls: S.urls, uploads: S.uploads };
+  const mine = { instances: S.instances.map(toSaved), active: S.active, tab: S.tab };
+  return idb('readwrite', (st) => {
+    st.put(current, DB.key);
+    if (S.gizmo) st.put(mine, `gizmo:${S.gizmo}`);
+  });
+}
+
+/** The saved session's packages; returns the gizmo it was working on. */
 async function restore() {
   const data = await idb('readonly', (st) => st.get(DB.key)).catch(() => null);
-  if (!data || data.version !== 1) return false;
+  if (!data) return null;
   for (const u of data.uploads || []) await addUpload(u.name, new Map(u.files));
   for (const u of data.urls || []) {
     const src = await addSource(() => urlPackages(u), u);
     if (src) S.urls.push(src.key);
   }
-  S.instances = (data.instances || []).map((x) => ({ slug: x.slug, doc: x.doc, assets: new Map(x.assets) }));
-  S.active = data.active || 0;
-  S.tab = data.tab || 'preview';
-  return S.instances.length > 0;
+  if (data.version === 1) {
+    // One session of every gizmo's instances: each gizmo keeps its own.
+    const byGizmo = new Map();
+    for (const x of data.instances || []) byGizmo.set(idOf(x.doc), [...(byGizmo.get(idOf(x.doc)) || []), x]);
+    for (const [id, instances] of byGizmo) await idb('readwrite', (st) => st.put({ instances, active: 0, tab: PREVIEW }, `gizmo:${id}`));
+    return byGizmo.keys().next().value || null;
+  }
+  return data.gizmo || null;
 }
 
-// --- start -------------------------------------------------------------------------------------
-
 async function start() {
+  await loadEditorModules({ label: 'Studio', editors: PREINSTALLED });
   const studioSrc = await addSource(studioPackages, 'Studio');
-  // `?package=<url>` adds a package module by URL (e.g. a gizmo repository's published build).
+  // `?package=<url>` adds a package module by URL (e.g. a gizmo repository's published build)
+  // and opens its gizmo.
   const pkgParam = new URLSearchParams(location.search).get('package');
+  let open = await restore();
   if (pkgParam) {
     const src = await addSource(() => urlPackages(pkgParam), pkgParam);
-    if (src) S.urls = [...new Set([...S.urls, src.key])];
+    if (src) {
+      S.urls = [...new Set([...S.urls, src.key])];
+      open = src.manifests[0]?.id || open;
+    }
   }
-  if (!(await restore()) && studioSrc?.manifests.length) {
-    const m = studioSrc.manifests[0];
-    S.instances.push({ slug: m.id.split('-').pop(), doc: studioSrc.demo(m.id) || { gizmo: `${m.id}@${m.version}` }, assets: new Map() });
-  }
-  renderInstanceBar();
-  if (S.instances.length) await selectInstance(S.active);
+  if (!manifestOf(open)) open = studioSrc?.manifests[0]?.id;
+  if (open) await openGizmo(open);
   else renderSide();
 }
 

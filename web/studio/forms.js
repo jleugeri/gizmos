@@ -77,7 +77,12 @@ function initial(s, resolve) {
   }
 }
 
-const label = (s, key) => s.title || key;
+// A field's label: the schema's title, else its key in words (`max_points`, `maxPoints` → “Max points”).
+const words = (key) => {
+  const w = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+  return w ? w[0].toUpperCase() + w.slice(1) : String(key);
+};
+const label = (s, key) => s.title || words(key);
 const hint = (s) => (s.description ? h('div', { class: 'pf-hint' }, s.description) : null);
 const isLongText = (key, v) => /svg|html|text|markup|source/i.test(key) || (typeof v === 'string' && (v.includes('\n') || v.length > 80));
 

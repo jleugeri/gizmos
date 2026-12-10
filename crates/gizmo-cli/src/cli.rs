@@ -33,13 +33,12 @@ fn usage() {
 Usage:
   gizmo new <slug> [--gizmo <id>] [--dir <project>]   (an instance, from the package's demo)
   gizmo packages [--json]           (the gizmo packages compiled into this `gizmo`)
-  gizmo editors <dir>               (write the editors those packages bring into <dir>/<id>/)
   gizmo validate [project-dir] [--json]
   gizmo validate <base.svg> <keyframes.json> [--json]
   gizmo generate [project-dir]
   gizmo dev [project-dir] [--port 4173]
   gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm] [--module <wasm-pack dir>]
-  gizmo studio [--port 4174] [--web <gizmos/web>]
+  gizmo studio [--port 4174] [--web <dir>]
   gizmo init --example <name> [--dir <path>] [--git <url>] [--core-path <gizmos/crates/gizmo-core>]
                                 (needs a `gizmo` built with `--features examples`)
   gizmo inspect <file.svg>
@@ -71,7 +70,6 @@ pub fn run() -> ExitCode {
     let result = match args[0].as_str() {
         "new" => cmd_new(&args[1..]),
         "packages" => cmd_packages(&args[1..]),
-        "editors" => cmd_editors(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "generate" => cmd_generate(&args[1..]),
@@ -206,40 +204,6 @@ fn cmd_packages(args: &[String]) -> Result<(), String> {
         [] => println!("{}", packages::list(false)),
         [f] if f == "--json" => println!("{}", packages::list(true)),
         _ => return Err("Usage: gizmo packages [--json]".into()),
-    }
-    Ok(())
-}
-
-/// Write the editors the packages bring into `<dir>/<editor id>/` (a Studio's build does this next
-/// to its module).
-fn cmd_editors(args: &[String]) -> Result<(), String> {
-    let [dir] = args else {
-        return Err("Usage: gizmo editors <dir>".into());
-    };
-    let dir = PathBuf::from(dir);
-    let editors = packages::packages().editors();
-    for e in &editors {
-        let base = dir.join(e.id);
-        if base.exists() {
-            fs::remove_dir_all(&base).map_err(|err| format!("{}: {err}", base.display()))?;
-        }
-        for (path, bytes) in e.files {
-            let out = base.join(path);
-            if let Some(parent) = out.parent() {
-                fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
-            }
-            fs::write(&out, bytes).map_err(|err| format!("{}: {err}", out.display()))?;
-        }
-        println!(
-            "{} ({}): {} file(s) in {}",
-            e.id,
-            e.types.join(", "),
-            e.files.len(),
-            base.display()
-        );
-    }
-    if editors.is_empty() {
-        println!("No editors in this `gizmo`'s packages.");
     }
     Ok(())
 }
@@ -486,11 +450,11 @@ fn cmd_dev(args: &[String]) -> Result<(), String> {
 
 fn cmd_studio(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
-        println!("Usage: gizmo studio [--port 4174] [--web <gizmos/web>]");
+        println!("Usage: gizmo studio [--port 4174] [--web <dir>]");
         return Ok(());
     }
     let mut port = 4174u16;
-    let mut web = PathBuf::from(crate::studio::DEFAULT_WEB_DIR);
+    let mut web = crate::studio::web_dir();
     let mut i = 0;
     while i < args.len() {
         match (args[i].as_str(), args.get(i + 1)) {

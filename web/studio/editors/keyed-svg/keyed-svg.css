@@ -1,0 +1,41 @@
+/* The svg keyframe editor's views (editor.js); everything under .ks-ed. */
+.ks-ed { --ks-bd: #cbd5e1; --ks-dim: #64748b; --ks-err: #dc2626; --ks-sel: #2563eb; font: 13px/1.4 system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { .ks-ed { --ks-bd: #334155; --ks-dim: #94a3b8; } }
+.ks-ed button { font: inherit; padding: 2px 8px; }
+.ks-ed input, .ks-ed textarea { font: inherit; min-width: 0; }
+.ks-ed textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; box-sizing: border-box; }
+.ks-ed .ks-err { outline: 2px solid var(--ks-err); }
+.ks-dim { color: var(--ks-dim); }
+.ks-drawing-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ks-mono { font-family: ui-monospace, monospace; }
+.ks-drawing { flex: 1; min-height: 0; padding: 12px; overflow: auto; display: flex; align-items: center; justify-content: center; }
+.ks-svg { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.ks-svg > svg { width: 100%; height: 100%; cursor: pointer; } /* the viewBox keeps its proportions */
+.ks-svg [id]:hover { outline: 1px dashed var(--ks-sel); }
+.ks-svg .ks-selected { outline: 2px solid var(--ks-sel); }
+.ks-note { color: var(--ks-dim); padding: 24px; text-align: center; }
+.ks-side { display: flex; flex-direction: column; gap: 8px; }
+.ks-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ks-row { display: flex; gap: 6px; }
+.ks-key { border: 1px solid var(--ks-bd); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ks-key > button { align-self: flex-start; }
+.ks-key.ks-bad, .ks-stop.ks-bad { border-color: var(--ks-err); }
+.ks-key-head { display: flex; gap: 6px; align-items: center; }
+.ks-key-head input { flex: 1; font-weight: 600; }
+.ks-stop { display: grid; grid-template-columns: 1fr 60px auto; gap: 4px; align-items: start; border: 1px solid transparent; border-radius: 4px; padding: 2px; }
+.ks-stop.ks-on { border-color: var(--ks-sel); }
+.ks-eye { opacity: .35; }
+.ks-eye.ks-on { opacity: 1; outline: 1px solid var(--ks-sel); }
+.ks-slider { display: flex; gap: 8px; align-items: flex-start; }
+.ks-slider output { width: 3em; text-align: right; font-variant-numeric: tabular-nums; padding-top: 2px; }
+.ks-track { flex: 1; position: relative; padding-bottom: 18px; }
+.ks-track input { width: 100%; margin: 0; }
+.ks-ticks { position: absolute; left: 7px; right: 7px; bottom: 0; height: 16px; }
+.ks-ed .ks-tick { position: absolute; transform: translateX(-50%); padding: 0 3px; border: 0; background: none; color: var(--ks-dim); font-size: 11px; cursor: pointer; white-space: nowrap; }
+.ks-ed .ks-tick:hover { color: var(--ks-sel); }
+/* A stop's values: element, attribute, value, remove. */
+.ks-vals { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 3px; }
+.ks-vals select, .ks-vals input { min-width: 0; font-size: 12px; }
+.ks-vals input:nth-child(4n+3) { font-family: ui-monospace, monospace; }
+.ks-ed .ks-add-val { grid-column: 1 / -1; justify-self: start; font-size: 12px; padding: 0 6px; }
+.ks-adv summary { cursor: pointer; color: var(--ks-dim); }

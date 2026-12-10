@@ -20,9 +20,9 @@ wasm-opt -Oz \
   -o "${out}/package_bg.wasm" "${out}/package_bg.wasm"
 echo "    player: $(du -h "${out}/package_bg.wasm" | cut -f1)"
 
-# The gallery's instances: generated views and controls, by Studio's `gizmo` (it has the player
-# packages), run in studio/ so its local `.cargo/config.toml` applies.
-(cd studio && cargo run -q -- generate ../web)
+# The gallery's instances: generated views and controls, by `gizmo-site` (`gizmo` with the player
+# packages).
+cargo run -q -p site-wasm --bin gizmo-site -- generate web
 
 # Example projects (examples/<name>/): each bundled as a deploy tree under web/examples/<name>/
 # (by the example's own `gizmo`, which has its package).
@@ -34,5 +34,5 @@ for ex in examples/*/; do
   tar -xf "web/examples/${name}.tar" -C "web/examples/${name}" && rm "web/examples/${name}.tar"
 done
 
-# Studio (studio/): its WASM module.
-"$ROOT/scripts/build-studio.sh"
+# Studio is not part of this site: gizmos has Studio's page (web/studio.html, web/studio/), and a
+# Studio assembles it with its packages (github.com/jleugeri/gizmo-studio).

@@ -8,9 +8,17 @@ description = "The runtime module of gizmos' player packages (keyframe-inspector
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# `gizmo` with the player packages: generates the gallery's instances (scripts/build-gallery.sh).
+[[bin]]
+name = "gizmo-site"
+path = "src/main.rs"
+
 [dependencies]
 gizmo-package = { path = "../gizmo-package" }
 gizmo-player = { path = "../gizmo-player", features = ["package"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+gizmo-cli = { path = "../gizmo-cli" }
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false

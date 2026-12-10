@@ -46,12 +46,15 @@ pub struct InspectorSettings {
     /// How fast `<key>:phase` keys advance per unit of their key's value (per second).
     #[serde(default = "default_phase_speed")]
     #[schemars(range(min = 0.0, max = 20.0))]
+    #[schemars(title = "Phase speed")]
     pub phase_speed: f32,
     /// Starting values of keys (by key name); others start at 0, within the key's range.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(title = "Starting values")]
     pub initial: BTreeMap<String, f32>,
     /// Units shown next to the sliders, by key name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(title = "Units")]
     pub units: BTreeMap<String, String>,
 }
 
@@ -75,6 +78,9 @@ pub fn inspector() -> Package {
         "keyframe-inspector",
         "Direct input",
         env!("CARGO_PKG_VERSION"),
+    )
+    .description(
+        "A drawing with a slider for each of its animated keys: readers set the values themselves.",
     )
     .component(SvgView::new("schema").label("Drawing"))
     .component(NavBar::new("nav"))
@@ -112,7 +118,8 @@ pub fn fsm() -> Package {
         "fsm",
         "State machine",
         env!("CARGO_PKG_VERSION"),
-    ))
+    )
+    .description("A drawing driven by a state machine: buttons, timers and conditions move it from picture to picture."))
     .with_demo(&fsm_demo().to_string())
 }
 
@@ -159,11 +166,89 @@ fn fsm_starter() -> serde_json::Value {
     })
 }
 
+/// `fsm`'s demo: a traffic light with a crosswalk button (a circuit is `circuit-fsm`'s). Shows a
+/// button event (the request), timed transitions (the cycle) and the keys each state sets.
 fn fsm_demo() -> serde_json::Value {
+    let lights = |red: f32, yellow: f32, green: f32, walk: f32| {
+        json!({
+            "red": { "op": "=", "value": red },
+            "yellow": { "op": "=", "value": yellow },
+            "green": { "op": "=", "value": green },
+            "walk": { "op": "=", "value": walk }
+        })
+    };
     json!({
-        "caption": "Raise and lower the inverter's input.",
-        "views": { "schema": inverter() },
-        "engine": inverter_machine(),
+        "caption": "A traffic light: press the button to cross.",
+        "views": { "schema": traffic_light() },
+        "engine": {
+            "initial": "go",
+            "transition_s": 0.2,
+            "states": {
+                "go": {
+                    "label": "Cars go",
+                    "caption": "Green for cars. Waiting for someone to press the button.",
+                    "set": lights(0.0, 0.0, 1.0, 0.0),
+                    "transitions": { "request": { "label": "Press to cross", "to": "slow" } }
+                },
+                "slow": {
+                    "label": "Slow down",
+                    "caption": "Yellow: cars stop if they can.",
+                    "set": lights(0.0, 1.0, 0.0, 0.0),
+                    "after": [{ "delay_s": 2.0, "to": "walk" }]
+                },
+                "walk": {
+                    "label": "Walk",
+                    "caption": "Red for cars, walk for pedestrians.",
+                    "set": lights(1.0, 0.0, 0.0, 1.0),
+                    "after": [{ "delay_s": 4.0, "to": "ready" }]
+                },
+                "ready": {
+                    "label": "Get ready",
+                    "caption": "Red and yellow: green is coming.",
+                    "set": lights(1.0, 1.0, 0.0, 0.0),
+                    "after": [{ "delay_s": 1.5, "to": "go" }]
+                }
+            }
+        },
+    })
+}
+
+/// The traffic light: lamps `red-on`, `yellow-on`, `green-on` over dim ones, and a pedestrian
+/// signal (`walk` / `wait`). Keys `red`, `yellow`, `green`, `walk` (0 off, 1 on).
+fn traffic_light() -> serde_json::Value {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 230">
+  <rect x="58" y="190" width="14" height="40" fill="#475569"/>
+  <rect x="30" y="10" width="70" height="185" rx="14" fill="#1e293b"/>
+  <circle cx="65" cy="50" r="21" fill="#3f1d1d"/>
+  <circle cx="65" cy="102" r="21" fill="#3f3a1d"/>
+  <circle cx="65" cy="154" r="21" fill="#1d3f2a"/>
+  <circle id="red-on" cx="65" cy="50" r="21" fill="#ef4444" opacity="0"/>
+  <circle id="yellow-on" cx="65" cy="102" r="21" fill="#facc15" opacity="0"/>
+  <circle id="green-on" cx="65" cy="154" r="21" fill="#22c55e" opacity="0"/>
+  <rect x="150" y="70" width="90" height="70" rx="10" fill="#1e293b"/>
+  <text id="wait" x="195" y="113" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="700" fill="#ef4444">WAIT</text>
+  <text id="walk" x="195" y="113" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="700" fill="#22c55e" opacity="0">WALK</text>
+</svg>"##;
+    let lamp = |id: &str| {
+        json!([
+            { "name": "off", "coord": 0, "values": { format!("{id}-on.opacity"): 0 } },
+            { "name": "on", "coord": 1, "values": { format!("{id}-on.opacity"): 1 } }
+        ])
+    };
+    json!({
+        "svg": svg,
+        "keyframes": {
+            "base": {},
+            "keys": {
+                "red": lamp("red"),
+                "yellow": lamp("yellow"),
+                "green": lamp("green"),
+                "walk": [
+                    { "name": "wait", "coord": 0, "values": { "walk.opacity": 0, "wait.opacity": 1 } },
+                    { "name": "walk", "coord": 1, "values": { "walk.opacity": 1, "wait.opacity": 0 } }
+                ]
+            }
+        }
     })
 }
 
@@ -195,23 +280,31 @@ pub fn inverter_machine() -> serde_json::Value {
 pub struct PlayerSettings {
     /// Playback speed (1 = the whole trace in about 8 s, or `units_per_sec`).
     #[schemars(range(min = 0.0, max = 5.0))]
+    #[schemars(title = "Speed")]
     pub speed: f32,
     /// Trace time units per second at speed 1; by default the trace takes about 8 s.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "Time units per second")]
     pub units_per_sec: Option<f32>,
     /// Loop, play once, or stop at each marker.
+    #[schemars(title = "Playback")]
     pub mode: Mode,
     /// How fast `<key>:phase` keys advance.
     #[schemars(range(min = 0.0, max = 20.0))]
+    #[schemars(title = "Phase speed")]
     pub phase_speed: f32,
     /// Drag on the timeline to scrub.
+    #[schemars(title = "Scrubbing")]
     pub scrub: bool,
     /// Zoom the timeline with the wheel.
+    #[schemars(title = "Zooming")]
     pub zoom: bool,
     /// Drag markers on the timeline (in the page only; not saved).
+    #[schemars(title = "Movable markers")]
     pub edit_markers: bool,
     /// Drawing key driven by each channel (channel id → key); by default, keys named like channels.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(title = "Keys of channels")]
     pub channel_keys: BTreeMap<String, String>,
 }
 
@@ -244,24 +337,31 @@ impl Default for PlayerSettings {
 #[serde(default)]
 pub struct ImportSettings {
     /// Unit of the trace's time axis: s, ms, us, ns or ps.
+    #[schemars(title = "Time unit")]
     pub time_unit: String,
     /// Samples kept per channel.
     #[schemars(range(min = 2))]
+    #[schemars(title = "Samples per channel")]
     pub max_points: usize,
     /// Channels to keep (all when empty).
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(title = "Channels")]
     pub signals: Vec<String>,
     /// New ids for channels (old → new).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(title = "Renamed channels")]
     pub renames: BTreeMap<String, String>,
     /// The time column of a CSV (by default the first).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "Time column")]
     pub time_col: Option<String>,
     /// Start of the window kept, in seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "From (s)")]
     pub t_start: Option<f64>,
     /// End of the window kept, in seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "Until (s)")]
     pub t_end: Option<f64>,
 }
 
@@ -282,6 +382,7 @@ impl Default for ImportSettings {
 /// `trace-player`: a recorded trace on a timeline, driving a drawing.
 pub fn trace_player() -> Package {
     Package::new("trace-player", "Trace player", env!("CARGO_PKG_VERSION"))
+        .description("A recorded trace, e.g. a simulator's output, played back on a timeline and driving a drawing.")
         .component(SvgView::new("schema").label("Drawing"))
         .view(timeline("activity").labelled("Timeline"))
         .component(NavBar::new("nav"))
@@ -380,32 +481,35 @@ fn trace_demo() -> serde_json::Value {
 }
 
 /// A lamp on a slider: `x` moves it, `glow` lights it.
-fn demo() -> serde_json::Value {
+/// A basic drawing: a lamp on a rail, with keys `x` (left to right) and `glow` (off to on).
+fn lamp() -> serde_json::Value {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80">
   <line x1="20" y1="60" x2="180" y2="60" stroke="#94a3b8" stroke-width="2"/>
   <circle id="halo" cx="20" cy="40" r="18" fill="#fde047" opacity="0"/>
   <circle id="lamp" cx="20" cy="40" r="10" fill="#334155"/>
 </svg>"##;
     json!({
-        "caption": "Move the lamp and turn it up.",
-        "views": {
-            "schema": {
-                "svg": svg,
-                "keyframes": {
-                    "base": {},
-                    "keys": {
-                        "x": [
-                            { "name": "left", "coord": 0, "values": { "lamp.cx": 20, "halo.cx": 20 } },
-                            { "name": "right", "coord": 1, "values": { "lamp.cx": 180, "halo.cx": 180 } }
-                        ],
-                        "glow": [
-                            { "name": "off", "coord": 0, "values": { "halo.opacity": 0 } },
-                            { "name": "on", "coord": 1, "values": { "halo.opacity": 0.9 } }
-                        ]
-                    }
-                }
+        "svg": svg,
+        "keyframes": {
+            "base": {},
+            "keys": {
+                "x": [
+                    { "name": "left", "coord": 0, "values": { "lamp.cx": 20, "halo.cx": 20 } },
+                    { "name": "right", "coord": 1, "values": { "lamp.cx": 180, "halo.cx": 180 } }
+                ],
+                "glow": [
+                    { "name": "off", "coord": 0, "values": { "halo.opacity": 0 } },
+                    { "name": "on", "coord": 1, "values": { "halo.opacity": 0.9 } }
+                ]
             }
-        },
+        }
+    })
+}
+
+fn demo() -> serde_json::Value {
+    json!({
+        "caption": "Move the lamp and turn it up.",
+        "views": { "schema": lamp() },
         "engine": { "phase_speed": 2.0, "initial": { "x": 0.5 } }
     })
 }
@@ -413,6 +517,31 @@ fn demo() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use gizmo_package::GizmoPackage;
+
+    #[test]
+    fn the_traffic_light_cycles_after_a_request() {
+        let p = super::fsm();
+        let mut g = p.create(&p.demo().unwrap()).unwrap();
+        let state = |g: &mut Box<dyn gizmo_core::Gizmo>| {
+            let nav: serde_json::Value =
+                serde_json::from_str(&g.poll_view("nav", true).unwrap()).unwrap();
+            nav["state_id"].as_str().unwrap().to_string()
+        };
+        assert_eq!(state(&mut g), "go");
+        g.step(10.0);
+        assert_eq!(state(&mut g), "go", "green waits for the button");
+        g.action("request");
+        assert_eq!(state(&mut g), "slow");
+        // As a page runs it: 50 ms frames, the views polled every frame.
+        for (secs, next) in [(2.0, "walk"), (4.0, "ready"), (1.5, "go")] {
+            for _ in 0..(secs / 0.05_f32).ceil() as usize + 1 {
+                g.step(0.05);
+                g.poll_view("schema", false);
+                g.poll_view("nav", false);
+            }
+            assert_eq!(state(&mut g), next);
+        }
+    }
 
     #[test]
     fn fsm_and_trace_player_demos_run() {

@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use gizmo_core::{Gizmo, GizmoCapabilities, ParamSpec};
 use gizmo_package::{
-    Block, Component, GizmoPackage, Instance, Interface, Issue, Package, Packages, Place, ViewSlot,
-    adaptor,
+    Block, Component, GizmoPackage, Instance, Interface, Issue, Package, Packages, Panel, Place,
+    ViewSlot, adaptor,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -162,7 +162,7 @@ fn two() -> Value {
 #[test]
 fn manifest_describes_blocks_adaptors_and_views() {
     let m = package().manifest();
-    assert_eq!((m.id.as_str(), m.contract), ("toy", 1));
+    assert_eq!((m.id.as_str(), m.contract), ("toy", 2));
     let drawing = m.block("/views/neuron").unwrap();
     assert_eq!(drawing.place, Place::Main);
     assert_eq!(drawing.adaptors[0].id, "test/layout@1");
@@ -306,4 +306,80 @@ fn set_writes_into_arrays() {
     assert_eq!(inst.set("/list/01", json!(0)).unwrap_err().at, "/list");
     inst.set("/n", json!(1)).unwrap();
     assert_eq!(inst.set("/n/x", json!(0)).unwrap_err().at, "/n");
+}
+
+#[test]
+fn a_package_places_blocks_and_editor_views() {
+    let m = package()
+        .hide("/views/neuron")
+        .place("/engine", Place::Main)
+        .panel(
+            Panel::new("net-editor", "canvas", "/network")
+                .main()
+                .labelled("Network"),
+        )
+        .panel(Panel::new("net-editor", "list", "/network"))
+        .manifest();
+    assert_eq!(m.block("/views/neuron").unwrap().place, Place::Hidden);
+    assert_eq!(m.block("/engine").unwrap().place, Place::Main);
+    let panels: Vec<_> = m
+        .panels
+        .iter()
+        .map(|p| (p.view.as_str(), p.place, p.label.as_str()))
+        .collect();
+    assert_eq!(
+        panels,
+        [
+            ("canvas", Place::Main, "Network"),
+            ("list", Place::Sidebar, "")
+        ]
+    );
+    let json = serde_json::to_value(&m).unwrap();
+    assert_eq!(json["panels"][0]["place"], "main");
+    assert_eq!(
+        json["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["at"] == "/views/neuron")
+            .unwrap()["place"],
+        "hidden"
+    );
+}
+
+#[test]
+fn a_package_hides_one_of_studios_own_views() {
+    let m = package()
+        .panel(Panel::studio("preview").hidden())
+        .manifest();
+    let json = serde_json::to_value(&m).unwrap();
+    assert_eq!(json["panels"][0]["editor"], "studio");
+    assert_eq!(json["panels"][0]["block"], "");
+    assert_eq!(json["panels"][0]["place"], "hidden");
+}
+
+#[test]
+fn a_blocks_default_is_in_the_manifest() {
+    let m = package()
+        .block(
+            Block::opaque("/extra", "x/y@1", "Extra")
+                .optional()
+                .default_value(serde_json::json!({ "name": "blank" })),
+        )
+        .manifest();
+    assert_eq!(
+        m.block("/extra").unwrap().default,
+        Some(serde_json::json!({ "name": "blank" }))
+    );
+}
+
+#[test]
+fn a_packages_description_is_in_the_manifest() {
+    let m = package().description("A toy.").manifest();
+    assert_eq!(m.description, "A toy.");
+    let json = serde_json::to_value(package().manifest()).unwrap();
+    assert!(
+        json.get("description").is_none(),
+        "an empty description is left out"
+    );
 }

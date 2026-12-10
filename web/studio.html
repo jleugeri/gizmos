@@ -11,11 +11,11 @@
   <div class="ps-app">
     <header class="ps-top">
       <strong class="ps-title">Gizmo Studio</strong>
-      <nav id="instances" class="ps-instances" aria-label="Instances"></nav>
+      <button type="button" id="btnGizmo" class="ps-gizmo" title="The gizmo you are working on: switch to another one">…</button>
+      <nav id="instances" class="ps-instances" aria-label="Instances of this gizmo"></nav>
       <span class="ps-actions">
-        <button type="button" id="btnPackages" title="Packages this Studio can make instances of">Packages…</button>
-        <button type="button" id="btnImport" title="Open instances (and packages) from a .tar">Import .tar…</button>
-        <button type="button" id="btnExport" class="primary" title="Every instance with its files, generated views and package: a project and a publishable bundle">Download .tar</button>
+        <button type="button" id="btnImport" title="Open instances (and their gizmo's package) from a .tar">Import .tar…</button>
+        <button type="button" id="btnExport" class="primary" title="This gizmo: its package, and every instance with its files and generated views (a project and a publishable bundle)">Download .tar</button>
         <input type="file" id="importFile" accept=".tar" hidden>
       </span>
     </header>
@@ -31,19 +31,19 @@
 
   <dialog id="newDialog" class="ps-dialog">
     <form method="dialog">
-      <h3>New instance</h3>
-      <label>Gizmo <select id="newPackage"></select></label>
-      <label>Name <input id="newSlug" pattern="[a-z0-9][a-z0-9-]*" required placeholder="e.g. lamp"></label>
-      <p class="ps-hint">Starts from the package's demo.</p>
+      <h3>New instance of <span id="newWhat"></span></h3>
+      <label>Name <input id="newSlug" pattern="[a-z0-9][a-z0-9\-]*" required placeholder="e.g. lamp"></label>
+      <p class="ps-hint">Starts from the gizmo's demo.</p>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Create</button></menu>
     </form>
   </dialog>
 
   <dialog id="packagesDialog" class="ps-dialog">
     <form method="dialog">
-      <h3>Packages</h3>
+      <h3>Gizmos</h3>
+      <p class="ps-hint">Pick a gizmo to work on, or start a new instance of one. Each gizmo keeps its own instances, here in this browser.</p>
       <div id="packageList"></div>
-      <h4>Add a package</h4>
+      <h4>Add a gizmo</h4>
       <p class="ps-hint">A gizmo crate built with <code>wasm-pack build --target web</code>: upload its <code>pkg</code> folder as a .tar, or give the URL of its <code>.js</code>.</p>
       <div class="ps-row"><button type="button" id="btnUploadPackage">Upload .tar…</button><input type="file" id="packageFile" accept=".tar" hidden></div>
       <div class="ps-row"><input id="packageUrl" type="url" placeholder="https://…/pkg/my_gizmo.js"><button type="button" id="btnAddUrl">Load</button></div>

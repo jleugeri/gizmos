@@ -9,13 +9,16 @@
 //   src.validate(id, doc, assets)           [Issue]
 //   src.generate(id, doc, assets)           { ok: Map path → Uint8Array } | { issues: [Issue] }
 //   src.interface(id, doc, assets)          { ok: Interface } | { issues }
+//   src.editors                             [{ id, label, types, module, moduleUrl, wasm }]
 
 import { loadWasmFromBlobs, registerWasmModule } from '../gizmo-host.js';
 
-/** Studio's own module: the packages it has built in (`studio/`, scripts/build-studio.sh). */
+/** Studio's own module: the packages it has built in, built next to this page by a Studio's build (gizmo-studio's scripts/build.sh). */
 export const STUDIO_MODULE_URL = new URL('../engines/studio/pkg/gizmo_studio.js', import.meta.url).href;
+// The same packages without their editors, which Studio exports with published figures.
+export const STUDIO_EXPORT_URL = new URL('../engines/studio/runtime/gizmo_packages.js', import.meta.url).href;
 
-export const CONTRACT = 1;
+export const CONTRACT = 2;
 
 const json = (s) => JSON.parse(s);
 const issuesOf = (e) => {
@@ -36,15 +39,12 @@ function wrap(mod, key, label, origin) {
     origin,
     module: mod,
     manifests: json(mod.package_manifests()),
-    // Editors the packages bring: built next to the module (`<module dir>/../editors/<id>/`, see
-    // scripts/build-studio.sh), opened with the module's URL so they can use its exports.
+    // Editors the packages bring: copied next to the module (`<module dir>/../editors/<id>/`, by
+    // a Studio's build). Each is a module Studio imports (`moduleUrl`) and gives the
+    // package module (`wasm`).
     editors:
       typeof mod.package_editors === 'function' && origin !== 'upload'
-        ? json(mod.package_editors()).map((e) => {
-            const url = new URL(`../editors/${e.id}/${e.entry}`, key);
-            url.searchParams.set('module', key);
-            return { ...e, url: url.href };
-          })
+        ? json(mod.package_editors()).map((e) => ({ ...e, moduleUrl: new URL(`../editors/${e.id}/${e.module}`, key).href, wasm: mod }))
         : [],
     demo(id) {
       const d = mod.package_demo(id);
@@ -81,7 +81,7 @@ export async function studioPackages() {
   try {
     mod = await import(STUDIO_MODULE_URL);
   } catch (e) {
-    throw new Error(`no module at ${STUDIO_MODULE_URL} (build it with scripts/build-studio.sh): ${e.message || e}`);
+    throw new Error(`no module at ${STUDIO_MODULE_URL} (this page is Studio's page alone: a Studio's build, e.g. gizmo-studio's scripts/build.sh, adds its module): ${e.message || e}`);
   }
   try {
     await mod.default();
@@ -90,7 +90,7 @@ export async function studioPackages() {
   }
   if (typeof mod.package_manifests !== 'function') throw new Error('its module has no packages (no `gizmo_package::export!`)');
   registerWasmModule(STUDIO_MODULE_URL, mod);
-  return wrap(mod, STUDIO_MODULE_URL, 'Studio', 'studio');
+  return { ...wrap(mod, STUDIO_MODULE_URL, 'Studio', 'studio'), exportUrl: STUDIO_EXPORT_URL };
 }
 
 /** A package module at `url` (wasm-pack `--target web` output; CORS must allow Studio). */

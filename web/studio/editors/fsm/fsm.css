@@ -157,3 +157,13 @@
   flex: 0 0 52px;
   width: 52px;
 }
+
+/* Panels (editor.js). */
+.studio-fsm-view { font-size: 13px; }
+.studio-fsm-view-graph { padding: 12px; }
+.studio-state-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+.studio-state-head .studio-close { margin-left: auto; padding: 0 6px; }
+.studio-status { min-height: 1.2em; font-size: 12px; color: #64748b; }
+.studio-status.err { color: #dc2626; }
+.studio-fsm-view .studio-table > * { min-width: 0; }
+.studio-fsm-view .studio-table input:not([type='checkbox']), .studio-fsm-view .studio-table select { width: 100%; box-sizing: border-box; }

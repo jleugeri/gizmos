@@ -1,29 +1,29 @@
-//! Editors that come with a package: a block editor's web files, embedded in the crate that
-//! defines the block's type, so a Studio built with that crate serves the editor itself.
+//! Editors that come with a package: a block editor for the types a crate defines. Its web files
+//! are a folder in the crate's repository, which the crate declares in its Cargo.toml
+//! (`[package.metadata.gizmo.editors.<id>]`, `path` and optional `exclude`); a Studio's build
+//! copies it next to its module (gizmo-studio's scripts/copy-web.py).
 
 use serde::Serialize;
 
-/// A frame editor (protocol v1, docs/packages.md) for blocks of `types`. Its files are relative
-/// to its folder; `entry` is the page Studio opens. Studio serves the folder from its own origin
-/// and passes its package module's URL as `?module=<url>`, so an editor that needs Rust (e.g.
-/// schem's layout session) can use the module's exports instead of a module of its own.
+/// An editor for blocks of `types`: a JS module (`module`, relative to the editor's folder) that
+/// Studio imports and whose views it mounts in its own page
+/// (docs/packages.md). It can use the exports of the package module that brought it (e.g. schem's
+/// layout session).
 #[derive(Clone, Copy, Debug)]
 pub struct Editor {
     pub id: &'static str,
     pub label: &'static str,
     pub types: &'static [&'static str],
-    pub entry: &'static str,
-    pub files: &'static [(&'static str, &'static [u8])],
+    pub module: &'static str,
 }
 
-/// What Studio learns about an editor (`package_editors`); the files are written out at build
-/// time (`gizmo editors <dir>`).
+/// What Studio learns about an editor (`package_editors`).
 #[derive(Clone, Debug, Serialize)]
 pub struct EditorInfo {
     pub id: String,
     pub label: String,
     pub types: Vec<String>,
-    pub entry: String,
+    pub module: String,
 }
 
 impl Editor {
@@ -32,7 +32,7 @@ impl Editor {
             id: self.id.into(),
             label: self.label.into(),
             types: self.types.iter().map(|t| t.to_string()).collect(),
-            entry: self.entry.into(),
+            module: self.module.into(),
         }
     }
 }

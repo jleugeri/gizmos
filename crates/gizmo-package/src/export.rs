@@ -7,7 +7,7 @@
 /// |---|---|
 /// | `package_contract()` | [`CONTRACT`](crate::CONTRACT) |
 /// | `package_manifests()` | the manifests (JSON array) |
-/// | `package_editors()` | the editors the packages bring (JSON array of `{ id, label, types, entry }`) |
+/// | `package_editors()` | the editors the packages bring (JSON array of `{ id, label, types, module }`) |
 /// | `package_demo(id)` | the demo instance document, if any |
 /// | `package_validate(id, doc, assets)` | the issues (JSON array) |
 /// | `package_generate(id, doc, assets)` | `Map` path → `Uint8Array`, or throws the issues (JSON) |

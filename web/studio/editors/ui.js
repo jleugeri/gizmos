@@ -91,7 +91,10 @@ export function tableEditor(rows, columns, { onChange, makeRow, minRows = 0 } = 
   if (!makeRow) return table;
   const add = el('button', { type: 'button' }, '+ Row');
   add.addEventListener('click', () => {
-    rows.push(makeRow());
+    // `makeRow` returns null when there is no row to add.
+    const row = makeRow();
+    if (!row) return;
+    rows.push(row);
     onChange?.();
   });
   return el('div', { class: 'studio-table-wrap' }, [table, el('div', { class: 'studio-btn-row' }, [add])]);

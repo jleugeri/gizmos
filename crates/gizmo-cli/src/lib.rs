@@ -36,3 +36,10 @@ pub fn run_with_packages(packages: Packages) -> ExitCode {
     packages::set_packages(packages);
     cli::run()
 }
+
+/// Run the `gizmo` of a Studio: its `packages`, and `gizmo studio` serving `web`, the Studio's
+/// built site (its page, its module, its editors).
+pub fn run_studio(packages: Packages, web: std::path::PathBuf) -> ExitCode {
+    studio::set_web_dir(web);
+    run_with_packages(packages)
+}

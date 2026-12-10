@@ -1,5 +1,4 @@
 {
-  "html": "<button type=\"button\" data-action=\"pulse_a\">Pulse A (a₁+a₂)</button>\n<button type=\"button\" data-action=\"pulse_b\">Pulse B (b₁+b₂)</button>\n<button type=\"button\" data-action=\"pulse_c\">Pulse C (c₁+c₂)</button>\n<button type=\"button\" data-action=\"reset\">Reset</button>\n<button type=\"button\" data-action=\"pause\" title=\"A state machine cannot pause\">Pause</button>\n<span class=\"gizmo-nav-readout\" data-readout=\"state\"></span>\n<span class=\"gizmo-nav-caption\" data-readout=\"caption\"></span>",
   "items": [
     {
       "id": "pulse_a",
@@ -36,5 +35,6 @@
       "kind": "output",
       "label": "Step"
     }
-  ]
+  ],
+  "html": "<button type=\"button\" data-action=\"pulse_a\">Pulse A (a₁+a₂)</button>\n<button type=\"button\" data-action=\"pulse_b\">Pulse B (b₁+b₂)</button>\n<button type=\"button\" data-action=\"pulse_c\">Pulse C (c₁+c₂)</button>\n<button type=\"button\" data-action=\"reset\">Reset</button>\n<button type=\"button\" data-action=\"pause\" title=\"A state machine cannot pause\">Pause</button>\n<span class=\"gizmo-nav-readout\" data-readout=\"state\"></span>\n<span class=\"gizmo-nav-caption\" data-readout=\"caption\"></span>"
 }

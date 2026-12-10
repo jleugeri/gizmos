@@ -1,15 +1,13 @@
-// fsm editor. Each state is: label, caption, Set rows (picture keys and variables), and one
-// transitions table (button / after N s / as soon as, with an optional condition). The graph
-// above draws one arrow per transition. Linear `steps` configs (the old stepper) are converted
+// fsm editor's views (editor.js mounts them): the graph, the machine's settings, the selected
+// state, the variables. Each state is: label, caption, Set rows (picture keys and variables), and
+// one transitions table (button / after N s / as soon as, with an optional condition). The graph
+// draws one arrow per transition. Linear `steps` configs (the old stepper) are converted
 // to an equivalent graph with a `sequence`. Older configs keep working: `values` and simple
 // `on_enter` effects become Set rows; anything else is kept and flagged.
 
 import { el, field, parseConfig, writeConfig, tableEditor } from '../ui.js';
 import { parseGuard, formatGuard, guardVars } from './fsm-syntax.js';
 import { stateGraphSvg } from './fsm-graph.js';
-
-/** Selected (open) state per instance, kept across editor re-renders. */
-const selectedState = new WeakMap();
 
 const STARTER = {
   initial: 'idle',
@@ -316,280 +314,283 @@ function renameState(cfg, from, to) {
   return true;
 }
 
-function renderGraph(container, ctx, cfg) {
-  const save = () => writeConfig(ctx, cfg);
-  const varNames = Object.keys(cfg.vars || {});
-  const stateEls = new Map();
+// The views draw from `ctx`: `inst.configText` (the block's JSON), `inst.views` (keyframes, for
+// picture keys), `caps` (the instance's actions), `selected` / `select(id)`, `setStatus`, `render()`.
 
-  // Selecting a state (opening its card or clicking it in the graph) jumps the live preview
-  // there through the engine's `state` parameter (index in state-id order): variables are
-  // kept, nothing is set. Not possible when the config's `params` list leaves `state` out.
-  const jump = (id) => {
-    const live = ctx.live();
-    const idx = Object.keys(cfg.states).sort().indexOf(id);
-    if (!live?.handle || idx < 0) return false;
-    live.handle.set_ui_value('state', idx);
-    live.refresh?.();
-    return true;
-  };
-  const select = (id) => {
-    selectedState.set(ctx.inst, id);
-    for (const [sid, b] of stateEls) if (sid !== id) b.open = false;
-    jump(id);
-  };
-  // Edits remount the preview (back to the initial state): return to the selected one.
-  ctx.onMounted(() => {
-    const id = selectedState.get(ctx.inst);
-    if (id) jump(id);
-  });
+/** The machine, or null after drawing what to do instead (no states yet, an old step list). */
+function machineOf(container, ctx) {
+  const cfg = parseConfig(ctx);
+  if (!cfg) return null;
+  if (Array.isArray(cfg.steps)) {
+    ctx.setStatus('Converted the linear step list to a state graph (same behaviour)');
+    writeConfig(ctx, stepsToGraph(cfg));
+    return null;
+  }
+  if (cfg.states && typeof cfg.states === 'object') return cfg;
+  return null;
+}
 
-  // Picture keys may need a fetch; draw again once they are known.
-  const keys = pictureKeys(ctx.inst, () => {
-    container.replaceChildren();
-    renderGraph(container, ctx, cfg);
-  });
+function startButtons(ctx) {
+  const graph = el('button', { type: 'button' }, 'Start a state graph');
+  graph.addEventListener('click', () => writeConfig(ctx, structuredClone(STARTER)));
+  const steps = el('button', { type: 'button' }, 'Start a linear walkthrough');
+  steps.addEventListener('click', () => writeConfig(ctx, structuredClone(LINEAR_STARTER)));
+  return el('div', { class: 'studio-btn-row' }, [graph, steps]);
+}
 
+/** Main view: the graph; clicking a state selects it. */
+function graphView(container, ctx) {
+  const cfg = machineOf(container, ctx);
+  if (!cfg) return container.append(startButtons(ctx));
   const stateIds = Object.keys(cfg.states);
-  const toOpts = [['', '(stay)'], ...stateIds.map((id) => [id, cfg.states[id].label || id])];
-  const events = eventOptions(ctx, cfg);
-  container.append(el('datalist', { id: 'fsmVarNames' }, varNames.map((n) => el('option', { value: n }))));
+  const graph = stateGraphSvg(cfg, { onPick: (id) => ctx.select(id) });
+  if (ctx.selected) graph.setLive(ctx.selected);
+  const add = el('button', { type: 'button' }, '+ State');
+  add.addEventListener('click', () => {
+    let n = stateIds.length + 1;
+    while (cfg.states[`s${n}`]) n++;
+    cfg.states[`s${n}`] = { label: `State ${n}`, caption: '', set: {}, transitions: {} };
+    ctx.select(`s${n}`, false);
+    writeConfig(ctx, cfg);
+  });
+  container.append(
+    el('div', { class: 'studio-fsm-graph' }, [graph.svg]),
+    el('div', { class: 'studio-btn-row' }, [add, el('span', { class: 'studio-hint' }, 'Click a state to edit it.')])
+  );
+}
 
+/** Sidebar: the machine's settings. */
+function machineView(container, ctx) {
+  const cfg = machineOf(container, ctx);
+  if (!cfg) return;
+  const save = () => writeConfig(ctx, cfg);
+  const initial = el('select', {}, Object.keys(cfg.states).map((id) => el('option', { value: id }, cfg.states[id].label || id)));
+  initial.value = cfg.initial || '';
+  initial.addEventListener('change', () => {
+    cfg.initial = initial.value;
+    save();
+  });
   const tween = el('input', { type: 'number', step: '0.05', min: '0', value: String(cfg.transition_s ?? 0.2) });
   tween.addEventListener('change', () => {
     cfg.transition_s = Math.max(0, parseFloat(tween.value) || 0);
     save();
   });
-  container.append(field('Slide time between pictures (s)', tween));
-
   const seq = el('input', { type: 'text', placeholder: 'e.g. s1, s2, s3 (blank = none)', value: (cfg.sequence || []).join(', ') });
   seq.addEventListener('change', () => {
     const ids = seq.value.split(/[\s,]+/).filter(Boolean);
     const bad = ids.find((x) => !cfg.states[x]);
     if (bad) {
       seq.classList.add('err');
-      ctx.setStatus(`Sequence: no state “${bad}”`, true);
+      ctx.setStatus(`Step order: no state “${bad}”`, true);
       return;
     }
     if (ids.length) cfg.sequence = ids;
     else delete cfg.sequence;
     save();
   });
-  container.append(field('Step order (optional: adds a Step slider)', seq));
+  container.append(
+    field('Starts in', initial),
+    field('Slide time between pictures (s)', tween),
+    field('Step order (optional: adds a Step slider)', seq)
+  );
+}
 
-  // Graph
-  const graphBox = el('div', { class: 'studio-fsm-graph' });
-  container.append(graphBox);
-
-  // Variables
+/** Sidebar: the variables. */
+function variablesView(container, ctx) {
+  const cfg = machineOf(container, ctx);
+  if (!cfg) return;
   const vrows = varRows(cfg.vars);
   container.append(
-    el('details', { class: 'studio-sub', open: vrows.length > 0 }, [
-      el('summary', {}, `Variables (${vrows.length})`),
-      tableEditor(
-        vrows,
-        [
-          { key: 'name', label: 'Name', width: '1fr' },
-          { key: 'value', label: 'Start', type: 'num', width: '0.7fr' },
-          { key: 'label', label: 'Label', width: '1fr' },
-          { key: 'unit', label: 'Unit', width: '0.6fr' },
-          { key: 'readout', label: 'Show', type: 'bool', width: '34px', title: 'Show as a number in the control bar' },
-        ],
-        {
-          onChange: () => {
-            cfg.vars = varsFromRows(vrows);
-            if (!Object.keys(cfg.vars).length) delete cfg.vars;
-            save();
-          },
-          makeRow: () => ({ name: `v${vrows.length + 1}`, value: 0, label: '', unit: '', readout: true }),
-        }
-      ),
-    ])
+    tableEditor(
+      vrows,
+      [
+        { key: 'name', label: 'Name', width: '1fr' },
+        { key: 'value', label: 'Start', type: 'num', width: '0.7fr' },
+        { key: 'label', label: 'Label', width: '1fr' },
+        { key: 'unit', label: 'Unit', width: '0.6fr' },
+        { key: 'readout', label: 'Show', type: 'bool', width: '34px', title: 'Show as a number in the control bar' },
+      ],
+      {
+        onChange: () => {
+          cfg.vars = varsFromRows(vrows);
+          if (!Object.keys(cfg.vars).length) delete cfg.vars;
+          writeConfig(ctx, cfg);
+        },
+        makeRow: () => ({ name: `v${vrows.length + 1}`, value: 0, label: '', unit: '', readout: true }),
+      }
+    )
   );
+}
 
-  // States
+/** Sidebar: the selected state. */
+function stateView(container, ctx) {
+  const cfg = machineOf(container, ctx);
+  const id = ctx.selected;
+  const st = cfg?.states[id];
+  if (!st) return;
+  const save = () => writeConfig(ctx, cfg);
+  const varNames = Object.keys(cfg.vars || {});
+  const stateIds = Object.keys(cfg.states);
+  const keys = pictureKeys(ctx.inst, () => ctx.render()) || [];
+  const toOpts = [['', '(stay)'], ...stateIds.map((s) => [s, cfg.states[s].label || s])];
+  const events = eventOptions(ctx, cfg);
   const targetOpts = (extra) => {
-    const names = [...varNames.map((n) => [n, `${n} (variable)`]), ...(keys || []).map((k) => [k, k])];
+    const names = [...varNames.map((n) => [n, `${n} (variable)`]), ...keys.map((k) => [k, k])];
     for (const t of extra) if (t && !names.some(([n]) => n === t)) names.push([t, t]);
     return names;
   };
-  for (const id of stateIds) {
-    const st = cfg.states[id];
-    const idInp = el('input', { type: 'text', value: id });
-    idInp.addEventListener('change', () => {
-      const to = idInp.value.trim();
-      if (renameState(cfg, id, to)) save();
-      else {
-        idInp.value = id;
-        ctx.setStatus(`State id “${to}” is empty or taken`, true);
-      }
-    });
-    const label = el('input', { type: 'text', value: st.label || '' });
-    label.addEventListener('change', () => {
-      st.label = label.value;
-      save();
-    });
-    const caption = el('textarea', { class: 'studio-json-small', rows: 2, spellcheck: 'true' });
-    caption.value = st.caption || '';
-    caption.addEventListener('change', () => {
-      st.caption = caption.value;
-      save();
-    });
 
-    // Set rows
-    const { rows: srows, legacy } = setRows(st);
-    const setTable = tableEditor(
-      srows,
-      [
-        { key: 'target', label: 'Key or variable', type: 'select', options: targetOpts(srows.map((r) => r.target)), width: '1.3fr' },
-        { key: 'op', label: '', type: 'select', options: SET_OPS, width: '52px' },
-        {
-          key: 'operand',
-          label: 'Value',
-          type: 'custom',
-          width: '1fr',
-          render: (r, changed) =>
-            checkedInput(
-              r.operand,
-              (v) => parseOperand(v, varNames).error,
-              (v) => {
-                r.operand = v.trim();
-                changed();
-              },
-              { list: 'fsmVarNames', title: 'A number or a variable' }
-            ),
-        },
-      ],
+  const idInp = el('input', { type: 'text', value: id });
+  idInp.addEventListener('change', () => {
+    const to = idInp.value.trim();
+    if (renameState(cfg, id, to)) {
+      ctx.select(to, false);
+      save();
+    } else {
+      idInp.value = id;
+      ctx.setStatus(`State id “${to}” is empty or taken`, true);
+    }
+  });
+  const label = el('input', { type: 'text', value: st.label || '' });
+  label.addEventListener('change', () => {
+    st.label = label.value;
+    save();
+  });
+  const caption = el('textarea', { class: 'studio-json-small', rows: 2, spellcheck: 'true' });
+  caption.value = st.caption || '';
+  caption.addEventListener('change', () => {
+    st.caption = caption.value;
+    save();
+  });
+
+  const { rows: srows, legacy } = setRows(st);
+  const setTable = tableEditor(
+    srows,
+    [
       {
-        onChange: () => {
-          writeSet(st, srows, legacy, varNames);
-          save();
+        // One row per key: `set` maps a key to its value, so a key another row sets is not offered.
+        key: 'target',
+        label: 'Key or variable',
+        type: 'custom',
+        width: '1.3fr',
+        render: (r, changed) => {
+          const sel = el('select', {}, targetOpts(srows.map((x) => x.target)).map(([v, l]) =>
+            el('option', { value: v, disabled: v !== r.target && srows.some((x) => x !== r && x.target === v) }, l)));
+          sel.value = r.target;
+          sel.addEventListener('change', () => {
+            r.target = sel.value;
+            changed();
+          });
+          return sel;
         },
-        makeRow: () => ({ target: (keys || [])[0] || varNames[0] || '', op: '=', operand: '0' }),
-      }
-    );
-
-    const trows = transitionRows(st);
-    const hasEffects = trows.some((t) => (t.do || t.effects)?.length);
-    const guardError = (v) => {
-      try {
-        const bad = guardVars(parseGuard(v)).find((n) => !varNames.includes(n));
-        return bad ? `“${bad}” is not a declared variable` : null;
-      } catch (err) {
-        return err.message;
-      }
-    };
-    const transitions = tableEditor(
-      trows,
-      [
-        { key: 'trigger', label: 'Event', type: 'custom', width: '1.3fr', render: (t, changed) => eventCell(t, changed, events, ctx.setStatus) },
-        {
-          key: 'guard',
-          label: 'If',
-          type: 'custom',
-          width: '1.2fr',
-          render: (t, changed) =>
-            checkedInput(
-              formatGuard(t.guard),
-              guardError,
-              (v) => {
-                t.guard = parseGuard(v);
-                changed();
-              },
-              { placeholder: 'always', title: 'Optional condition, e.g. n >= 3 && armed' }
-            ),
-        },
-        { key: 'to', label: 'Go to', type: 'select', options: toOpts, width: '1fr', get: (t) => t.to || '' },
-      ],
+      },
+      { key: 'op', label: '', type: 'select', options: SET_OPS, width: '52px' },
       {
-        onChange: () => {
-          writeTransitions(st, trows);
-          save();
-        },
-        makeRow: () => ({ when: 'button', trigger: [...events.keys()][0] || 'next', to: id }),
-      }
-    );
+        key: 'operand',
+        label: 'Value',
+        type: 'custom',
+        width: '1fr',
+        render: (r, changed) =>
+          checkedInput(
+            r.operand,
+            (v) => parseOperand(v, varNames).error,
+            (v) => {
+              r.operand = v.trim();
+              changed();
+            },
+            { list: 'fsmVarNames', title: 'A number or a variable' }
+          ),
+      },
+    ],
+    {
+      onChange: () => {
+        writeSet(st, srows, legacy, varNames);
+        save();
+      },
+      makeRow: () => {
+        const free = [...keys, ...varNames].find((t) => !srows.some((r) => r.target === t));
+        if (free === undefined) {
+          ctx.setStatus('This state already sets every key and variable', true);
+          return null;
+        }
+        return { target: free, op: '=', operand: '0' };
+      },
+    }
+  );
 
-    const del = el('button', { type: 'button', disabled: stateIds.length <= 1 || id === cfg.initial }, 'Delete state');
-    del.addEventListener('click', () => {
-      delete cfg.states[id];
-      save();
-    });
+  const trows = transitionRows(st);
+  const hasEffects = trows.some((t) => (t.do || t.effects)?.length);
+  const guardError = (v) => {
+    try {
+      const bad = guardVars(parseGuard(v)).find((n) => !varNames.includes(n));
+      return bad ? `“${bad}” is not a declared variable` : null;
+    } catch (err) {
+      return err.message;
+    }
+  };
+  const transitions = tableEditor(
+    trows,
+    [
+      { key: 'trigger', label: 'Event', type: 'custom', width: '1.3fr', render: (t, changed) => eventCell(t, changed, events, ctx.setStatus) },
+      {
+        key: 'guard',
+        label: 'If',
+        type: 'custom',
+        width: '1.2fr',
+        render: (t, changed) =>
+          checkedInput(
+            formatGuard(t.guard),
+            guardError,
+            (v) => {
+              t.guard = parseGuard(v);
+              changed();
+            },
+            { placeholder: 'always', title: 'Optional condition, e.g. n >= 3 && armed' }
+          ),
+      },
+      { key: 'to', label: 'Go to', type: 'select', options: toOpts, width: '1fr', get: (t) => t.to || '' },
+    ],
+    {
+      onChange: () => {
+        writeTransitions(st, trows);
+        save();
+      },
+      makeRow: () => ({ when: 'button', trigger: [...events.keys()][0] || 'next', to: id }),
+    }
+  );
 
-    const summary = el('summary', {}, [
-      el('span', { class: 'studio-state-dot' }),
-      st.label || id,
-      el('code', {}, ` ${id}`),
-      id === cfg.initial ? el('span', { class: 'studio-badge' }, 'initial') : null,
-    ]);
-    const box = el('details', { class: 'studio-sub studio-state', open: selectedState.get(ctx.inst) === id }, [
-      summary,
+  const del = el('button', { type: 'button', disabled: stateIds.length <= 1 || id === cfg.initial }, 'Delete state');
+  del.addEventListener('click', () => {
+    delete cfg.states[id];
+    ctx.select(null, false);
+    save();
+  });
+  const close = el('button', { type: 'button', class: 'studio-close', title: 'Done with this state' }, '×');
+  close.addEventListener('click', () => ctx.select(null));
+
+  // `append` would print null children as text: leave them out.
+  container.append(
+    ...[
+      el('datalist', { id: 'fsmVarNames' }, varNames.map((n) => el('option', { value: n }))),
+      el('div', { class: 'studio-state-head' }, [
+        el('strong', {}, st.label || id),
+        el('code', {}, ` ${id}`),
+        id === cfg.initial ? el('span', { class: 'studio-badge' }, 'initial') : null,
+        close,
+      ]),
       el('div', { class: 'studio-row2' }, [field('Id', idInp), field('Label', label)]),
       field('Caption (TeX, {variable})', caption),
       el('div', { class: 'studio-th' }, 'Set'),
       setTable,
-      legacy.length
-        ? el('div', { class: 'studio-hint' }, `${legacy.length} older on-enter effect(s) kept as is (edit in Config JSON).`)
-        : null,
-      st.on_exit?.length ? el('div', { class: 'studio-hint' }, 'Older on-exit effects kept as is (edit in Config JSON).') : null,
+      legacy.length ? el('div', { class: 'studio-hint' }, `${legacy.length} older on-enter effect(s) kept as is.`) : null,
+      st.on_exit?.length ? el('div', { class: 'studio-hint' }, 'Older on-exit effects kept as is.') : null,
       el('div', { class: 'studio-th' }, 'Transitions'),
       transitions,
-      hasEffects ? el('div', { class: 'studio-hint' }, 'Some transitions carry older effects; they are kept (edit in Config JSON).') : null,
+      hasEffects ? el('div', { class: 'studio-hint' }, 'Some transitions carry older effects; they are kept.') : null,
       el('div', { class: 'studio-btn-row' }, [del]),
-    ]);
-    box.addEventListener('toggle', () => {
-      if (box.open) select(id);
-      else if (selectedState.get(ctx.inst) === id) selectedState.delete(ctx.inst);
-    });
-    stateEls.set(id, box);
-    container.append(box);
-  }
-
-  const graph = stateGraphSvg(cfg, {
-    onPick: (id) => {
-      const box = stateEls.get(id);
-      if (!box) return;
-      box.open = true;
-      select(id);
-      box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    },
-  });
-  graphBox.append(graph.svg);
-
-  const add = el('button', { type: 'button' }, '+ State');
-  add.addEventListener('click', () => {
-    let n = stateIds.length + 1;
-    while (cfg.states[`s${n}`]) n++;
-    cfg.states[`s${n}`] = { label: `State ${n}`, caption: '', set: {}, transitions: {} };
-    save();
-  });
-  container.append(el('div', { class: 'studio-btn-row' }, [add]));
-
-  // Highlight the preview's current state.
-  ctx.onLivePatch((ch, patch) => {
-    if (!patch || typeof patch.state_id !== 'string') return;
-    for (const [sid, box] of stateEls) box.classList.toggle('live', sid === patch.state_id);
-    graph.setLive(patch.state_id);
-  });
+    ].filter(Boolean)
+  );
 }
 
-/** The editor: `render(container, ctx)` draws the machine in `ctx.inst.configText`. */
-export const fsmEditor = {
-  render(container, ctx) {
-    const cfg = parseConfig(ctx);
-    if (!cfg) return;
-    if (Array.isArray(cfg.steps)) {
-      ctx.setStatus('Converted the linear step list to a state graph (same behaviour)');
-      writeConfig(ctx, stepsToGraph(cfg));
-      return;
-    }
-    if (cfg.states && typeof cfg.states === 'object') {
-      renderGraph(container, ctx, cfg);
-      return;
-    }
-    const graph = el('button', { type: 'button' }, 'Start a state graph');
-    graph.addEventListener('click', () => writeConfig(ctx, structuredClone(STARTER)));
-    const steps = el('button', { type: 'button' }, 'Start a linear walkthrough');
-    steps.addEventListener('click', () => writeConfig(ctx, structuredClone(LINEAR_STARTER)));
-    container.append(el('div', { class: 'studio-btn-row' }, [graph, steps]));
-  },
-};
+/** The views, by id: `render(container, ctx)`. */
+export const fsmViews = { graph: graphView, machine: machineView, state: stateView, variables: variablesView };

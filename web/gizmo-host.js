@@ -2156,6 +2156,8 @@ registerViewer('nav', async ({ el, vCfg, handle, capabilities, requestSync }) =>
         btn.type = 'button';
         btn.dataset.action = spec.id;
         btn.textContent = item.label || spec.label;
+        // A label the bar chose (an instance's own) stays; the engine's may follow its state.
+        if (item.label && item.label !== spec.label) btn.dataset.ownLabel = '';
         el.appendChild(btn);
         continue;
       }
@@ -2294,7 +2296,7 @@ registerViewer('nav', async ({ el, vCfg, handle, capabilities, requestSync }) =>
       handle.action(act);
       requestSync(true);
     });
-    navActions.push({ act, btn });
+    navActions.push({ act, btn, own: hasAuthored || 'ownLabel' in btn.dataset });
   }
 
   const readouts = Array.from(el.querySelectorAll('[data-readout]')).map((node) => ({
@@ -2323,7 +2325,7 @@ registerViewer('nav', async ({ el, vCfg, handle, capabilities, requestSync }) =>
       na.btn.classList.toggle('gizmo-unsupported', !ok);
       if (unsupportedMode === 'hide') {
         na.btn.hidden = !ok;
-      } else if (spec && spec.label && na.act !== 'pause') {
+      } else if (spec && spec.label && na.act !== 'pause' && !na.own) {
         na.btn.textContent = spec.label;
       }
     }

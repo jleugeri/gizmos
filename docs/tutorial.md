@@ -108,7 +108,8 @@ A gizmo with an engine of its own is a Rust crate with a package (see
 [packages.md](packages.md), "A gizmo's repository"); `gizmo init --example <name>` starts from one
 of gizmos' examples. `gizmo dev` serves its instances live while you work; `gizmo bundle` writes
 the `.tar`. To edit its instances in Studio, upload the package (**Packages…** → a wasm-pack
-folder as `.tar`, or the URL its CI publishes), or add it to the Studio crate (`studio/`).
+folder as `.tar`, or the URL its CI publishes), or add it to a Studio's crate (as
+[gizmo-studio](https://github.com/jleugeri/gizmo-studio) does).
 
 ---
 

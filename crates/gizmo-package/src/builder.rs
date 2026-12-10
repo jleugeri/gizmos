@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::instance::from_value;
 use crate::issue::has_errors;
-use crate::manifest::{AdaptorUse, BlockSpec, CONTRACT, Place, ViewSlot};
+use crate::manifest::{AdaptorUse, BlockSpec, CONTRACT, Panel, Place, ViewSlot};
 use crate::{Generated, GizmoPackage, Instance, Interface, Issue, Manifest, Provenance, TypeRef};
 
 type Check = Arc<dyn Fn(&Value) -> Vec<Issue> + Send + Sync>;
@@ -89,12 +89,6 @@ impl Block {
         self
     }
 
-    /// Suggest an editor (URL) for this block's type.
-    pub fn suggest_editor(mut self, url: &str) -> Self {
-        self.spec.suggested_editors.push(url.into());
-        self
-    }
-
     /// File formats a file-referencing block accepts (`event-trace@1`).
     pub fn accepts(mut self, formats: &[&str]) -> Self {
         self.spec.accepts = formats.iter().map(|f| f.to_string()).collect();
@@ -125,8 +119,8 @@ fn spec(at: &str, ty: TypeRef, label: &str, schema: Option<Value>) -> BlockSpec 
         place: Place::Sidebar,
         optional: false,
         adaptors: Vec::new(),
-        suggested_editors: Vec::new(),
         accepts: Vec::new(),
+        default: None,
     }
 }
 
@@ -241,6 +235,9 @@ pub struct Package {
     gpu_engine: Option<GpuEngineFn>,
     checks: Vec<InstanceCheck>,
     demo: Option<Value>,
+    places: Vec<(String, Place)>,
+    panels: Vec<Panel>,
+    description: String,
 }
 
 impl Package {
@@ -258,7 +255,16 @@ impl Package {
             gpu_engine: None,
             checks: Vec::new(),
             demo: None,
+            places: Vec::new(),
+            panels: Vec::new(),
+            description: String::new(),
         }
+    }
+
+    /// What the gizmo is, in a sentence or two (Studio's gizmo menu shows it).
+    pub fn description(mut self, text: &str) -> Self {
+        self.description = text.into();
+        self
     }
 
     pub fn component(mut self, c: impl Component + 'static) -> Self {
@@ -279,6 +285,23 @@ impl Package {
 
     pub fn view(self, v: ViewSlot) -> Self {
         self.component(v)
+    }
+
+    /// Moves block `at`'s editor (whichever component defines the block).
+    pub fn place(mut self, at: &str, place: Place) -> Self {
+        self.places.push((at.into(), place));
+        self
+    }
+
+    /// Shows no editor for block `at`: the package sets it, or it is generated.
+    pub fn hide(self, at: &str) -> Self {
+        self.place(at, Place::Hidden)
+    }
+
+    /// Places a view of a block's editor ([`Panel`]); panels appear in the order they are added.
+    pub fn panel(mut self, p: Panel) -> Self {
+        self.panels.push(p);
+        self
     }
 
     /// Block `block` may be produced from block `from` by `adaptor`.
@@ -426,7 +449,19 @@ impl GizmoPackage for Package {
     }
 
     fn manifest(&self) -> Manifest {
-        let mut blocks: Vec<BlockSpec> = self.blocks().into_iter().map(|b| b.spec).collect();
+        let mut blocks: Vec<BlockSpec> = self
+            .blocks()
+            .into_iter()
+            .map(|b| BlockSpec {
+                default: b.default,
+                ..b.spec
+            })
+            .collect();
+        for (at, place) in &self.places {
+            if let Some(b) = blocks.iter_mut().find(|b| &b.at == at) {
+                b.place = *place;
+            }
+        }
         for a in &self.adaptors {
             let from_type = blocks
                 .iter()
@@ -445,9 +480,11 @@ impl GizmoPackage for Package {
             contract: CONTRACT,
             id: self.id.clone(),
             label: self.label.clone(),
+            description: self.description.clone(),
             version: self.version.clone(),
             blocks,
             views: self.components.iter().flat_map(|c| c.views()).collect(),
+            panels: self.panels.clone(),
             demo: self.demo.is_some(),
         }
     }

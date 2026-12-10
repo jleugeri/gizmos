@@ -1,4 +1,4 @@
-name: Deploy gallery and Studio
+name: Deploy gallery
 
 on:
   push:
@@ -26,18 +26,17 @@ jobs:
         run: |
           cargo install wasm-pack --locked
           sudo apt-get update && sudo apt-get install -y binaryen
-      # Studio's plugins come from other repositories by git, and they depend on gizmos by git.
-      # Private ones need a token that can read them (a fine-grained PAT with read access to
-      # their contents), stored as the secret PLUGIN_REPOS_TOKEN.
-      - name: Access to private plugin repositories
-        env:
-          TOKEN: ${{ secrets.PLUGIN_REPOS_TOKEN }}
-        run: |
-          if [ -n "$TOKEN" ]; then
-            git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
-          fi
-      - name: Build gallery and Studio
+      # gizmos alone: the player packages' module, the gallery's instances, the examples. (Studio
+      # is built and deployed by github.com/jleugeri/gizmo-studio.)
+      - name: Build the gallery
         run: ./scripts/build-gallery.sh
+      # Studio's page alone has no packages module: the address it used to have here sends to the
+      # hosted Studio instead.
+      - name: Studio lives at gizmo-studio
+        run: |
+          rm -rf web/studio
+          url=https://jleugeri.github.io/gizmo-studio/studio.html
+          printf '<!doctype html><meta charset="utf-8"><title>Gizmo Studio</title><meta http-equiv="refresh" content="0; url=%s"><script>location.replace("%s" + location.search)</script><p><a href="%s">Gizmo Studio</a> has moved.</p>\n' "$url" "$url" "$url" > web/studio.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

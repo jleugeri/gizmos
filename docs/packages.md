@@ -21,7 +21,7 @@ the end.
   block's JSON Schema is always available.
 - **Editors are chosen by type**: any editor that handles a block's type can edit it. The crate
   that defines a type brings its editor along (its files embedded), so a Studio built with that
-  crate serves the editor itself; packages may also suggest editors by URL.
+  crate serves the editor itself. Editors come only in packages.
 - **Adaptors** let a block of one type serve where another is required (a `dpc/neuron` where a
   `gizmo/keyed-svg` is needed). Editing a block through an adaptor converts it.
 - **The package validates**, Studio routes each problem to the editor that owns its block.
@@ -38,7 +38,8 @@ the end.
 | **Block** | One part of the instance document, at a JSON Pointer (`/model`, `/views/controls`), with a required type. |
 | **Type** | A namespaced, versioned data format: `gizmo/keyed-svg@1`, `gizmo/form@1`, `schem/schematic@1`, `dpc/network@1`. |
 | **Adaptor** | Rust code in a package that turns one type into another (`dpc/network@1 → gizmo/keyed-svg@1`). |
-| **Editor** | A UI that edits blocks of the types it declares. Runs in a frame; talks to Studio by messages. |
+| **Editor** | A UI that edits blocks of the types it declares: a JS module whose views Studio mounts in its page. |
+| **Panel** | One view of an editor, placed by the package as a main-pane tab or a sidebar box. |
 | **Asset** | A file next to the instance document that a block references (a recorded trace). |
 | **Generated file** | Output of the package from the document and assets (drawings, keyframes, engine data). |
 
@@ -108,7 +109,7 @@ pub fn package() -> Package {
 ```
 
 `Block::typed`, `Block::form` and `Block::opaque` make blocks (`.main()`, `.optional()`,
-`.suggest_editor(url)`, `.default_value(v)`); `adaptor(id, from, to, fn)` makes an adaptor from a
+`.default_value(v)`); `adaptor(id, from, to, fn)` makes an adaptor from a
 function; `Component` has `blocks`, `views`, `adaptors` (added to the package with the component,
 so a domain crate can bring a block and the adaptor that fills a core block from it, as
 `schem_gizmo::SchemDrawing` does), `interface`, `validate` and `generate`, each seeing
@@ -127,11 +128,12 @@ document into those types is the first stage of validation.
 
 ```json
 {
-  "contract": 1,
+  "contract": 2,
   "id": "dpc-replay", "label": "DPC trace replay", "version": "0.1.0",
+  "description": "A recorded run of a dendritic-plateau network, replayed on its drawing.",
   "blocks": [
     { "at": "/network", "type": "dpc/network@1", "label": "Network",
-      "place": "main", "suggested_editors": ["https://…/dpc-gizmos/editors/network/"] },
+      "place": "main" },
     { "at": "/views/neuron", "type": "gizmo/keyed-svg@1", "label": "Neuron drawing",
       "place": "main", "adaptors": [{ "id": "dpc/layout@1", "from": "/network" }] },
     { "at": "/engine", "type": "gizmo/form@1", "schema": { … }, "label": "Player", "place": "sidebar" },
@@ -152,9 +154,15 @@ document into those types is the first stage of validation.
 - `type` is always a type name; plain form blocks are `gizmo/form@1`. `schema` (JSON Schema,
   from the block's Rust type) is there whenever the package knows it, and Studio's fallback form
   is built from it.
-- `place` is `main` (a tab in the main pane) or `sidebar` (a box).
+- `place` is `main` (a tab in the main pane), `sidebar` (a box) or `hidden` (no editor: the
+  package sets the block, or it is generated). A package can move any block's editor
+  (`Package::place`, `Package::hide`), whichever component defined the block.
+- `panels` (optional) place views of in-page editors (below): `{ editor, view, block, place,
+  label }`, in order. A block with panels is edited only through them.
 - `adaptors` lists the ways this block can be produced from another block (below).
-- `suggested_editors` are URLs for types Studio may not have an editor for.
+- `default` (optional) is the value the block starts with: in a new instance, and in Studio when
+  the user sets an optional block or generates another block from it (`Block::default_value`).
+  Without one, Studio builds a value from the schema.
 
 ## A gizmo's repository
 
@@ -218,14 +226,15 @@ One authored document per instance, `instances/<slug>/instance.json`:
 - **Names** are namespaced and versioned: core types under `gizmo/` (`keyed-svg`, `controls`,
   `form`, `asset`), domain types under their crate (`schem/schematic`, `dpc/network`).
 - **Editors declare** the types and version ranges they handle (`dpc/network@1.x`).
-- **The editor dropdown** of a block lists, in order: Studio's own editors for its type, the
-  editors its packages bring, the package's `suggested_editors`, editors the user added by URL
-  (remembered by Studio). Each entry
-  shows where it loads from. The schema form is always the last option.
+- **The editor dropdown** of a block lists, in order: Studio's own editors for its type and the
+  editors its packages bring. Each entry shows where it comes from. The schema form is always the
+  last option. Editors only come in packages (compiled into Studio, uploaded, or a package loaded
+  by URL): there are no editors by URL of their own.
 - **The choice is a preference** (stored per project or in Studio), not instance data: the same
   instance opens in a Studio with other editors.
 - **Placement**: `main` editors are tabs in the main pane, next to **Preview** (all views, live).
-  `sidebar` editors are labelled boxes in the sidebar.
+  `sidebar` editors are labelled boxes in the sidebar. An in-page editor's views are panels: where
+  the package puts them, or, for a block it left to Studio, where each view asks to go.
 
 ## Adaptors
 
@@ -243,10 +252,19 @@ Rules:
 - One step only (no chains) until a case needs more.
 - **Editing an adapted block converts it**: the block becomes a plain held value (a copy of the
   current output, from `package_resolve`) and stops following its source. Studio offers this as
-  an explicit action (**Edit a copy**), and **Generate from…** turns a held block back into an
-  adapted one. An
+  an explicit action (**Edit a copy**), and **Generate from …** turns a held block back into an
+  adapted one (setting the source to its `default` if it is unset). Studio keeps what the block
+  held before (with the instance) and offers **Hold the earlier one again**, which undoes it: the
+  held value comes back, and a source that Generate from… set and nobody changed is unset again. An optional block that only
+  feeds adaptors (a schematic that can draw the drawing) has no tab while it is unset and nothing
+  is generated from it; it appears once something is. An
   overlay that keeps hand edits across regeneration (a patch keyed by element ids) can be added
   later as an optional field; it is not part of version 1.
+- **The block menu**: every block has one menu, in its tab's header (or its sidebar box's), whose
+  closed label says where the block stands ("Held here", "Generated from Schematic", "Not set").
+  It offers "Edit with" (the editors, when there is a choice) and "Get it from" (the editor's
+  `sources`, Generate from …, Edit a copy, Hold the earlier one again). Type names and pointers stay
+  out of the way, behind the block's ⓘ (type, place in the document, editor, adaptors, package).
 - Adaptors must give output elements stable, meaningful ids (`n2-b3`), which keeps keyframes,
   bindings and a future overlay meaningful across regeneration.
 
@@ -267,53 +285,137 @@ pointer (`/network/neurons/2` → the network editor); issues outside every bloc
 sidebar's problem list. The package is the only authority on validity; editors display what it
 reports.
 
-## Editors: the message protocol
+## Editors
 
-Editors run in frames. Preinstalled editors are served from Studio's origin and may load Studio's
-WASM module; URL editors are cross-origin, bring their own code, and can only talk to Studio by
-messages. Version 1 of the protocol:
+An editor is a JS module that Studio imports and runs in its own page, so its pieces can go
+anywhere in Studio's layout. The module exports
 
-| Direction | Message | Content |
-|---|---|---|
-| editor → Studio | `ready` | protocol version, types handled |
-| Studio → editor | `load` | block value, `blockType`, JSON Schema, label, issues for this block |
-| Studio → editor | `issues` | updated issues for this block |
-| Studio → editor | `context` | read-only: the whole document, the interface |
-| editor → Studio | `change` | the new block value |
-| editor → Studio | `request-context` | ask for `context` |
+- `types`: the block types it edits;
+- `views`: `[{ id, label, place, with? }]`, the pieces of its UI (`place`, `main` or `sidebar`, is
+  where a view goes unless the package says otherwise; a sidebar view `with: 'preview'` shows with
+  the Preview tab);
+- `open({ value, onChange, wasm, context, show })` → a session editing one block:
+  `mount(view, element)` (returns what unmounts it), `update(value)` (the block or its context
+  changed), optionally `issues(list)` (the block's issues, pointers relative to it), `tools(view)` (controls for the header of that view's tab, after the block menu), `sources(view)` (ways to fill the block, `[{ label, title?, run() }]`, offered under "Get it from" in the block menu, e.g. Load SVG…), and `close()`. `wasm` is the package module that brought the editor, so the editor can
+  use its exports. `context()` returns `{ interface, generated }`: the instance's actions and its
+  generated files (read-only). `show(view, visible)` hides or shows one of its sidebar panels, so
+  an editor offers what fits what the user is doing (fsm's State panel only while a state is
+  selected).
 
-Studio applies a `change`, runs `generate` and `validate`, refreshes Preview and sends `issues`.
-Undo and redo stay inside the editor for its block; Studio keeps the document history.
+Studio opens one session per block, the first time one of its panels is shown, mounts the views
+as tabs and sidebar boxes, writes every `onChange` into the instance, and closes the sessions when
+it switches instances. Views keep their state while unmounted (a tab that is not shown).
 
-Every message is an object `{ gizmoEditor: 1, type, … }`; Studio only accepts messages from the
-frame it opened (and its origin), and sends to that origin only. An editor uses
-`web/studio/editors/protocol.js` (`connect({ types, load, issues, context })` → `change(value)`,
-`requestContext()`), or the same few lines of its own. Issue pointers are relative to the block.
-Studio's preinstalled editors: the svg keyframe editor (`gizmo/keyed-svg@1`), the state-machine
-editor (`player/fsm@1`), a file picker (`gizmo/asset@1`) and the schema form (any type).
+**Studio's own view.** Preview is a view of a built-in editor `studio` over the whole instance
+(block `""`), placed like any view: the last tab (`rank` 1; views may ask to come before,
+negative, or after, positive, the package's panels and blocks). A package may move or hide it
+(`.panel(Panel::studio("preview").hidden())`). Preview shows the figure as a page would: a figure
+fills its container's width, so by default it is shown at the largest size that fits the view
+("Fit to view"), or at the view's full width ("Full width", scrolling). Everything else Studio shows sits where it is used,
+so the sidebar holds only editors' panels and sidebar blocks' forms (and disappears when there are
+none):
+
+- an instance's **name** and **removal** are on its chip in the top bar (double-click renames, ×
+  removes);
+- the **caption** is edited in place under the figure on the Preview tab;
+- **files** are added in the file fields that use them ("Delete file" there removes the file and
+  unsets the field); a file nothing uses is a warning, left out of the export, with a Delete
+  button in the problem list;
+- an **optional block** shown as a form can be set back to unset ("Unset");
+- **problems** are counted on each tab, shown at their field, and listed by clicking the status
+  line (click one to go to its tab).
+
+**The sidebar follows the open tab.** An editor's sidebar panels show only while its main panel is
+the open tab (on Preview or another editor's tab they are hidden), and only those the editor has
+not hidden with `show`. Panels of an editor without a main panel show whatever the tab, as do the
+forms of sidebar blocks.
+
+schem's editor is the first (`web/editor/schem.js` in cmos-gizmos): `canvas` (the drawing and
+its toolbar) and the sidebar sections `selection`, `probes`, `nets` and `components`. Its own page,
+`schem-editor.html`, mounts the same views in its old layout. `circuit-fsm` places them: the
+canvas next to the state machine and Preview, the sections in the sidebar, and no editor for the
+generated drawing or the control bar.
+An unset schematic block opens blank; the editor's animation loop runs only while the canvas is on
+the page. One schem session at a time per page: its state is module-wide, so opening a second
+closes the first (no package has two schematic blocks yet).
+
+Studio's state-machine editor is the second (`web/studio/editors/fsm/editor.js`): `graph` (main;
+click a state to select it) and the sidebar panels `machine` (initial state, slide time, step
+order), `state` (the selected state; hidden while none is) and `variables`.
+
+The svg keyframe editor is the third (`web/studio/editors/keyed-svg/editor.js`): `drawing` (main;
+its Load SVG… and Load keyframes… are sources in the block menu; click an element to select it)
+and the sidebar panels `element` (the selected element: the keys that drive it, "+ key for" it;
+hidden while none is selected), `keys` (each key with a slider over its stops, its stops as ticks
+under it, and a 👁 that shows the key on the drawing where its slider is, several keys at once;
+each stop's values as rows of element, attribute and value; the slider interpolates as the engine
+does) and `advanced` (base values and all
+keyframes as JSON). A key added here is at once a picture key the state machine can set.
+
+The controls editor is the fourth (`web/studio/editors/controls/editor.js`, for
+`gizmo/controls@1`): one sidebar panel, shown with the Preview tab, listing the figure's actual
+controls (from the interface; an id used by an input and a readout is one row, the one the bar
+shows). Each row has a tick (shown or not), its kind and a label field (placeholder: the
+interface's label); rows are dragged to reorder. Edits write `show` (the ticked ids, in order)
+and `labels` (only those that differ); "Use defaults" unsets the block, and custom HTML sits
+behind a disclosure. The page runtime keeps a label the bar sets instead of replacing it with the
+engine's.
+
+**The editor menu** on a block appears only when there is a choice: the form is offered for blocks
+with a schema, and a block with one editor shows none.
+
+dpc's network editor is the fifth (`editors/network/editor.js` in dpc-gizmos, for
+`dpc/network@1`): one main view, `network` (name, duration, lanes; tables of inputs, compartments
+and synapses; what readers may drag), with the block's issues under it.
+
+Studio's own editors besides these: a file picker (`gizmo/asset@1`) and the schema form (any type
+with a schema).
 
 **Editors that come with packages.** Editors of domain types live with the crates that define
-the types: a `gizmo_package::Editor` (`id`, `label`, `types`, `entry`, and its `files` embedded in
-the crate), returned by a component's `editors()`. The module exports them
-(`package_editors()`), and a Studio's build writes their files next to its module
-(`gizmo editors web/engines/studio/editors`, in scripts/build-studio.sh). Studio opens
-`editors/<id>/<entry>` with `?module=<its module's URL>`, so an editor that needs Rust uses the
-module's exports: schem's editor (`schem/schematic@1`, schem-gizmo feature `editor`) runs its
-layout session `SchemSession` from Studio's module. The dpc network editor (`dpc/network@1`,
-gizmo-dpc feature `editor`) is plain JS. Neither is hosted anywhere else: Studio is the online
-editor. Leave the `editor` features off in a published runtime module.
+the types: a `gizmo_package::Editor` (`id`, `label`, `types`, `module`), returned by a
+component's `editors()` (when the crate's `editor` feature is on) and exported by the package
+module (`package_editors()`). Its files are a plain folder in the crate's repository, declared in
+the crate's Cargo.toml:
+
+```toml
+[package.metadata.gizmo.editors.dpc-network]
+path = "../../editors/network"   # relative to the Cargo.toml
+exclude = ["pkg"]                # optional: top-level entries to leave out
+```
+
+A Studio's build copies each declared folder next to its module
+(`web/engines/studio/editors/<id>/`; gizmo-studio's scripts/copy-web.py). It finds the folders
+with `cargo metadata`, so they come from where Cargo takes the crate: a local checkout while the
+Studio's `.cargo/config.toml` patches it there, else Cargo's git checkout at the locked revision.
+Studio's page itself comes the same way, from gizmo-package (`[package.metadata.gizmo.studio]`:
+`studio.html`, `studio/`, `gizmo-host.js`, `gizmo.css`, relative to its Cargo.toml). An editor thus always matches the Rust code it is built with, and neither
+Studio's module nor `gizmo` carries editor files. Studio imports `editors/<id>/<module>` and
+hands the session its package module (`wasm`), so an editor that needs
+Rust uses the module's exports: schem's editor (`schem/schematic@1`, schem-gizmo feature
+`editor`) runs its layout session `SchemSession` from Studio's module. The dpc network editor
+(`dpc/network@1`, gizmo-dpc feature `editor`) is plain JS. Neither is hosted anywhere else: Studio
+is the online editor. Leave the `editor` features off in a published runtime module. (Editors by
+URL, `suggested_editors` and the frame protocol are gone: an outside editor comes in a package.)
 
 ## Studio
 
-- **Packages come from three places**, treated the same: compiled into the Studio crate
-  (`studio/`), uploaded (`.tar`: module plus UI files), or loaded from a URL (a gizmo repository's
+- **A Studio is a repository of its own**: a crate naming its packages (compiled into Studio's
+  module and into its `gizmo`, whose `gizmo studio` serves the built site: `gizmo_cli::run_studio`),
+  Studio's page and the packages' editors copied from the crates, and its deployment. Its
+  `Cargo.lock` pins gizmos and every package repository, so pushing one of them changes the
+  hosted Studio only when the lock moves; its CI deploys after the smoke test passes. The hosted
+  one is [gizmo-studio](https://github.com/jleugeri/gizmo-studio); gizmos' own Pages is the
+  gallery.
+- **Packages come from three places**, treated the same: compiled into the Studio's crate,
+  uploaded (`.tar`: module plus UI files), or loaded from a URL (a gizmo repository's
   CI publishes its package). An instance records the package id and version; a URL package also
   where it came from.
+- **One gizmo at a time**: Studio works on one package (the gizmo menu in the top bar switches)
+  and any number of its instances. Each gizmo keeps its own instances, so switching loses nothing.
 - **New instance**: from the package's demo, else from defaults of every block's type.
 - **Main pane**: tabs for `main` editors, plus **Preview**. A package without `main` blocks has
   only Preview.
-- **Sidebar**: one box per `sidebar` block, the instance's caption and values, the problem list,
-  and the editor dropdowns.
+- **Sidebar**: the open tab's editor panels and the `sidebar` blocks' boxes (Editors, above).
 - **Export**: instance documents, assets and generated files into a project, or a bundle with the
   package's runtime module and the generated files.
 
@@ -321,11 +423,10 @@ Implemented in `web/studio.html` (`web/studio/`):
 
 | File | Does |
 |---|---|
-| `packages.js` | package sources: Studio's module (`studio/`, `gizmo_package::export!`), an uploaded wasm-pack folder (.tar), a URL (also `?package=<url>`) |
+| `packages.js` | package sources: Studio's module (the Studio's crate, `gizmo_package::export!`), an uploaded wasm-pack folder (.tar), a URL (also `?package=<url>`) |
 | `app.js` | instances, main-pane tabs and Preview, sidebar boxes, editor dropdowns (choice remembered per package and block), issue routing, session in IndexedDB, .tar import and export |
 | `forms.js` | forms from JSON Schema (objects, maps, lists, options, enums, numbers with ranges); issues shown at their field |
-| `frames.js` | editor frames, protocol v1 (cross-origin editors get a sandboxed frame) |
-| `editors/` | the preinstalled editors (`keyed-svg.html`, `fsm/`) and `protocol.js` |
+| `editors/` | Studio's editors (`keyed-svg/editor.js`, `fsm/editor.js`, `controls/editor.js`) |
 | `doc.js` | JSON Pointers, issue routing |
 
 **Opening an instance from another page**: a page that opens Studio (`window.open`) gets
@@ -335,9 +436,10 @@ required blocks left out get their defaults). Only the opener is listened to. sc
 "Open in Studio →" sends a `keyframe-inspector` instance whose drawing is adapted from the
 schematic.
 
-Packages run as WASM in the page, also under `gizmo studio`. The export is both a project and a
-bundle (below). One session, one IndexedDB store; the session keeps uploaded packages and package
-URLs.
+Packages run as WASM in the page, also under `gizmo studio`. The export (`<id>.tar`) is the
+gizmo Studio is working on, as both a project and a bundle (below): its module once, and every
+instance. Importing a .tar opens its gizmo and adds its instances. One IndexedDB store: `current`
+(the gizmo, uploaded packages and package URLs) and `gizmo:<id>` (that gizmo's instances).
 
 ## Publishing
 
@@ -346,7 +448,8 @@ A bundle (`gizmo bundle`, or Studio's export) is a static site:
 ```text
 index.html                                  one <figure data-gizmo-src="instances/<slug>/"> each
 gizmo-host.js, gizmo.css                    the page runtime
-packages/<id>/package.js, package_bg.wasm   the package's module (wasm-pack --out-name package)
+modules/<name>/<name>.js, <name>_bg.wasm     the package module, once
+packages/<id>/package.js                    re-exports it, for each package of the bundle
 instances/<slug>/instance.json, assets/…    the instance
 instances/<slug>/generated/…                its generated files (views/<slot>/view.svg, …)
 ```
@@ -359,7 +462,8 @@ does the same from memory (Studio's Preview). A package instance with GPU views 
 first canvas (`package_create_gpu`); further GPU views attach to it.
 
 `gizmo bundle` on package instances builds the module from the repository (`--module <dir>` takes
-a built one, `--no-wasm` none). `gizmo dev` serves the same layout live: it rebuilds the module and
+a built one, `--no-wasm` none). Studio exports its built-in packages from a module built without
+the packages' editors (`web/engines/studio/runtime/`, from the Studio's build), never its own. `gizmo dev` serves the same layout live: it rebuilds the module and
 regenerates (through the repository's own `gizmo`) when the Rust code changes, and regenerates when
 an instance changes.
 
@@ -371,7 +475,6 @@ with a feature.
 ## Versioning
 
 - `contract` versions the package functions and the manifest format.
-- The editor protocol has its own version, sent in `ready`.
 - Every type is versioned; a package may migrate older blocks when it loads them
   (`.migrate(1, |old| …)`), or `validate` says why it cannot.
 - An instance records the package version that last wrote it.
@@ -411,7 +514,7 @@ with a feature.
 `schem_gizmo` (cmos-gizmos, `crates/schem-gizmo`) also has a component:
 `SchemDrawing::new(slot)` adds an optional `/schematics/<slot>` block (`schem/schematic@1`,
 `.required()` for a package that always draws from one; schem's editor comes with it) and the
-adaptor `schem/keyed-svg@1` that makes `/views/<slot>` from it. The Studio crate adds it to each
+adaptor `schem/keyed-svg@1` that makes `/views/<slot>` from it. gizmo-studio adds it to each
 of its packages; `circuit-fsm` is the player's `fsm` (`gizmo_player::package::state_machine`) with
 a required schematic. dpc drawings are still made by hand (no network → drawing
 adaptor yet).
@@ -446,17 +549,47 @@ adaptor yet).
    dpc-gizmos and the blog's figures are instance documents. `gizmo.json`, the plugin crates, the
    old Studio and its engine editors are gone; `package-studio.html` is `studio.html`. schem's
    "Open in Studio →" hands its schematic over as an instance (Studio, above).
-6. **Acceptance test**: the multi-neuron trace replay (network editor or hand-drawn neuron, trace
+6. **Packages lay out Studio** (started): in-page editors whose views are panels; packages place
+   panels and blocks (`main`, `sidebar`, `hidden`). Done: the contract, schem's, the fsm and the svg
+   keyframe editor as modules, `circuit-fsm`'s layout, the sidebar following the open tab,
+   Studio's boxes moved to where they are used, Preview fitted to the view, the controls editor, dpc's network
+   editor as a module and the frame protocol removed, editors' files as folders the crates declare (copied
+   by Studio's build, no longer embedded), package descriptions in one gizmo menu, readable form
+   labels, a smoke test with export (gizmo-studio's `scripts/smoke.mjs`, in its CI), Studio
+   assembled and deployed in a repository of its own (gizmo-studio). Next: package conversion
+   (`circuit-fsm` to a plain animated drawing).
+7. **Acceptance test**: the multi-neuron trace replay (network editor or hand-drawn neuron, trace
    asset with bindings, raster settings, play/pause), built as a package outside gizmos, uploaded
    to the hosted Studio, published to the blog.
-7. **The neuron editor** in dpc-gizmos on top.
+8. **The neuron editor** in dpc-gizmos on top.
+9. **Studio over MCP**: what schem's MCP server does for its standalone editor (an agent builds,
+   edits and inspects schematics, places notes, renders PNGs) moves into Studio, for any instance
+   and block. To decide first: over instance files with the native `gizmo` (no browser needed), or
+   live through `gizmo studio` to the open page.
+10. **Editors share the gizmos' code**: an editor draws with what its gizmo draws with. schem's
+    canvas and the schematic gizmo render through one renderer; the state-machine editor's graph
+    layout becomes the `fsm` gizmo's own view of its machine. Comes before 11 and 12.
+11. **State-machine editor, redesigned**: transitions are objects like states (click one; a "State"
+    and a "Transition" panel; a transition's properties are its own); transitions drawn by dragging
+    from state to state; memories (variables) as blocks of their own, with the states that read or
+    set them linked; conditions put together from drop-downs; new state-machine gizmos made in
+    Studio.
+12. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
+    Inkscape (add, remove, select a stop, edit its settings); click an element to pick which of its
+    properties a stop sets, with the resulting values shown beside it.
+13. **Loose ends**: schem with more than one session per page; editors carried
+    by uploaded packages (an `editors/` folder in the .tar); one runtime module per gizmo instead of
+    one with all of them (about 2 MB per export).
 
 ## Open questions
 
 - **Type registry**: where core and domain type names are listed, and how version ranges match.
 - **Bindings**: whether every package declares them in the manifest, or components infer them
   from `interface`.
-- **URL editors**: frame sandbox flags; whether Studio asks before loading code from a new origin.
+- **Editors from uploaded and URL packages**: Studio imports a URL package's editors from
+  `../editors/<id>/` next to its module, so its published folder needs them there; an uploaded
+  `.tar` brings none yet. An editor is code running in Studio's page: whether Studio asks before
+  importing one from a new origin.
 - **Overlay** for editing adapted blocks (after version 1).
 - **Runtime module size**: whether one feature flag is enough to keep adaptors and validation out
   of published modules.
