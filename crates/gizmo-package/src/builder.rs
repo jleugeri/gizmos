@@ -133,6 +133,91 @@ pub trait Adaptor: Send + Sync {
     fn to(&self) -> TypeRef;
     /// Adapt `source`; issues point into `source` (they are moved below its block).
     fn adapt(&self, source: &Value, inst: &Instance) -> Result<Value, Vec<Issue>>;
+    /// Whether a reader's edit of the output can flow back into the source ([`feedback`]): then
+    /// the page re-runs this adaptor after each edit, so its module carries it.
+    ///
+    /// [`feedback`]: Adaptor::feedback
+    fn live(&self) -> bool {
+        false
+    }
+    /// The source an edited output comes from: `source` with the reader's edit of the output
+    /// (`edited`: moved input spikes, say) and the values of its [`knobs`](Adaptor::knobs) taken
+    /// in. Only for [`live`](Adaptor::live) adaptors.
+    fn feedback(
+        &self,
+        _source: &Value,
+        _edited: &Value,
+        _knobs: &BTreeMap<String, f32>,
+    ) -> Result<Value, String> {
+        Err(format!("{} takes no edits back", self.id()))
+    }
+    /// Sliders a [`live`](Adaptor::live) adaptor offers readers for `source` (a simulation's
+    /// parameters, defaulting to `source`'s values); [`feedback`](Adaptor::feedback) gets them.
+    fn knobs(&self, _source: &Value) -> Vec<gizmo_core::ParamSpec> {
+        Vec::new()
+    }
+}
+
+/// Where a resolved instance names its blocks the page re-makes after a reader's edit
+/// (`{ "<block>": "<adaptor id>" }`), for [`Package`]'s engine to wire up.
+pub const LIVE: &str = "live";
+
+/// What a live adaptor's `back` gets: the source, the edited output, the knobs' values.
+type BackFn = dyn Fn(&Value, &Value, &BTreeMap<String, f32>) -> Result<Value, String> + Send + Sync;
+/// A live adaptor's knobs for a source.
+type KnobsFn = dyn Fn(&Value) -> Vec<gizmo_core::ParamSpec> + Send + Sync;
+
+/// A [`live`](Adaptor::live) adaptor from functions: `f` adapts, `back` takes an edited output
+/// (and the knobs' values) back into the source, `knobs` says which sliders readers get.
+pub fn live_adaptor(
+    id: &str,
+    from: &str,
+    to: &str,
+    f: impl Fn(&Value, &Instance) -> Result<Value, Vec<Issue>> + Send + Sync + 'static,
+    back: impl Fn(&Value, &Value, &BTreeMap<String, f32>) -> Result<Value, String>
+    + Send
+    + Sync
+    + 'static,
+    knobs: impl Fn(&Value) -> Vec<gizmo_core::ParamSpec> + Send + Sync + 'static,
+) -> impl Adaptor {
+    struct Live<A> {
+        inner: A,
+        back: Box<BackFn>,
+        knobs: Box<KnobsFn>,
+    }
+    impl<A: Adaptor> Adaptor for Live<A> {
+        fn id(&self) -> String {
+            self.inner.id()
+        }
+        fn from(&self) -> TypeRef {
+            self.inner.from()
+        }
+        fn to(&self) -> TypeRef {
+            self.inner.to()
+        }
+        fn adapt(&self, source: &Value, inst: &Instance) -> Result<Value, Vec<Issue>> {
+            self.inner.adapt(source, inst)
+        }
+        fn live(&self) -> bool {
+            true
+        }
+        fn feedback(
+            &self,
+            source: &Value,
+            edited: &Value,
+            knobs: &BTreeMap<String, f32>,
+        ) -> Result<Value, String> {
+            (self.back)(source, edited, knobs)
+        }
+        fn knobs(&self, source: &Value) -> Vec<gizmo_core::ParamSpec> {
+            (self.knobs)(source)
+        }
+    }
+    Live {
+        inner: adaptor(id, from, to, f),
+        back: Box::new(back),
+        knobs: Box::new(knobs),
+    }
 }
 
 /// An adaptor from a function.
@@ -196,6 +281,11 @@ pub trait Component: Send + Sync {
     fn tools(&self) -> Vec<crate::Tool> {
         Vec::new()
     }
+    /// Examples it brings to the package (see [`Package::with_example`]): `(id, label,
+    /// instance document)`; the package sets their `gizmo`.
+    fn examples(&self) -> Vec<(String, String, Value)> {
+        Vec::new()
+    }
     /// What this component adds to the instance's interface (signals it provides or consumes).
     fn interface(&self, _inst: &Instance, _iface: &mut Interface) {}
     /// Checks that need more than one block (or more than the block's type).
@@ -242,7 +332,7 @@ pub struct Package {
     #[cfg(feature = "gpu")]
     gpu_engine: Option<GpuEngineFn>,
     checks: Vec<InstanceCheck>,
-    demo: Option<Value>,
+    examples: Vec<(String, String, Value)>,
     places: Vec<(String, Place)>,
     panels: Vec<Panel>,
     description: String,
@@ -266,7 +356,7 @@ impl Package {
             #[cfg(feature = "gpu")]
             gpu_engine: None,
             checks: Vec::new(),
-            demo: None,
+            examples: Vec::new(),
             places: Vec::new(),
             panels: Vec::new(),
             description: String::new(),
@@ -369,12 +459,19 @@ impl Package {
         self
     }
 
-    /// The demo instance document (JSON text, e.g. `include_str!`). Panics if it is not JSON.
-    pub fn with_demo(mut self, json: &str) -> Self {
-        self.demo = Some(
-            serde_json::from_str(json).unwrap_or_else(|e| panic!("demo of `{}`: {e}", self.id)),
-        );
+    /// An example instance (its document; the first is the package's own example), offered by
+    /// `id` with `label` to start from.
+    pub fn with_example(mut self, id: &str, label: &str, doc: Value) -> Self {
+        self.examples.push((id.into(), label.into(), doc));
         self
+    }
+
+    /// The package's examples, then its components'.
+    fn all_examples(&self) -> impl Iterator<Item = (String, String, Value)> + '_ {
+        self.examples
+            .iter()
+            .cloned()
+            .chain(self.components.iter().flat_map(|c| c.examples()))
     }
 
     fn blocks(&self) -> Vec<Block> {
@@ -421,6 +518,17 @@ impl Package {
                     if let Err(i) = out.set(&b.spec.at, v) {
                         issues.push(i);
                     }
+                    // Re-made in the page after a reader's edit: say so in what the page runs.
+                    if bind.adaptor.live()
+                        && let Some(doc) = out.doc.as_object_mut()
+                    {
+                        let live = doc
+                            .entry(LIVE)
+                            .or_insert_with(|| Value::Object(Default::default()));
+                        if let Some(live) = live.as_object_mut() {
+                            live.insert(b.spec.at.clone(), Value::String(marker.by.clone()));
+                        }
+                    }
                     used.insert(b.spec.at.clone(), marker.by);
                 }
                 Err(e) => issues.extend(e.into_iter().map(|i| i.under(&bind.from))),
@@ -439,7 +547,9 @@ impl Package {
         if let Some(caps) = &self.caps {
             iface.merge(caps(resolved)?.into());
         } else if let Some(engine) = &self.engine {
-            let g = engine(resolved)?;
+            let mut g = engine(resolved)?;
+            // With what a live block brings (its knobs).
+            self.wire_live(resolved, g.as_mut());
             if let Some(caps) = g.capabilities_json() {
                 let caps: GizmoCapabilities = serde_json::from_str(&caps)
                     .map_err(|e| vec![Issue::error("", format!("engine capabilities: {e}"))])?;
@@ -450,6 +560,38 @@ impl Package {
             c.interface(resolved, &mut iface);
         }
         Ok(iface)
+    }
+
+    /// Hand `g` a way to re-make each block the resolved instance names under [`LIVE`]: its
+    /// adaptor's [`feedback`](Adaptor::feedback), then the adaptor again, with its knobs.
+    fn wire_live(&self, resolved: &Instance, g: &mut dyn Gizmo) {
+        let Some(live) = resolved.doc.get(LIVE).and_then(Value::as_object) else {
+            return;
+        };
+        for (at, by) in live {
+            let Some(bind) = by.as_str().and_then(|by| self.binding(at, by)) else {
+                continue;
+            };
+            let Some(source) = resolved.get(&bind.from).cloned() else {
+                continue;
+            };
+            let adaptor = bind.adaptor.clone();
+            let inst = resolved.clone();
+            let knobs = adaptor.knobs(&source);
+            g.set_regenerate(
+                at,
+                knobs,
+                Box::new(move |edited: &Value, knobs: &BTreeMap<String, f32>| {
+                    let next = adaptor.feedback(&source, edited, knobs)?;
+                    adaptor.adapt(&next, &inst).map_err(|e| {
+                        e.iter()
+                            .map(|i| i.message.clone())
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+                }),
+            );
+        }
     }
 
     /// Validate, then resolve; Err if anything is an error.
@@ -524,12 +666,16 @@ impl GizmoPackage for Package {
             blocks,
             views: self.components.iter().flat_map(|c| c.views()).collect(),
             panels: self.panels.clone(),
-            demo: self.demo.is_some(),
+            examples: self
+                .all_examples()
+                .map(|(id, label, _)| crate::ExampleRef { id, label })
+                .collect(),
         }
     }
 
-    fn demo(&self) -> Option<Instance> {
-        let mut inst = Instance::from_doc(self.demo.clone()?);
+    fn example(&self, id: &str) -> Option<Instance> {
+        let (_, _, doc) = self.all_examples().find(|(e, _, _)| e == id)?;
+        let mut inst = Instance::from_doc(doc);
         inst.set("/gizmo", Value::String(self.package_ref())).ok()?;
         Some(inst)
     }
@@ -662,7 +808,9 @@ impl GizmoPackage for Package {
             };
             vec![Issue::error("", format!("`{}` {why}", self.id))]
         })?;
-        engine(&resolved)
+        let mut g = engine(&resolved)?;
+        self.wire_live(&resolved, g.as_mut());
+        Ok(g)
     }
 
     #[cfg(feature = "gpu")]

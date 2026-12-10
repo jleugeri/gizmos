@@ -9,7 +9,7 @@
 /// | `package_manifests()` | the manifests (JSON array) |
 /// | `package_views(id)` | a package's views (JSON array), what a page lays out |
 /// | `package_editors()` | the editors the packages bring (JSON array of `{ id, label, types, module }`) |
-/// | `package_demo(id)` | the demo instance document, if any |
+/// | `package_example(id, example)` | an example's instance document, if there is that one |
 /// | `package_draw(id, name, value)` | the package's drawing `name` of `value` (SVG), or throws |
 /// | `package_validate(id, doc, assets)` | the issues (JSON array) |
 /// | `package_generate(id, doc, assets)` | `Map` path → `Uint8Array`, or throws the issues (JSON) |
@@ -53,8 +53,8 @@ macro_rules! export {
             }
 
             #[wasm_bindgen(wasm_bindgen = $crate::__private::wasm_bindgen)]
-            pub fn package_demo(id: &str) -> Option<String> {
-                __gizmo_packages().demo_json(id)
+            pub fn package_example(id: &str, example: &str) -> Option<String> {
+                __gizmo_packages().example_json(id, example)
             }
 
             #[wasm_bindgen(wasm_bindgen = $crate::__private::wasm_bindgen)]

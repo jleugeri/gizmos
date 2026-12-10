@@ -18,9 +18,9 @@ export const gizmohandle_view_input: (a: number, b: number, c: number, d: number
 export const package_contract: () => number;
 export const package_create: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const package_create_gpu: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any) => any;
-export const package_demo: (a: number, b: number) => [number, number];
 export const package_draw: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const package_editors: () => [number, number];
+export const package_example: (a: number, b: number, c: number, d: number) => [number, number];
 export const package_generate: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const package_interface: (a: number, b: number, c: number, d: number, e: any) => [number, number, number, number];
 export const package_manifests: () => [number, number];

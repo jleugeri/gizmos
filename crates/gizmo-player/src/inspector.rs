@@ -29,6 +29,17 @@ struct InspectorNavPatch<'a> {
     capabilities: GizmoCapabilities,
 }
 
+/// A slider's step for `[min, max]`: the power of ten at most a fiftieth of the span, so a round
+/// `min` (−0.25) puts 0 and the keyframes' round stops on a step, and tiny spans (a current in
+/// amperes) still get fifty or more steps.
+fn slider_step(min: f32, max: f32) -> f32 {
+    let span = (max - min).abs();
+    if span.is_nan() || span <= 0.0 || !span.is_finite() {
+        return 0.01;
+    }
+    10f32.powf((span / 50.0).log10().floor())
+}
+
 /// Generic slider/toggle inspector for any `(.svg + .keyframes.json)` pair:
 /// inspects its keys and advertises them as float parameters.
 pub struct KeyframeInspectorGizmo {
@@ -97,8 +108,7 @@ impl KeyframeInspectorGizmo {
             .keys
             .iter()
             .map(|k| {
-                let span = (k.max - k.min).abs().max(1e-3);
-                let step = ((span / 50.0) * 100.0).round() / 100.0;
+                let step = slider_step(k.min, k.max);
                 ParamSpec {
                     id: k.id.clone(),
                     label: self
@@ -110,7 +120,7 @@ impl KeyframeInspectorGizmo {
                     kind: ParamType::Float {
                         min: k.min,
                         max: k.max,
-                        step: Some(step.max(0.01)),
+                        step: Some(step),
                         unit: self.cfg.units.get(&k.id).cloned().unwrap_or_default(),
                     },
                     default: k.default,
@@ -204,6 +214,17 @@ impl Gizmo for KeyframeInspectorGizmo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slider_steps_onto_zero_and_suits_small_spans() {
+        let s = slider_step(-0.25, 1.25);
+        assert!((s - 0.01).abs() < 1e-7, "{s}");
+        let k = (0.25f32 / s).round();
+        assert!((-0.25 + k * s).abs() < 1e-5);
+        let s = slider_step(-2.5e-4, 2.5e-4);
+        assert!((s - 1e-5).abs() < 1e-9, "{s}");
+        assert_eq!(slider_step(1.0, 1.0), 0.01);
+    }
 
     const SAMPLE_KF: &str = r#"{
         "base": { "tint.opacity": 0.5, "flow-run.to": 0.0 },

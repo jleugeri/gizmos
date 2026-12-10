@@ -15,7 +15,7 @@ fn usage() {
         r#"gizmo — Authoring CLI, validator, dev server and bundler for gizmos
 
 Usage:
-  gizmo new <slug> [--gizmo <id>] [--dir <project>] [--example]   (empty, or the example)
+  gizmo new <slug> [--gizmo <id>] [--dir <project>] [--example[=<id>]]   (empty, or an example)
   gizmo packages [--json]           (the gizmo packages compiled into this `gizmo`)
   gizmo validate [project-dir] [--json]
   gizmo validate <base.svg> <keyframes.json> [--json]
@@ -81,14 +81,15 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `gizmo new <slug> [--gizmo <id>] [--dir <project>] [--example]`
+/// `gizmo new <slug> [--gizmo <id>] [--dir <project>] [--example[=<id>]]`
 fn cmd_new(args: &[String]) -> Result<(), String> {
-    let usage =
-        || "Usage: gizmo new <slug> [--gizmo <id>] [--dir <project>] [--example]".to_string();
+    let usage = || {
+        "Usage: gizmo new <slug> [--gizmo <id>] [--dir <project>] [--example[=<id>]]".to_string()
+    };
     let mut slug = None;
     let mut id = None;
     let mut dir = PathBuf::from(".");
-    let mut example = false;
+    let mut example: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -100,8 +101,13 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
                 dir = PathBuf::from(&args[i + 1]);
                 i += 2;
             }
+            // The gizmo's first example, or the one named.
             "--example" => {
-                example = true;
+                example = Some(String::new());
+                i += 1;
+            }
+            s if s.starts_with("--example=") => {
+                example = Some(s["--example=".len()..].to_string());
                 i += 1;
             }
             s if !s.starts_with('-') && slug.is_none() => {
@@ -112,7 +118,7 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
         }
     }
     let slug = slug.ok_or_else(usage)?;
-    let doc = packages::new_instance(&dir, &slug, id.as_deref(), example)?;
+    let doc = packages::new_instance(&dir, &slug, id.as_deref(), example.as_deref())?;
     println!("Created {}", doc.display());
     Ok(())
 }

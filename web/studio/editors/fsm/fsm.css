@@ -109,51 +109,132 @@
 .studio-state.live .studio-state-dot {
   background: var(--gizmo-accent);
 }
-/* The graph and, beside it, the memory table; faint links between them (fsm.js). */
+/* The graph fills the pane and pans and zooms (fsm.js); over it float the memory panel (top
+ * left), + State (top right), the zoom buttons (bottom right) and a hint. As in schem's editor. */
 .studio-fsm-stage {
   position: relative;
-  display: flex;
-  gap: 28px;
-  align-items: flex-start;
-}
-.studio-fsm-graph {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1;
+  min-height: 320px;
+  overflow: hidden;
   border: 1px solid var(--gizmo-border);
   border-radius: 8px;
-  background: var(--gizmo-bg);
-  padding: 4px;
-  overflow: auto;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--gizmo-muted) 22%, transparent) 1px, transparent 1.2px) 0 0 / 20px 20px,
+    var(--gizmo-bg);
+}
+.studio-fsm-graph {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
 }
+.studio-fsm-graph.panning { cursor: grabbing; }
+.studio-fsm-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .studio-fsm-links {
   position: absolute;
   left: 0;
   top: 0;
+  z-index: 2;
   pointer-events: none;
   overflow: visible;
 }
-.studio-fsm-links path { fill: none; stroke: var(--gizmo-accent); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: 0.45; }
-.studio-mem {
-  flex: 0 0 auto;
-  width: 280px;
-  font-size: 12px;
+.studio-fsm-links path { fill: none; stroke: var(--gizmo-accent); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: 0.55; }
+/* Floating panels. */
+.studio-mem, .studio-fsm-tools, .studio-fsm-zoom {
+  position: absolute;
+  z-index: 3;
+  background: color-mix(in srgb, var(--gizmo-bg) 94%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--gizmo-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
 }
+.studio-fsm-tools { top: 10px; right: 10px; padding: 3px; display: flex; gap: 3px; }
+.studio-fsm-zoom { bottom: 10px; right: 10px; padding: 3px; display: inline-flex; align-items: center; gap: 2px; }
+.studio-fsm-zoom button { min-width: 26px; padding: 2px 6px; }
+.studio-zoom-pct { font-variant-numeric: tabular-nums; min-width: 48px !important; }
+.studio-fsm-hint {
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 180px);
+  font-size: 11px;
+  color: var(--gizmo-muted);
+  pointer-events: none;
+}
+.studio-fsm-view-graph > .studio-status {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  min-height: 0;
+  pointer-events: none;
+}
+.studio-fsm-view-graph > .studio-status:empty { display: none; }
+.studio-fsm-view-graph > .studio-status:not(:empty) {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--gizmo-bg) 94%, transparent);
+}
+/* The memory panel: name, start (and what the selected state does), the rest behind ⋯. */
+.studio-mem {
+  top: 10px;
+  left: 10px;
+  width: 232px;
+  max-height: calc(100% - 60px);
+  overflow: auto;
+  padding: 4px 6px 6px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.studio-mem.with-op { width: 330px; }
+.studio-mem.closed { width: auto; padding-bottom: 4px; }
+.studio-mem-hdr { display: flex; align-items: center; gap: 6px; }
+.studio-mem-toggle {
+  border: 0 !important;
+  background: none !important;
+  padding: 2px 0 !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gizmo-muted);
+  cursor: pointer;
+}
+.studio-mem-in { flex: 1; font-size: 11px; color: var(--gizmo-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-mem-hdr > :last-child { margin-left: auto; }
 .studio-mem-row {
   display: grid;
-  grid-template-columns: 1fr 58px 104px 22px;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) 58px 20px 20px;
+  gap: 3px;
   align-items: center;
-  padding: 2px 4px;
+  padding: 1px 2px;
   border-radius: 5px;
 }
+.studio-mem.with-op .studio-mem-row { grid-template-columns: minmax(0, 1fr) 54px 100px 20px 20px; }
 .studio-mem-row > * { min-width: 0; }
-.studio-mem-row input, .studio-mem-row select { width: 100%; box-sizing: border-box; }
-.studio-mem-head { font-weight: 600; color: var(--gizmo-muted); }
+.studio-mem-row input, .studio-mem-row select { width: 100%; box-sizing: border-box; font-size: 12px; padding: 1px 3px; }
 .studio-mem-name { font-family: var(--gizmo-mono); }
-.studio-mem-row.set, .studio-mem-row.read { background: color-mix(in srgb, var(--gizmo-accent) 9%, transparent); }
+.studio-mem-row.set, .studio-mem-row.read { background: color-mix(in srgb, var(--gizmo-accent) 11%, transparent); }
+.studio-mem-look {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  margin: 0 0 4px 8px;
+  padding-left: 6px;
+  border-left: 2px solid var(--gizmo-border);
+  font-size: 11px;
+  color: var(--gizmo-muted);
+}
+.studio-mem-look input[type='text'] { width: 7em; font-size: 12px; }
 .studio-x { padding: 0 5px; line-height: 1.2; }
 
 /* Drawing transitions, and the selected one. */
@@ -228,7 +309,7 @@
 
 /* Panels (editor.js). */
 .studio-fsm-view { font-size: 13px; }
-.studio-fsm-view-graph { padding: 12px; }
+.studio-fsm-view-graph { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px; }
 .studio-state-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
 .studio-state-head .studio-close { margin-left: auto; padding: 0 6px; }
 .studio-status { min-height: 1.2em; font-size: 12px; color: #64748b; }

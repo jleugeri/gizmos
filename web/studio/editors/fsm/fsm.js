@@ -2,13 +2,14 @@
 //   graph        the machine, drawn by the package (gizmo-player's fsm_graph): drag a state to move
 //                it, drag from the handle on a state's edge to draw a transition (onto a state, or
 //                onto empty space for a new one), click a state or a transition to select it.
-//                Beside it, the memory table: each variable, its start value and what the
-//                selected state does to it; faint lines link the selected state to the variables
-//                it sets, the selected transition to those its condition reads.
+//                It pans (drag the background, wheel) and zooms (⌘/Ctrl + wheel, the zoom
+//                buttons), as schem's editor does. Over it, the memory panel: each variable, its
+//                start value and what the selected state does to it (its label, unit and readout
+//                behind ⋯); faint lines link the selected state to the variables it sets, the
+//                selected transition to those its condition reads.
 //   machine      initial state, slide time, step order
 //   state        the selected state: id, label, caption, the picture keys it sets
 //   transition   the selected transition: from, to, trigger, label, condition
-//   variables    the variables' labels, units and readouts
 //
 // A machine: `states` (by id; `pos` is where a state sits), `transitions` (a list: `from`, `to`,
 // one of `on` / `after` / `always`, an optional condition `if`, `label`) and `vars`. A
@@ -174,8 +175,27 @@ function pictureQuantities(inst) {
   }
 }
 
-/** A key's name in the Set table: `V_{x} · v(x) (V)` for a quantity, else the key. */
-const keyLabel = (k, q) => (q ? `${q.label && q.label !== k ? `${q.label} · ` : ''}${k} (${q.unit})` : k);
+const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', eta: 'η', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω', Delta: 'Δ', Omega: 'Ω' };
+
+/** A TeX label as plain text, for places that can't render TeX (an `<option>`):
+ * `V_{\mathrm{in}}` → `V_in`, `I_{M_p}` → `I_Mp`, `\tau` → `τ`. */
+export function texText(tex) {
+  let t = String(tex ?? '');
+  for (let i = 0; i < 4; i++) {
+    t = t.replace(/\\(?:mathrm|text|textrm|mathit|mathbf|operatorname)\s*\{([^{}]*)\}/g, '$1');
+    t = t.replace(/([_^])\{([^{}]*)\}/g, (m, op, inner) => op + inner.replace(/[_^{}]/g, ''));
+  }
+  t = t.replace(/\\([A-Za-z]+)/g, (m, w) => GREEK[w] ?? (w === 'cdot' ? '·' : w === 'times' ? '×' : w));
+  return t.replace(/[{}]/g, '').replace(/\\[,;! ]/g, ' ');
+}
+
+/** A key's name in the Set table: `V_in · v(in) (V)` for a quantity, else the key (plain text:
+ * it goes into drop-downs). */
+const keyLabel = (k, q) => {
+  if (!q) return k;
+  const l = q.label ? texText(q.label) : '';
+  return `${l && l !== k ? `${l} · ` : ''}${k}${q.unit ? ` (${q.unit})` : ''}`;
+};
 
 /** Keys now if known; otherwise null and `onLoad` runs once they are. */
 function pictureKeys(inst, onLoad) {
@@ -257,15 +277,6 @@ const svgEl = (tag, attrs = {}) => {
   return n;
 };
 
-/** The point of a pointer event in the SVG's user coordinates. */
-function svgPoint(svg, ev) {
-  const p = svg.createSVGPoint();
-  p.x = ev.clientX;
-  p.y = ev.clientY;
-  const m = svg.getScreenCTM();
-  return m ? p.matrixTransform(m.inverse()) : { x: 0, y: 0 };
-}
-
 /** Every state gets the position it is drawn at, so moving one leaves the others in place. */
 function pinPositions(cfg, svg) {
   for (const g of svg.querySelectorAll('[data-state]')) {
@@ -276,36 +287,121 @@ function pinPositions(cfg, svg) {
 
 const snap = (v) => Math.round(v / 2) * 2;
 
-/** Draw `cfg` into `box` (an SVG at 1:1), keeping `viewBox` if given (while dragging). */
-function drawInto(box, ctx, cfg, viewBox) {
-  box.innerHTML = ctx.draw('graph', cfg);
-  const svg = box.querySelector('svg');
+/** Draw `cfg` into `world` at 1:1 in its own coordinates (the SVG sits at its viewBox's origin,
+ * so a redraw with a larger viewBox does not move what is drawn), keeping `viewBox` if given
+ * (while dragging). */
+function drawInto(world, ctx, cfg, viewBox) {
+  world.innerHTML = ctx.draw('graph', cfg);
+  const svg = world.querySelector('svg');
   svg.classList.add('studio-fsm-svg');
   if (viewBox) svg.setAttribute('viewBox', viewBox);
   const vb = svg.viewBox.baseVal;
   svg.setAttribute('width', String(vb.width));
   svg.setAttribute('height', String(vb.height));
-  svg.style.overflow = 'visible';
+  Object.assign(svg.style, { position: 'absolute', left: `${vb.x}px`, top: `${vb.y}px`, overflow: 'visible' });
   for (const g of svg.querySelectorAll('[data-state]')) g.classList.toggle('live', g.dataset.state === ctx.selected);
   for (const g of svg.querySelectorAll('[data-transition]')) g.classList.toggle('sel', Number(g.dataset.transition) === ctx.selectedTransition);
   return svg;
 }
 
+// Per editor session: where the graph is looked at (`x`, `y`: the graph's origin on screen, `k`:
+// zoom) and how the memory panel is (collapsed, rows opened), kept across redraws.
+const views = new WeakMap();
+const viewOf = (ctx) => {
+  if (!views.has(ctx)) views.set(ctx, { cam: null, memClosed: false, memOpen: new Set() });
+  return views.get(ctx);
+};
+const ZOOM_MIN = 0.2;
+const ZOOM_MAX = 4;
+
 function graphView(container, ctx) {
   const cfg = machineOf(ctx);
   if (!cfg) return container.append(startButtons(ctx));
-  const box = el('div', { class: 'studio-fsm-graph' });
+  const view = viewOf(ctx);
+  const world = el('div', { class: 'studio-fsm-world' });
+  const box = el('div', { class: 'studio-fsm-graph' }, [world]);
   const lines = svgEl('svg', { class: 'studio-fsm-links' });
-  const stage = el('div', { class: 'studio-fsm-stage' }, [box, memoryTable(ctx, cfg)]);
-  stage.append(lines);
+  const zoomLabel = el('button', { type: 'button', class: 'studio-zoom-pct', title: 'Fit the graph' }, '100%');
+  const zoomBtn = (label, title, f) => {
+    const b = el('button', { type: 'button', title, 'aria-label': title }, label);
+    b.addEventListener('click', f);
+    return b;
+  };
+  const add = el('button', { type: 'button', class: 'primary', title: 'A new state, below the others' }, '+ State');
+  const empty = !Object.keys(cfg.states).length;
+  const stage = el('div', { class: 'studio-fsm-stage' }, [
+    box,
+    lines,
+    memoryTable(ctx, cfg, () => drawLinks(stage, lines, ctx, cfg)),
+    el('div', { class: 'studio-fsm-tools' }, [add]),
+    el('div', { class: 'studio-fsm-zoom' }, [
+      zoomBtn('−', 'Zoom out', () => zoomBy(1 / 1.25)),
+      zoomLabel,
+      zoomBtn('+', 'Zoom in', () => zoomBy(1.25)),
+    ]),
+    el(
+      'div',
+      { class: 'studio-fsm-hint' },
+      empty
+        ? 'No states yet: + State adds the first.'
+        : 'Drag a state to move it, its ● onto a state to add a transition; drag the background to pan, ⌘/Ctrl + wheel to zoom.'
+    ),
+  ]);
   let svg;
   try {
-    svg = drawInto(box, ctx, cfg);
+    svg = drawInto(world, ctx, cfg);
   } catch (e) {
     box.textContent = `The graph cannot be drawn: ${e.message || e}`;
     container.append(stage);
     return;
   }
+
+  // The camera: the graph's point (u, v) shows at (x + k·u, y + k·v) in the box.
+  const apply = () => {
+    const c = view.cam;
+    world.style.transform = `translate(${c.x}px, ${c.y}px) scale(${c.k})`;
+    zoomLabel.textContent = `${Math.round(c.k * 100)}%`;
+    drawLinks(stage, lines, ctx, cfg);
+  };
+  const fit = () => {
+    const r = box.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    if (!r.width || !r.height || !vb.width) return;
+    const k = Math.min(Math.max(Math.min((r.width - 40) / vb.width, (r.height - 40) / vb.height, 1), ZOOM_MIN), ZOOM_MAX);
+    view.cam = { k, x: (r.width - vb.width * k) / 2 - vb.x * k, y: (r.height - vb.height * k) / 2 - vb.y * k };
+    apply();
+  };
+  const zoomAt = (px, py, f) => {
+    const c = view.cam;
+    const k = Math.min(Math.max(c.k * f, ZOOM_MIN), ZOOM_MAX);
+    view.cam = { k, x: px - ((px - c.x) * k) / c.k, y: py - ((py - c.y) * k) / c.k };
+    apply();
+  };
+  function zoomBy(f) {
+    const r = box.getBoundingClientRect();
+    zoomAt(r.width / 2, r.height / 2, f);
+  }
+  zoomLabel.addEventListener('click', fit);
+  // The graph's coordinates of a pointer event.
+  const at = (ev) => {
+    const r = box.getBoundingClientRect();
+    const c = view.cam || { x: 0, y: 0, k: 1 };
+    return { x: (ev.clientX - r.left - c.x) / c.k, y: (ev.clientY - r.top - c.y) / c.k };
+  };
+  box.addEventListener(
+    'wheel',
+    (ev) => {
+      if (!view.cam) return;
+      ev.preventDefault();
+      const r = box.getBoundingClientRect();
+      if (ev.ctrlKey || ev.metaKey) zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-ev.deltaY * 0.008));
+      else {
+        view.cam = { ...view.cam, x: view.cam.x - ev.deltaX, y: view.cam.y - ev.deltaY };
+        apply();
+      }
+    },
+    { passive: false }
+  );
 
   // The handle to draw a transition from: on the right edge of the state under the pointer.
   let handleFor = null;
@@ -319,24 +415,32 @@ function graphView(container, ctx) {
     svg.append(h);
   };
 
-  let gesture = null; // { kind: 'move' | 'wire', id, start, … }
+  let gesture = null; // { kind: 'move' | 'wire' | 'pan', id, start, … }
+  // Pressing captures the pointer, so the browser sends the click that follows to the box, not
+  // what was pressed: a press without a drag selects on release, and that click is ignored.
+  let swallowClick = false;
   const nodeAt = (ev) => document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('[data-state]');
 
   box.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 && ev.button !== 1) return;
+    swallowClick = false;
     const viewBox = svg.getAttribute('viewBox');
-    if (ev.target.closest?.('.fsm-handle') && handleFor) {
-      const g = svg.querySelector(`[data-state="${CSS.escape(handleFor)}"]`);
+    const g = ev.button === 0 && ev.target.closest?.('[data-state]');
+    if (ev.button === 0 && ev.target.closest?.('.fsm-handle') && handleFor) {
+      const n = svg.querySelector(`[data-state="${CSS.escape(handleFor)}"]`);
       const line = svgEl('path', { class: 'fsm-wire', 'marker-end': 'url(#fsmArrow)' });
       svg.append(line);
-      gesture = { kind: 'wire', id: handleFor, start: { x: Number(g.dataset.x) + NODE_W / 2, y: Number(g.dataset.y) }, line, viewBox };
-    } else {
-      const g = ev.target.closest?.('[data-state]');
-      if (!g) return;
+      gesture = { kind: 'wire', id: handleFor, start: { x: Number(n.dataset.x) + NODE_W / 2, y: Number(n.dataset.y) }, line, viewBox };
+    } else if (g) {
       pinPositions(cfg, svg);
       const id = g.dataset.state;
-      gesture = { kind: 'move', id, start: svgPoint(svg, ev), pos: [...cfg.states[id].pos], moved: false, viewBox };
-    }
+      gesture = { kind: 'move', id, start: at(ev), pos: [...cfg.states[id].pos], moved: false, viewBox };
+    } else if (ev.button === 1 || !ev.target.closest?.('[data-transition]')) {
+      // The background (or the middle button anywhere): pan.
+      if (!view.cam) return;
+      gesture = { kind: 'pan', start: { x: ev.clientX, y: ev.clientY }, cam: { ...view.cam }, moved: false };
+      box.classList.add('panning');
+    } else return;
     try {
       box.setPointerCapture(ev.pointerId);
     } catch {
@@ -352,7 +456,16 @@ function graphView(container, ctx) {
       else if (!g && !ev.target.closest?.('.fsm-handle') && handleFor) placeHandle(null);
       return;
     }
-    const p = svgPoint(svg, ev);
+    if (gesture.kind === 'pan') {
+      const dx = ev.clientX - gesture.start.x;
+      const dy = ev.clientY - gesture.start.y;
+      if (!gesture.moved && Math.hypot(dx, dy) < 4) return;
+      gesture.moved = true;
+      view.cam = { ...gesture.cam, x: gesture.cam.x + dx, y: gesture.cam.y + dy };
+      apply();
+      return;
+    }
+    const p = at(ev);
     if (gesture.kind === 'wire') {
       gesture.line.setAttribute('d', `M${gesture.start.x},${gesture.start.y} L${p.x},${p.y}`);
       return;
@@ -362,7 +475,7 @@ function graphView(container, ctx) {
     if (!gesture.moved && Math.hypot(dx, dy) < 3) return;
     gesture.moved = true;
     cfg.states[gesture.id].pos = [snap(gesture.pos[0] + dx), snap(gesture.pos[1] + dy)];
-    svg = drawInto(box, ctx, cfg, gesture.viewBox);
+    svg = drawInto(world, ctx, cfg, gesture.viewBox);
     drawLinks(stage, lines, ctx, cfg);
   });
 
@@ -370,9 +483,18 @@ function graphView(container, ctx) {
     if (!gesture) return;
     const g = gesture;
     gesture = null;
+    if (g.kind === 'pan') {
+      box.classList.remove('panning');
+      // A drag is not a click (which would clear the selection).
+      swallowClick = g.moved;
+      return;
+    }
     if (g.kind === 'move') {
-      // Not moved: a click, which selects the state (below).
       if (g.moved) writeConfig(ctx, cfg);
+      else {
+        swallowClick = true;
+        ctx.select(g.id);
+      }
       return;
     }
     g.line.remove();
@@ -380,23 +502,29 @@ function graphView(container, ctx) {
     let to = nodeAt(ev)?.dataset.state;
     if (!to) {
       // Onto empty space: a new state there.
-      const p = svgPoint(svg, ev);
+      const p = at(ev);
       const [id, n] = newStateId(cfg);
       pinPositions(cfg, svg);
       cfg.states[id] = { label: `State ${n}`, caption: '', set: {}, pos: [snap(p.x), snap(p.y)] };
       to = id;
     }
-    cfg.transitions.push({ from: g.id, to, on: [...events.keys()][0] || 'next' });
+    const [on, label] = [...events.entries()][0] || ['next', 'Next'];
+    cfg.transitions.push({ from: g.id, to, on, ...(label && label !== on ? { label } : {}) });
     ctx.selectTransition(cfg.transitions.length - 1, false);
     writeConfig(ctx, cfg);
   });
   box.addEventListener('pointercancel', () => {
     gesture?.line?.remove();
+    box.classList.remove('panning');
     gesture = null;
   });
 
   // Click a state or a transition to select it; empty space clears the selection.
   box.addEventListener('click', (ev) => {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
     const s = ev.target.closest?.('[data-state]');
     const t = ev.target.closest?.('[data-transition]');
     if (s) ctx.select(s.dataset.state);
@@ -404,43 +532,51 @@ function graphView(container, ctx) {
     else if (ctx.selected || ctx.selectedTransition !== null) ctx.select(null);
   });
 
-  const add = el('button', { type: 'button' }, '+ State');
   add.addEventListener('click', () => {
     pinPositions(cfg, svg);
     const ys = Object.values(cfg.states).map((s) => s.pos?.[1] ?? 0);
     const [id, n] = newStateId(cfg);
-    cfg.states[id] = { label: `State ${n}`, caption: '', set: {}, pos: [110, (ys.length ? Math.max(...ys) : 0) + 92] };
+    cfg.states[id] = { label: `State ${n}`, caption: '', set: {}, pos: [110, ys.length ? Math.max(...ys) + 92 : 80] };
+    // The first state is where the machine starts.
+    if (!cfg.states[cfg.initial]) cfg.initial = id;
+    // Out of view: fitted again, so it shows.
+    const r = box.getBoundingClientRect();
+    const c = view.cam;
+    const [x, y] = cfg.states[id].pos;
+    if (c && (y * c.k + c.y > r.height - 70 || x * c.k + c.x > r.width - 70 || x * c.k + c.x < 0)) view.cam = null;
     ctx.select(id, false);
     writeConfig(ctx, cfg);
   });
-  container.append(
-    stage,
-    el('div', { class: 'studio-btn-row' }, [
-      add,
-      el('span', { class: 'studio-hint' }, 'Drag a state to move it; drag its handle (●) onto a state to add a transition. Click either to edit it.'),
-    ])
-  );
-  requestAnimationFrame(() => drawLinks(stage, lines, ctx, cfg));
+  container.append(stage);
+  // Fitted when first shown; after that, where the reader left it.
+  requestAnimationFrame(() => (view.cam ? apply() : fit()));
 }
 
 // ---------------------------------------------------------------------------
 // Memory table, and the faint lines to it
 // ---------------------------------------------------------------------------
 
-function memoryTable(ctx, cfg) {
+function memoryTable(ctx, cfg, relink) {
+  const view = viewOf(ctx);
   const st = ctx.selected && cfg.states[ctx.selected];
   const tr = ctx.selectedTransition !== null ? cfg.transitions[ctx.selectedTransition] : null;
   const reads = tr ? condVars(tr.if) : new Set();
   const names = Object.keys(cfg.vars || {});
   const save = () => writeConfig(ctx, cfg);
-  const head = el('div', { class: 'studio-mem-row studio-mem-head' }, [
-    el('span', {}, 'Memory'),
-    el('span', {}, 'Start'),
-    el('span', {}, st ? `In ${st.label || ctx.selected}` : ''),
-    el('span'),
-  ]);
-  const rows = names.map((name) => {
-    const nameInp = el('input', { type: 'text', value: name, class: 'studio-mem-name' });
+  // Label, unit and readout: a memory with none of them is stored as its start value alone.
+  const setLook = (name, patch) => {
+    const [r] = varRows({ [name]: cfg.vars[name] });
+    cfg.vars[name] = varsFromRows([{ ...r, ...patch }])[name];
+    save();
+  };
+  const lookInput = (name, key, attrs) => {
+    const [r] = varRows({ [name]: cfg.vars[name] });
+    const inp = el('input', { type: 'text', value: r[key], ...attrs });
+    inp.addEventListener('change', () => setLook(name, { [key]: inp.value.trim() }));
+    return inp;
+  };
+  const rows = names.flatMap((name) => {
+    const nameInp = el('input', { type: 'text', value: name, class: 'studio-mem-name', title: 'Its name in conditions and captions' });
     nameInp.addEventListener('change', () => {
       const to = nameInp.value.trim();
       if (renameVar(cfg, name, to)) save();
@@ -449,16 +585,16 @@ function memoryTable(ctx, cfg) {
         ctx.setStatus(`“${to}” is not a free memory name`, true);
       }
     });
-    const start = el('input', { type: 'number', step: 'any', value: String(startOf(cfg.vars[name])) });
+    const start = el('input', { type: 'number', step: 'any', value: String(startOf(cfg.vars[name])), title: 'Its value at the start' });
     start.addEventListener('change', () => {
       setStart(cfg, name, Number(start.value) || 0);
       save();
     });
     // What the selected state does to it: nothing, or an operation.
-    let opCell = el('span');
+    let opCell = null;
     if (st) {
       const cur = st.set?.[name];
-      const op = el('select', {}, [['', '—'], ...SET_OPS].map(([v, l]) => el('option', { value: v }, l)));
+      const op = el('select', { title: `What ${st.label || ctx.selected} does to it` }, [['', '—'], ...SET_OPS].map(([v, l]) => el('option', { value: v }, l)));
       op.value = cur ? cur.op || '=' : '';
       op.addEventListener('change', () => {
         st.set = st.set || {};
@@ -477,31 +613,59 @@ function memoryTable(ctx, cfg) {
       );
       opCell = el('span', { class: 'studio-cell-pair' }, [op, val]);
     }
+    const opened = view.memOpen.has(name);
+    const more = el('button', { type: 'button', class: 'studio-x', title: 'Label, unit, shown in the bar', 'aria-expanded': String(opened) }, opened ? '▴' : '⋯');
+    more.addEventListener('click', () => {
+      if (opened) view.memOpen.delete(name);
+      else view.memOpen.add(name);
+      ctx.render();
+    });
     const del = el('button', { type: 'button', class: 'studio-x', title: `Remove ${name}` }, '×');
     del.addEventListener('click', () => {
       delete cfg.vars[name];
       for (const s of Object.values(cfg.states)) if (s.set) delete s.set[name];
       save();
     });
-    const row = el('div', { class: 'studio-mem-row', dataset: { var: name } }, [nameInp, start, opCell, del]);
+    const row = el('div', { class: 'studio-mem-row', dataset: { var: name } }, [nameInp, start, ...(opCell ? [opCell] : []), more, del]);
     row.classList.toggle('set', Boolean(st?.set?.[name]));
     row.classList.toggle('read', reads.has(name));
-    return row;
+    if (!opened) return [row];
+    const show = el('input', { type: 'checkbox' });
+    show.checked = varRows({ [name]: cfg.vars[name] })[0].readout;
+    show.addEventListener('change', () => setLook(name, { readout: show.checked }));
+    const look = el('div', { class: 'studio-mem-look' }, [
+      el('label', { title: 'Its name in the control bar and captions (TeX)' }, ['Label ', lookInput(name, 'label', { placeholder: name })]),
+      el('label', {}, ['Unit ', lookInput(name, 'unit', { placeholder: '' })]),
+      el('label', { title: 'Show it as a number in the control bar' }, [show, ' In the bar']),
+    ]);
+    return [row, look];
   });
-  const add = el('button', { type: 'button' }, '+ Memory');
+  const add = el('button', { type: 'button', class: 'studio-x', title: 'A new memory' }, '+');
   add.addEventListener('click', () => {
     cfg.vars = cfg.vars || {};
     let n = names.length + 1;
     while (cfg.vars[`m${n}`] !== undefined) n++;
     cfg.vars[`m${n}`] = 0;
+    view.memClosed = false;
     save();
   });
-  return el('div', { class: 'studio-mem' }, [
+  const toggle = el('button', { type: 'button', class: 'studio-mem-toggle', title: view.memClosed ? 'Show the memories' : 'Fold the memories away' }, `${view.memClosed ? '▸' : '▾'} Memory${names.length ? ` (${names.length})` : ''}`);
+  toggle.addEventListener('click', () => {
+    view.memClosed = !view.memClosed;
+    ctx.render();
+  });
+  const head = el('div', { class: 'studio-mem-hdr' }, [
+    toggle,
+    st && !view.memClosed && names.length ? el('span', { class: 'studio-mem-in' }, `in ${st.label || ctx.selected}`) : el('span'),
+    add,
+  ]);
+  const panel = el('div', { class: `studio-mem${view.memClosed ? ' closed' : ''}${st ? ' with-op' : ''}` }, [
     el('datalist', { id: 'fsmVarNames' }, names.map((n) => el('option', { value: n }))),
     head,
-    ...rows,
-    el('div', { class: 'studio-btn-row' }, [add]),
+    ...(view.memClosed ? [] : rows),
   ]);
+  panel.addEventListener('scroll', () => relink?.());
+  return panel;
 }
 
 /** Faint lines: the selected state to the memories it sets, the selected transition to those its
@@ -524,14 +688,18 @@ function drawLinks(stage, lines, ctx, cfg) {
   }
   if (!from) return;
   const fr = from.getBoundingClientRect();
-  const x0 = fr.right - sr.left;
-  const y0 = fr.top + fr.height / 2 - sr.top;
+  const panel = stage.querySelector('.studio-mem')?.getBoundingClientRect();
   for (const name of names) {
     const row = stage.querySelector(`.studio-mem-row[data-var="${CSS.escape(name)}"]`);
-    if (!row) continue;
+    if (!row || !panel) continue;
     const rr = row.getBoundingClientRect();
-    const x1 = rr.left - sr.left;
-    const y1 = rr.top + rr.height / 2 - sr.top;
+    // Rows scrolled out of the panel get no line.
+    if (rr.bottom < panel.top || rr.top > panel.bottom) continue;
+    const x0 = rr.right - sr.left;
+    const y0 = rr.top + rr.height / 2 - sr.top;
+    // To the state's nearer side.
+    const x1 = (fr.left + fr.right) / 2 > rr.right ? fr.left - sr.left : fr.right - sr.left;
+    const y1 = fr.top + fr.height / 2 - sr.top;
     const mx = (x0 + x1) / 2;
     lines.append(svgEl('path', { d: `M${x0},${y0} C${mx},${y0} ${mx},${y1} ${x1},${y1}` }));
   }
@@ -667,33 +835,6 @@ function machineView(container, ctx) {
     field('Starts in', initial),
     field('Slide time between pictures (s)', tween),
     field('Step order (optional: adds a Step slider)', seq)
-  );
-}
-
-/** Sidebar: how the memories show (label, unit, readout); names and start values are in the
- * memory table beside the graph. */
-function variablesView(container, ctx) {
-  const cfg = machineOf(ctx);
-  if (!cfg) return;
-  const vrows = varRows(cfg.vars);
-  if (!vrows.length) return container.append(el('span', { class: 'studio-hint' }, 'Add memory in the table beside the graph.'));
-  container.append(
-    tableEditor(
-      vrows,
-      [
-        { key: 'name', label: 'Memory', width: '1fr', type: 'custom', render: (r) => el('code', {}, r.name) },
-        { key: 'label', label: 'Label', width: '1fr' },
-        { key: 'unit', label: 'Unit', width: '0.6fr' },
-        { key: 'readout', label: 'Show', type: 'bool', width: '34px', title: 'Show as a number in the control bar' },
-      ],
-      {
-        onChange: () => {
-          cfg.vars = varsFromRows(vrows);
-          if (!Object.keys(cfg.vars).length) delete cfg.vars;
-          writeConfig(ctx, cfg);
-        },
-      }
-    )
   );
 }
 
@@ -932,4 +1073,4 @@ function transitionView(container, ctx) {
 }
 
 /** The views, by id: `render(container, ctx)`. */
-export const fsmViews = { graph: graphView, machine: machineView, state: stateView, transition: transitionView, variables: variablesView };
+export const fsmViews = { graph: graphView, machine: machineView, state: stateView, transition: transitionView, };

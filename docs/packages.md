@@ -53,8 +53,8 @@ In `crates/gizmo-package`:
 pub trait GizmoPackage: Send + Sync {
     /// What Studio needs: the blocks of an instance, their types, editors, adaptors, views.
     fn manifest(&self) -> Manifest;
-    /// The instance a new session starts from.
-    fn demo(&self) -> Option<Instance> { None }
+    /// Example `id` (the manifest's `examples` name them; `demo()` is the first).
+    fn example(&self, id: &str) -> Option<Instance> { None }
     /// Problems in an instance, each at a JSON Pointer (`/network/neurons/1/name`).
     fn validate(&self, inst: &Instance) -> Vec<Issue>;
     /// The files derived from the instance, with their provenance.
@@ -76,7 +76,7 @@ gizmo_package::export!(packages);
 `Instance` is the document plus its assets (path → bytes). `Packages` holds the packages of one
 module (one for an uploaded gizmo, several for a Studio) and answers in JSON; `export!` turns it
 into WASM functions: `package_contract`, `package_manifests`, `package_views(id)` (what a page
-lays out), `package_demo(id)`,
+lays out), `package_example(id, example)`,
 `package_validate(id, doc, assets)`, `package_generate` (a `Map` path → bytes, or throws the issues),
 `package_interface`, `package_resolve` (the document with adapted blocks filled in),
 `package_create` (a `GizmoHandle`) and `package_create_gpu(id, doc, assets, view, canvas)` (a
@@ -105,7 +105,7 @@ pub fn package() -> Package {
         .check(|inst, issues| { /* rules across blocks */ })
         .engine(|inst| Ok(Box::new(Replayer::new(&inst.typed::<PlayerOptions>("/engine")?)?)))
         // or, for WebGPU views: .gpu_engine(Replayer::capabilities, |inst, gpu| …)
-        .with_demo(include_str!("../demo/replay.instance.json"))
+        .with_example("replay", "A replay", serde_json::from_str(include_str!("../demo/replay.instance.json")).unwrap())
 }
 ```
 
@@ -113,11 +113,17 @@ pub fn package() -> Package {
 `.default_value(v)`); `adaptor(id, from, to, fn)` makes an adaptor from a
 function; `Component` has `blocks`, `views`, `adaptors` (added to the package with the component,
 so a domain crate can bring a block and the adaptor that fills a core block from it, as
-`schem_gizmo::SchemDrawing` does), `interface`, `validate` and `generate`, each seeing
+`schem_gizmo::SchemDrawing` does), `examples` (offered as the package's, after its own),
+`interface`, `validate` and `generate`, each seeing
 the instance with adapted blocks filled in; `validate` and `generate` also see the instance's whole
 interface (the engine's plus every component's), so controls can be computed from it.
 `ViewSlot::prop` gives a viewer settings shared by every instance (`aspect_ratio`, axis labels). A new instance is empty: its required
-blocks hold their default values (`GizmoPackage::blank`); a package's demo is its example. `Package` validates in this order: the `gizmo` field, every block (missing,
+blocks hold their default values (`GizmoPackage::blank`), or it starts from one of the package's
+examples (`with_example(id, label, doc)`, and its components'; the manifest lists them).
+An adaptor can be live (`live_adaptor`): a reader's edit of what it made (moved input spikes)
+and its knobs (sliders it offers readers, a simulation's parameters) go back into its source
+(`feedback`), and the engine makes the block again in the page (`Gizmo::set_regenerate`); the
+generated instance names such blocks (`"live"`). `Package` validates in this order: the `gizmo` field, every block (missing,
 adaptor marker, the block's type), adaptors, then components and `check`s; later stages run only
 when the earlier ones found no error.
 
@@ -148,7 +154,7 @@ document into those types is the first stage of validation.
     { "slot": "controls", "kind": "nav" }
   ],
   "bindings": { "provides": "/engine/trace", "consumes": ["/views/neuron", "/views/raster"] },
-  "demo": "demo/replay.instance.json"
+  "examples": [{ "id": "replay", "label": "A replay" }]
 }
 ```
 
@@ -185,7 +191,7 @@ Studio's `gizmo` (`run_with_packages` too) knows its preinstalled packages direc
 | Command | Does |
 |---|---|
 | `gizmo packages [--json]` | the packages this `gizmo` has (manifests as JSON) |
-| `gizmo new <slug> [--gizmo <id>] [--dir <repo>] [--example]` | `instances/<slug>/instance.json`, empty (the blocks' defaults) or the package's example |
+| `gizmo new <slug> [--gizmo <id>] [--dir <repo>] [--example[=<id>]]` | `instances/<slug>/instance.json`, empty (the blocks' defaults) or one of the package's examples (the first, or `<id>`) |
 | `gizmo validate [repo]` | every instance with its package; issues as `instance.json#/pointer: message`; missing or stale `generated/` as warnings |
 | `gizmo generate [repo]` | rewrites each instance's `generated/` |
 | `gizmo dev [repo]` | serves the bundle layout live (below) |
@@ -410,9 +416,10 @@ URL, `suggested_editors` and the frame protocol are gone: an outside editor come
   uploaded (`.tar`: module plus UI files), or loaded from a URL (a gizmo repository's
   CI publishes its package). An instance records the package id and version; a URL package also
   where it came from.
-- **One gizmo at a time**: Studio works on one package (the gizmo menu in the top bar switches)
-  and any number of its instances. Each gizmo keeps its own instances, so switching loses nothing.
-- **New instance**: empty (the required blocks' defaults; what is missing shows as problems), or the package's example. Studio starts with no instances.
+- **One list of instances**: the top bar lists every instance with its gizmo; “+ New instance”
+  asks for the gizmo, and an instance's gizmo can be changed (blocks both have stay).
+- **New instance**: empty (the required blocks' defaults; what is missing shows as problems), one of the package's examples, or generated from a source (an optional block with a start value that other blocks can be made from: that source at its start value, the blocks it makes made from it). Studio starts with no instances.
+- **A generated block belongs to its source**: kept as a plain copy, the source stays, and the block's menu (and the source's) makes it from there again. Making it from another source is “Switch to …”, asked first; the old source goes unless it still makes another block.
 - **Main pane**: tabs for `main` editors, plus **Preview**. A package without `main` blocks has
   only Preview.
 - **Sidebar**: the open tab's editor panels and the `sidebar` blocks' boxes (Editors, above).
@@ -447,12 +454,15 @@ instance. Importing a .tar opens its gizmo and adds its instances. One IndexedDB
 instance folder): the page opens with `?workspace=1` and loads them from the server
 (`/api/workspace`) instead of IndexedDB; every edit is sent back (`PUT
 /api/workspace/instance?slug=`), saved to `instance.json` and `assets/`, and `generated/` is
-rewritten. Changes made elsewhere come in while the page is open (`/api/workspace/wait`). A new
+rewritten. Changes made elsewhere come in while the page is open (`/api/workspace/wait`): from an
+agent, and from the folders themselves (an editor, a script, git), which are looked at before each
+use and once a second while the page waits; a changed folder is reloaded as one undo step. A new
 instance made in the page is a new folder; renaming and removing are done on disk.
 
 `gizmo mcp <project>` is an MCP server (stdio) on the same instances, in one process with that
 page: Studio's own tools — `list_instances` (instances, gizmos, their blocks and views),
-`new_instance`, `get_instance`, `set_block` (any JSON Pointer), `validate`, `render_png` (a view
+`new_instance`, `get_instance`, `set_block` (any JSON Pointer), `add_file` (a file from this
+computer into `assets/`, and a file block pointing at it: a recording), `validate`, `render_png` (a view
 as the page draws it, keys at `values`: gizmo-components `render_frame`, then `rsvg-convert`),
 `undo`/`redo` (per instance, also of the page's edits), `open_studio` (the page above, live) —
 and every package's. A package (or component) offers **tools** for its block types as it offers
@@ -542,9 +552,9 @@ gizmo is about 0.4–0.6 MB (0.2–0.26 MB as served compressed), against 1.3 MB
 
 | Package | Where | Blocks |
 |---|---|---|
-| `keyframe-inspector`, `fsm`, `trace-player` | `gizmo_player::package` (feature `package`) | a drawing, a nav bar; `fsm`: the machine (`player/fsm@1`); `trace-player`: a recording (asset, imported into `/trace` by an adaptor), the trace, player settings |
+| `keyframe-inspector`, `fsm`, `trace-player` | `gizmo_player::package` (feature `package`) | a drawing, a nav bar; `fsm`: the machine (`player/fsm@1`); `trace-player`: a recording (asset, imported into `/trace` by an adaptor), the trace, player settings (which event channels readers drag, a Reverse button) |
 | `arm2d`, `domain-color`, `scatter`, `wave2d` | `examples/` | GPU views (`gpu_engine`), a nav bar; `arm2d` also a drawing |
-| `dpc-svg` | dpc-gizmos, `gizmo_dpc::package` | the network (`dpc/network@1`, with the network editor), a drawing, the activity timeline, a nav bar |
+| (a component) `DpcNetwork` | dpc-gizmos, `gizmo_dpc::package` | the network (`dpc/network@1`, optional, with the network editor), from which a gizmo's drawing is made (`dpc/neuron@1`) and a trace player's trace (`dpc/simulate@1`, live: simulated again in the page; knobs Plateau and PSP); the blog's four figures as the trace player's examples |
 | `dpc` (explorer) | dpc-gizmos, `explorer/` | GPU view |
 
 `schem_gizmo` (cmos-gizmos, `crates/schem-gizmo`) also has a component:
@@ -675,28 +685,93 @@ Minor:
     the "add" dialog a gallery of symbols with their names; a faint component following the mouse
     while placing; new schematics empty. Gallery and ghost are drawn by schem-layout's
     `symbol_preview_svg` (the renderer the schematic uses), through the session's `symbol_svg`.
-15. **Acceptance test** (deferred; after the major steps): the three figures above, made in the hosted Studio and published to the
-    blog; whatever breaks on the way is fixed here.
+15. **Acceptance test**: the three figures above, made in Studio and published to the blog;
+    whatever breaks on the way is fixed here. Made (2026-12-10, with `gizmo mcp` and Studio on a
+    folder, cerebellum_hardware's `instances/`): `inverter` (a circuit animated from a schematic),
+    `inverter-walkthrough` (a state machine stepping through it), `inverter-trace` (an ngspice
+    run replayed, testbench in `sim/inverter_tb.cir`). Fixed on the way: an agent could not
+    attach a recording (`add_file`); imported channels lost their simulator names (`v(in)` became
+    `v_in`, matching no drawing key); `set_label`/`set_label_offset` ignored probes; the
+    inspector's sliders missed 0 (and tiny ranges had one step); `gizmo mcp` read the folder
+    once (changes on disk were overwritten). A current's positive direction is per pin, as
+    ngspice's device currents (`@mp[id]`, `@mn[id]`) count it; sources count what they deliver,
+    where SPICE's `i(Vx)` counts into `+`; the tool summaries list it per key (`currents`).
+    Still open: publishing them on the blog (a post to put them in).
 16. ✓ **Loose ends**: the gallery's direct-input figure is a new inverter (no separate `x`
     port; V_in drives the gates, the output is a port; made with `gizmo mcp` from a schematic,
     held in the gallery); dpc-gizmos' lock pinned to pushed gizmos; links to `leugering.science`;
     v0.7.0 tagged in gizmos, cmos-gizmos (schem-gizmo), dpc-gizmos and gizmo-studio.
 
+### Before 1.0: from testing Studio (2026-12-10)
+
+In this order: the editor's bugs first, then what changes Studio's shape, then DPC (which needs the
+trace player's new options).
+
+17. **State-machine editor fixes** ✓:
+    - *Clicking a state selects it.* Pressing a state captures the pointer on the graph's box,
+      so the browser sends the click to the box, which reads as "empty space" and clears the
+      selection. Select on `pointerup` when the state did not move, and ignore that click. The
+      smoke test dispatches synthetic events, which have no capture, so it missed this: drive
+      it with real pointer input (DevTools `Input.dispatchMouseEvent`).
+    - *The graph uses the whole editor area*, not a small clipped box; the memory table sits
+      beside it (or below, when narrow) at full height, and the graph's view fits the space.
+    - *One memory table*: label, unit and "show" become its columns; the sidebar's Memory panel
+      goes.
+    - *Drop-downs in plain text*: an `<option>` can't show KaTeX, so a picture key with a TeX
+      label shows as raw TeX (`V_{\mathrm{in}} · v(in) (V)`). Options show the label as text
+      (`V_in · v(in) (V)`), with TeX rendered only outside drop-downs.
+    - A new transition is labelled by its event's label, not its id.
+18. **A generated block has no editor tab** ✓: while a drawing is generated (from a schematic, a
+    network), its Drawing tab is hidden, in every gizmo (direct input, state machine, trace
+    player). The source's tab, or the block menu, offers "Keep the drawing as plain SVG", which
+    holds a copy and brings the Drawing tab back; "Generate from…" hides it again.
+19. **One instance list** ✓: the top bar lists every instance of the project, each with its gizmo
+    type as a small badge; the gizmo switcher goes. "+ New instance" asks for the type (and
+    whether to start from its example). An instance's menu has "Change type…": blocks both
+    types have (same place, same type: the drawing, the schematic, the controls) are kept,
+    and Studio asks before dropping the rest. Deleting an instance works in Studio on a folder
+    too: its folder moves to the system Trash.
+20. **The state-machine example uses a memory** ✓: the traffic light counts crossings (a memory
+    the caption shows) and a condition reads it, so the example shows memory, `set` on a memory,
+    and `if`.
+21. **The trace player, editable** ✓: options to let readers drag events on chosen event channels
+    and reverse their order; and live regeneration: when the trace is generated by an adaptor
+    that takes inputs from it (step 22's simulation: the input spikes), the page re-runs that
+    adaptor on the edited inputs, so its runtime module carries the adaptor. Any trace gets
+    this, not only DPC's.
+22. **DPC as a generator** ✓: a `dpc/network@1` block becomes a source any gizmo can
+    generate from,
+    like a schematic: the neuron drawing (`dpc/neuron@1`, exists) and a simulated trace (a new
+    `dpc/simulate@1`: input spikes, plateaus, spikes). The `dpc-svg` gizmo goes; its example
+    becomes a trace player with both generated from one network, and dragging input spikes
+    re-simulates it (step 21). Done: the generator (`gizmo_dpc::package::DpcNetwork`, the trace
+    in `gizmo_dpc::trace`) with knobs (plateau, PSP: sliders a live adaptor offers, re-simulated
+    when moved), which Studio adds to every gizmo; `dpc-svg` and its engine are gone; packages
+    have named examples (a component brings its own), so the blog's four figures, now trace
+    players (dpc-gizmos' project), are the trace player's examples. Time warp went (dragging
+    a channel does it).
+23. **Acceptance again**: step 15's three figures (and a DPC one) made in the hosted Studio once
+    17–22 are in, and published.
+
 ### Later
 
-17. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
+24. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
     Inkscape; click an element to pick which of its properties a stop sets.
-18. **The neuron editor** in dpc-gizmos, on step 8's renderer.
-19. **More from packages**: editors carried by uploaded packages (an `editors/` folder in the
+25. **The DPC editor, overhauled** (the network editor in dpc-gizmos, on step 8's renderer;
+    replaces "the neuron editor").
+26. **The state-machine editor, improved** beyond step 17 (what testing shows next).
+27. **A trace editor**: a recorded or generated trace edited in Studio (channels, markers, pause
+    frames, which channels readers may drag), beyond the Import form.
+28. **More from packages**: editors carried by uploaded packages (an `editors/` folder in the
     .tar); schem with more than one session per page.
-20. **GPU line frozen**: the gpu viewer, `gizmo-plot`, the examples and dpc's explorer keep
+29. **GPU line frozen**: the gpu viewer, `gizmo-plot`, the examples and dpc's explorer keep
     working; no new work until after version 1.
-21. **Notes on any SVG drawing**: annotations (docs/annotations.md) become part of the SVG
+30. **Notes on any SVG drawing**: annotations (docs/annotations.md) become part of the SVG
     drawing type (`gizmo/keyed-svg@1`), Studio's preview of any SVG view gets the Notes tool, and
     `gizmo mcp` reads and answers them on any drawing (an agent sees the user's notes). A note
     lives in the block a drawing is generated from (schem: the schematic), else in the drawing;
     other packages decide whether and how to support them.
-22. **Pointing at things in Studio** ("look here, on the monitor"), between the user and an
+31. **Pointing at things in Studio** ("look here, on the monitor"), between the user and an
     agent: a Studio feature, not a drawing's; not before it is needed. Agents do not steer
     previews or set live values: to explain something interactively they show a gizmo.
 

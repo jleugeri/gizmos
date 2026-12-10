@@ -4,7 +4,7 @@
 //
 //   src.key, src.label, src.origin          'studio' | 'upload' | 'url'
 //   src.manifests                           [Manifest]
-//   src.demo(id)                            instance document (object)
+//   src.example(id, example)                an example's instance document (object), or null
 //   src.resolve(id, doc, assets)            { ok: doc with adapted blocks filled in } | { issues }
 //   src.validate(id, doc, assets)           [Issue]
 //   src.generate(id, doc, assets)           { ok: Map path → Uint8Array } | { issues: [Issue] }
@@ -52,8 +52,8 @@ function wrap(mod, key, label, origin) {
       if (typeof mod.package_draw !== 'function') throw new Error(`${label}: its module draws nothing`);
       return mod.package_draw(id, name, JSON.stringify(value));
     },
-    demo(id) {
-      const d = mod.package_demo(id);
+    example(id, example) {
+      const d = typeof mod.package_example === 'function' ? mod.package_example(id, example) : null;
       return d == null ? null : json(d);
     },
     validate: (id, doc, assets) => json(mod.package_validate(id, JSON.stringify(doc), assets)),

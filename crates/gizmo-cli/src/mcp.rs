@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gizmo_package::{Instance, Severity, Tool};
 use serde_json::{Value, json};
 
-use crate::packages::packages;
+use crate::packages::{ASSETS_DIR, packages};
 use crate::workspace::{Workspace, get_at, set_at};
 
 struct Server {
@@ -102,9 +102,9 @@ impl Server {
             ),
             tool(
                 "new_instance",
-                "Create instance `slug` of gizmo `gizmo` (one of list_instances' gizmos): empty, or its example.",
+                "Create instance `slug` of gizmo `gizmo` (one of list_instances' gizmos): empty, or one of its examples (`example`: its id, from list_instances).",
                 json!({
-                "slug": { "type": "string" }, "gizmo": { "type": "string" }, "example": { "type": "boolean" } }),
+                "slug": { "type": "string" }, "gizmo": { "type": "string" }, "example": { "type": "string" } }),
             ),
             tool(
                 "get_instance",
@@ -116,6 +116,13 @@ impl Server {
                 "Set the value at `at` (a block, or anything inside one) to `value`; null removes it. One undo step; returns the problems after.",
                 json!({
                 "instance": inst, "at": at, "value": {} }),
+            ),
+            tool(
+                "add_file",
+                "Copy a file from this computer (`path`) into the instance's assets/ (as `name`, default its file name), and point the file block at `at` (a `gizmo/asset@1` block, e.g. `/recording`) to it. One undo step; returns the problems after.",
+                json!({
+                "instance": inst, "path": { "type": "string", "description": "The file on this computer (absolute)." },
+                "name": { "type": "string" }, "at": at }),
             ),
             tool(
                 "validate",
@@ -191,7 +198,7 @@ impl Server {
                     .into_iter()
                     .map(|m| {
                         json!({
-                            "id": m.id, "version": m.version, "label": m.label, "example": m.demo,
+                            "id": m.id, "version": m.version, "label": m.label, "examples": m.examples,
                             "blocks": m.blocks.iter().map(|b| json!({ "at": b.at, "type": b.ty.to_string(), "label": b.label, "optional": b.optional })).collect::<Vec<_>>(),
                             "views": m.views.iter().map(|v| json!({ "slot": v.slot, "kind": v.kind })).collect::<Vec<_>>(),
                         })
@@ -204,10 +211,12 @@ impl Server {
             "new_instance" => {
                 let s = args.get("slug").and_then(Value::as_str).ok_or("`slug`")?;
                 let id = args.get("gizmo").and_then(Value::as_str);
-                let example = args
-                    .get("example")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                // An id, or `true` for the first.
+                let example = match args.get("example") {
+                    Some(Value::String(e)) => Some(e.as_str()),
+                    Some(Value::Bool(true)) => Some(""),
+                    _ => None,
+                };
                 self.ws.create(s, id, example)?;
                 let (inst, _) = self.ws.get(s)?;
                 text(json!({ "instance": s, "document": inst.doc, "problems": problems(&inst) }))
@@ -228,6 +237,32 @@ impl Server {
                 let s = slug()?;
                 let ((), version) = self.ws.change(s, |i| set_at(&mut i.doc, at, value))?;
                 text(self.after(s, version, json!({})))
+            }
+            "add_file" => {
+                let path = args.get("path").and_then(Value::as_str).ok_or("`path`")?;
+                let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                let name = match args.get("name").and_then(Value::as_str) {
+                    Some(n) => n.to_string(),
+                    None => Path::new(path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .ok_or("`name`")?
+                        .to_string(),
+                };
+                if name.is_empty() || name.contains('/') || name.starts_with('.') {
+                    return Err(format!("`{name}`: a file name, without folders"));
+                }
+                let rel = format!("{ASSETS_DIR}/{name}");
+                let at = args.get("at").and_then(Value::as_str);
+                let s = slug()?;
+                let ((), version) = self.ws.change(s, |i| {
+                    i.assets.insert(rel.clone(), bytes);
+                    match at {
+                        Some(at) => set_at(&mut i.doc, at, json!({ "asset": rel })),
+                        None => Ok(()),
+                    }
+                })?;
+                text(self.after(s, version, json!({ "asset": rel })))
             }
             "validate" => {
                 let (inst, _) = self.ws.get(slug()?)?;
@@ -558,6 +593,49 @@ mod tests {
         s.ws.put("lamp-2", inst).unwrap();
         assert!(d.join("instances/lamp-2/instance.json").is_file());
         assert_eq!(Workspace::open(&d).unwrap().list().len(), 2);
+        // A file from this computer goes into the instance's assets, and a block points at it.
+        let src = d.join("run.csv");
+        std::fs::write(&src, "time,v(x)\n0,0\n1,1\n").unwrap();
+        ok(s.call(
+            "add_file",
+            &json!({ "instance": "lamp", "path": src.to_str().unwrap(), "at": "/recording" }),
+        ));
+        let (inst, _) = s.ws.get("lamp").unwrap();
+        assert_eq!(inst.doc["recording"]["asset"], "assets/run.csv");
+        assert!(inst.assets.contains_key("assets/run.csv"));
+        assert!(d.join("instances/lamp/assets/run.csv").is_file());
+        let bad = s.call(
+            "add_file",
+            &json!({ "instance": "lamp", "path": src.to_str().unwrap(), "name": "../x" }),
+        );
+        assert!(
+            bad.map_or(true, |r| r.get("isError").is_some()),
+            "a name with folders is refused"
+        );
+        // Changes made on disk are read back in: an edit (one undo step), a removed folder, a new one.
+        let doc = d.join("instances/lamp/instance.json");
+        let mut on_disk: Value =
+            serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+        on_disk["caption"] = json!("from disk");
+        std::fs::write(&doc, serde_json::to_string(&on_disk).unwrap()).unwrap();
+        assert_eq!(s.ws.get("lamp").unwrap().0.doc["caption"], "from disk");
+        ok(s.call("undo", &json!({ "instance": "lamp" })));
+        assert_eq!(s.ws.get("lamp").unwrap().0.doc["caption"], "hello");
+        std::fs::remove_dir_all(d.join("instances/lamp-2")).unwrap();
+        std::fs::create_dir_all(d.join("instances/lamp-3")).unwrap();
+        std::fs::copy(&doc, d.join("instances/lamp-3/instance.json")).unwrap();
+        let slugs: Vec<String> = s.ws.list().into_iter().map(|(s, _, _)| s).collect();
+        assert_eq!(slugs, ["lamp", "lamp-3"]);
+        // Removing one moves its folder to the Trash (in tests: the project's `.trash/`).
+        let (_, to) = s.ws.remove("lamp-3").unwrap();
+        assert!(to.join("instance.json").is_file() && !d.join("instances/lamp-3").exists());
+        let slugs: Vec<String> = s.ws.list().into_iter().map(|(s, _, _)| s).collect();
+        assert_eq!(slugs, ["lamp"]);
+        // The page's wait notices too.
+        let v = s.ws.version();
+        on_disk["caption"] = json!("again");
+        std::fs::write(&doc, serde_json::to_string(&on_disk).unwrap()).unwrap();
+        assert!(s.ws.wait(v, std::time::Duration::from_secs(3)) > v);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -25,9 +25,16 @@ pub struct Manifest {
     /// Views of block editors that the package places itself (see [`Panel`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<Panel>,
-    /// The package has a demo instance (`demo`).
-    #[serde(default)]
-    pub demo: bool,
+    /// Instances to start from (the first is the package's own example), by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<ExampleRef>,
+}
+
+/// An example instance a package offers (see [`crate::GizmoPackage::example`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExampleRef {
+    pub id: String,
+    pub label: String,
 }
 
 impl Manifest {

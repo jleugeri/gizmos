@@ -136,6 +136,8 @@ impl FsmStateDef {
 
 #[derive(Clone, Debug, Deserialize)]
 struct FsmConfig {
+    /// Where it starts (the first state, while it has none: empty).
+    #[serde(default)]
     initial: String,
     states: BTreeMap<String, FsmStateDef>,
     #[serde(default)]
@@ -555,6 +557,9 @@ impl Gizmo for FsmGizmo {
             params,
             actions,
         } = serde_json::from_str(json).map_err(|e| format!("Invalid FSM config: {e}"))?;
+        if states.is_empty() {
+            return Err("the machine has no states yet: add one (+ State)".into());
+        }
         if !states.contains_key(&initial) {
             return Err(format!("FSM initial state `{initial}` not found in states"));
         }

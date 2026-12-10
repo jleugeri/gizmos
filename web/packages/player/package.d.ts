@@ -37,11 +37,11 @@ export function package_create(id: string, doc: string, assets: Map<any, any>): 
 
 export function package_create_gpu(id: string, doc: string, files: Map<any, any>, view_id: string, canvas: HTMLCanvasElement): Promise<any>;
 
-export function package_demo(id: string): string | undefined;
-
 export function package_draw(id: string, name: string, value: string): string;
 
 export function package_editors(): string;
+
+export function package_example(id: string, example: string): string | undefined;
 
 export function package_generate(id: string, doc: string, assets: Map<any, any>): Map<any, any>;
 
@@ -76,9 +76,9 @@ export interface InitOutput {
     readonly package_contract: () => number;
     readonly package_create: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly package_create_gpu: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any) => any;
-    readonly package_demo: (a: number, b: number) => [number, number];
     readonly package_draw: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly package_editors: () => [number, number];
+    readonly package_example: (a: number, b: number, c: number, d: number) => [number, number];
     readonly package_generate: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly package_interface: (a: number, b: number, c: number, d: number, e: any) => [number, number, number, number];
     readonly package_manifests: () => [number, number];

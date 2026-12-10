@@ -29,9 +29,15 @@ pub trait GizmoPackage: Send + Sync {
         None
     }
 
-    /// The package's example instance, if it has one.
-    fn demo(&self) -> Option<Instance> {
+    /// Example instance `id` (one of the manifest's `examples`).
+    fn example(&self, _id: &str) -> Option<Instance> {
         None
+    }
+
+    /// The first example, if there is one.
+    fn demo(&self) -> Option<Instance> {
+        let id = self.manifest().examples.first()?.id.clone();
+        self.example(&id)
     }
 
     /// A new, empty instance: every required block with a default holds it; the rest is missing.
@@ -178,8 +184,9 @@ impl Packages {
         Some(serde_json::to_string(&views).expect("views serialize"))
     }
 
-    pub fn demo_json(&self, id: &str) -> Option<String> {
-        self.get(id)?.demo().map(|i| i.doc.to_string())
+    /// Package `id`'s example `example` (an instance document).
+    pub fn example_json(&self, id: &str, example: &str) -> Option<String> {
+        self.get(id)?.example(example).map(|i| i.doc.to_string())
     }
 
     /// Issues as JSON (an empty list when the instance is fine).

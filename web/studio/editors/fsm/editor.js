@@ -5,7 +5,6 @@
 //   machine     initial state, slide time, step order
 //   state       the selected state: shown only while one is selected
 //   transition  the selected transition: shown only while one is selected
-//   variables   how the memories show (label, unit, readout)
 
 import { fsmViews } from './fsm.js';
 
@@ -16,7 +15,6 @@ export const views = [
   { id: 'machine', label: 'Machine', place: 'sidebar' },
   { id: 'state', label: 'State', place: 'sidebar' },
   { id: 'transition', label: 'Transition', place: 'sidebar' },
-  { id: 'variables', label: 'Memory', place: 'sidebar' },
 ];
 
 let styled = false;

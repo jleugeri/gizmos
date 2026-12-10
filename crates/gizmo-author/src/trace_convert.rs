@@ -606,15 +606,17 @@ fn build_trace_set(table: RawTable, opts: &ConvertOptions) -> Result<TraceSet, S
                 .renames
                 .get(orig_name)
                 .cloned()
-                .unwrap_or_else(|| sanitize_id(orig_name));
+                .unwrap_or_else(|| orig_name.clone());
             TraceChannel {
+                // A renamed channel is shown by its new name.
+                label: id.clone(),
                 id,
-                label: orig_name.clone(),
                 unit: table.units[ci].clone(),
                 kind: TraceKind::Analog,
                 color: PALETTE[i % PALETTE.len()],
                 y_range: None,
                 samples: std::mem::take(&mut sig_cols[i]),
+                events: Vec::new(),
             }
         })
         .collect();
@@ -689,18 +691,6 @@ fn decimate_table_minmax(
     (out_t, out_cols)
 }
 
-fn sanitize_id(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-        } else if !out.ends_with('_') {
-            out.push('_');
-        }
-    }
-    out.trim_matches('_').to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,6 +712,8 @@ mod tests {
         let trace = convert_bytes(Path::new("sim.csv"), csv.as_bytes(), &opts).unwrap();
         assert_eq!(trace.time_unit, "ns");
         assert_eq!(trace.channels.len(), 2);
+        // Channels keep the simulator's names, so they match drawing keys such as `V(out)`.
+        assert_eq!(trace.channels[1].id, "V(out)");
         assert!((trace.t_max - 3.0).abs() < 1e-4);
         assert_eq!(trace.markers.len(), 1);
         assert!((trace.markers[0].t - 1.5).abs() < 1e-4);

@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.9.0 (2026-12-10)
+
+- **State-machine editor, roomier:** the graph fills the editor and pans (drag the background,
+  the wheel) and zooms (⌘/Ctrl + wheel, the zoom buttons; the percentage fits it again), as
+  schem's editor does. The memory table is a compact panel floating over it (name and start;
+  what the selected state does; label, unit and readout behind ⋯; it folds away). A new machine
+  has no states: + State adds the first, where it starts.
+- **New instance from a generator:** “Start from” also offers the sources a gizmo's blocks can
+  be generated from (“A Network (makes the Drawing)”, “A Schematic …”): the source at its start
+  value, every block it makes made from it. A source starts from a working example: a network
+  as the sequence A → B (before, an empty one, which failed: “Not a network”), a schematic as
+  the inverter.
+- **A generated block belongs to its source:** kept as a plain copy (“keep as plain SVG”), it
+  still belongs to the source that made it, which stays, so the source's menu and the block's
+  make it from there again. Making it from another source is “Switch to …”, which asks first and
+  removes the old source unless it still makes another block (Hold the earlier one again brings
+  it back).
+- **Direct input's example is the robot arm** (arm2d's drawing, with sliders for its joints,
+  the target pose and the links' effort), instead of the lamp.
+- **Studio: one list of instances.** The top bar lists every instance of the project, each
+  with its gizmo; the gizmo switcher goes. “+ New instance” asks for the gizmo. An instance's
+  gizmo (on its chip) opens “Change the gizmo”: blocks both gizmos have stay, the dialog says
+  what is dropped. A browser session's instances, kept per gizmo before, are read into one list.
+- **Studio on a folder removes instances:** × moves the instance's folder to the system Trash
+  (`DELETE /api/workspace/instance`; `$GIZMO_TRASH` puts it elsewhere).
+- **Studio: a generated block has no tab.** While the drawing is generated (from a schematic, a
+  network), its Drawing tab is hidden; the source's menu keeps it as plain SVG again (its tab
+  comes back) or holds the earlier one.
+- **State-machine editor:** clicking a state selects it (the pointer capture sent the click to
+  the graph's box, which cleared the selection); the graph fills the editor and fits the
+  drawing to it; one memory table (label, unit and readout are its columns; the sidebar's
+  Memory panel goes); picture keys in drop-downs are plain text (`V_in · v(in) (V)`, not raw
+  TeX); a new transition is labelled by its event's label.
+- **The traffic light counts crossings:** the state-machine example has a memory (shown in the
+  bar and a caption), a state that adds to it, and conditions on it (a long green after every
+  third crossing).
+- **Traces have event channels** (`kind: "events"`, `events: [t…]`; spikes, requests), drawn as
+  ticks. The trace player lets readers drag them (`drag`: the channels; a whole channel or one
+  event) and reverse their order (`reverse`: a button), and Reset brings the trace back.
+- **Live adaptors:** an adaptor can take a reader's edit of its output back into its source
+  (`Adaptor::live`, `feedback`; `live_adaptor`), with knobs: sliders it offers readers
+  (`Adaptor::knobs`, a simulation's parameters). The generated instance names such blocks
+  (`"live"`), and the engine gets a way to make them again (`Gizmo::set_regenerate`): the trace
+  player re-makes a generated trace after each drag, and shows the knobs in its bar.
+- **Named examples:** a package offers any number of examples (`Package::with_example(id,
+  label, doc)`, replacing `with_demo`; a component brings its own, `Component::examples`). The
+  manifest lists them (`examples`, replacing `demo`); `GizmoPackage::example(id)`, the export's
+  `package_example(id, example)`; `gizmo new --example[=<id>]`, `new_instance`'s `example` (an
+  id); Studio's New instance dialog has “Start from”.
+- **DPC figures are trace players:** `dpc-svg` is gone. dpc-gizmos' network
+  (`gizmo_dpc::package::DpcNetwork`) makes a gizmo's drawing and a trace player's trace (its
+  simulation, simulated again in the page after a drag, Reverse or a slider: Plateau, PSP); the
+  blog's four figures are trace-player instances and the trace player's examples in Studio.
+  Their Time warp slider is gone (drag a channel instead).
+- **`gizmo mcp`: `add_file`** copies a file from this computer into an instance's `assets/` and
+  points a file block at it, so an agent can attach a recording.
+- **Studio on a folder and `gizmo mcp` read changes made on disk:** an edited instance folder is
+  reloaded (one undo step), new folders appear and removed ones go, also while the page waits;
+  before, the folders were read once and the next save overwrote what changed.
+- **Inspector sliders step onto round values:** the step is a power of ten (0.01 for −0.25…1.25,
+  so 0 is a step), and small ranges (a current in amperes) get fine steps.
+- **Imported traces keep the simulator's names:** a channel's id is its name in the file
+  (`v(in)`, not `v_in`), so it matches the drawing's keys without a rename; a renamed channel is
+  labelled by its new name.
+
 ## 0.7.0 (2026-12-10)
 
 Cuts before version 1: one way to do each thing.

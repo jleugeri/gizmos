@@ -13,8 +13,14 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 .ps-app { display: flex; flex-direction: column; height: 100vh; }
 .ps-top { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--ps-bd); }
 .ps-instances { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+.ps-instances > button { flex: none; white-space: nowrap; }
 .ps-instances button.on { border-color: var(--ps-acc); color: var(--ps-acc); font-weight: 600; }
 .ps-instances .bad::after { content: ' ●'; color: var(--ps-err); }
+/* An instance's gizmo, on its chip (on the open one: a button that changes it). */
+.ps-chip-type { margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 400; color: var(--ps-dim); background: var(--ps-bg2); border: 1px solid var(--ps-bd); }
+.ps-instances button.on .ps-chip-type { cursor: pointer; }
+.ps-instances button.on .ps-chip-type:hover { border-color: var(--ps-acc); color: var(--ps-acc); }
+.ps-drops { color: var(--ps-warn); }
 .ps-actions { display: flex; gap: 6px; }
 .ps-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
 .ps-body.ps-no-side { grid-template-columns: minmax(0, 1fr) 0; }

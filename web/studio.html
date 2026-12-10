@@ -11,11 +11,11 @@
   <div class="ps-app">
     <header class="ps-top">
       <strong class="ps-title">Gizmo Studio</strong>
-      <button type="button" id="btnGizmo" class="ps-gizmo" title="The gizmo you are working on: switch to another one">…</button>
-      <nav id="instances" class="ps-instances" aria-label="Instances of this gizmo"></nav>
+      <button type="button" id="btnGizmo" class="ps-gizmo" title="The gizmos this Studio has: add one, or start an instance of one">Gizmos ▾</button>
+      <nav id="instances" class="ps-instances" aria-label="Instances"></nav>
       <span class="ps-actions">
-        <button type="button" id="btnImport" title="Open instances (and their gizmo's package) from a .tar">Import .tar…</button>
-        <button type="button" id="btnExport" class="primary" title="This gizmo: its package, and every instance with its files and generated views (a project and a publishable bundle)">Download .tar</button>
+        <button type="button" id="btnImport" title="Add instances (and their gizmos’ packages) from a .tar">Import .tar…</button>
+        <button type="button" id="btnExport" class="primary" title="Every instance, with its files, its generated views and its gizmo’s package (a project and a publishable bundle)">Download .tar</button>
         <input type="file" id="importFile" accept=".tar" hidden>
       </span>
     </header>
@@ -31,18 +31,29 @@
 
   <dialog id="newDialog" class="ps-dialog">
     <form method="dialog">
-      <h3>New instance of <span id="newWhat"></span></h3>
+      <h3>New instance</h3>
+      <label>Gizmo <select id="newType"></select></label>
+      <p id="newTypeDesc" class="ps-hint"></p>
       <label>Name <input id="newSlug" pattern="[a-z0-9][a-z0-9\-]*" required placeholder="e.g. lamp"></label>
-      <label><input type="radio" name="newStart" id="newEmpty" checked> Empty</label>
-      <label id="newExampleRow"><input type="radio" name="newStart" id="newExample"> From the gizmo's example</label>
+      <label>Start from <select id="newStart"></select></label>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Create</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="typeDialog" class="ps-dialog">
+    <form method="dialog">
+      <h3>Change the gizmo of <span id="typeSlug"></span></h3>
+      <label>Gizmo <select id="typeSelect"></select></label>
+      <p id="typeKeeps" class="ps-hint"></p>
+      <p id="typeDrops" class="ps-hint ps-drops"></p>
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="typeOk">Change</button></menu>
     </form>
   </dialog>
 
   <dialog id="packagesDialog" class="ps-dialog">
     <form method="dialog">
       <h3>Gizmos</h3>
-      <p class="ps-hint">Pick a gizmo to work on, or start a new instance of one. Each gizmo keeps its own instances, here in this browser.</p>
+      <p class="ps-hint">The gizmos this Studio has. Start an instance of one, or add a gizmo below.</p>
       <div id="packageList"></div>
       <h4>Add a gizmo</h4>
       <p class="ps-hint">A gizmo crate built with <code>wasm-pack build --target web</code>: upload its <code>pkg</code> folder as a .tar, or give the URL of its <code>.js</code>.</p>

@@ -188,7 +188,7 @@ pub fn package() -> gizmo_package::Package {
                 .prop("zoom", true),
         )
         .component(NavBar::new("nav"))
-        .with_demo(&demo().to_string())
+        .with_example("demo", "Example", demo())
         .gpu_engine(
             |_| Ok(DomainColorGizmo::capabilities()),
             |_, gpu| Ok(Box::new(DomainColorGizmo::new(gpu))),

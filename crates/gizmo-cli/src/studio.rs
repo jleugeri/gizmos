@@ -177,7 +177,7 @@ fn query_param<'a>(q: &'a str, key: &str) -> Option<&'a str> {
 /// `GET ""`: every instance (`{version, instances: [{slug, version, doc, assets}]}`, assets in
 /// base64); `GET /wait?since=N`: the version once it passes N (or after 25 s);
 /// `PUT /instance?slug=s` (`{doc, assets}`): the page's change to an instance (a new one is
-/// created); returns its version.
+/// created); returns its version. `DELETE /instance?slug=s`: its folder goes to the Trash.
 fn workspace_api(
     ws: &Workspace,
     method: &str,
@@ -223,6 +223,11 @@ fn workspace_api(
             }
             let version = ws.put(slug, inst)?;
             Ok(json!({ "version": version }))
+        }
+        ("DELETE", "/instance") => {
+            let slug = query_param(query, "slug").ok_or("which instance? ?slug=")?;
+            let (version, to) = ws.remove(slug)?;
+            Ok(json!({ "version": version, "trash": to.display().to_string() }))
         }
         _ => Err(format!("no {method} /api/workspace{api}")),
     }

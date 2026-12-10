@@ -13,7 +13,7 @@ import { buildTar, parseTar } from './tar.js';
 import { adaptedOf, escapeToken, getAt, relativeTo, routeIssues, setAt } from './doc.js';
 import { initialValue, schemaForm } from './forms.js';
 import { studioPackages, uploadedPackages, urlPackages } from './packages.js';
-import { openWorkspace, sendChanged, watchWorkspace } from './workspace.js';
+import { openWorkspace, removeFromWorkspace, sendChanged, watchWorkspace } from './workspace.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
@@ -44,8 +44,7 @@ const S = {
   sources: [], // package sources (packages.js)
   uploads: [], // { name, files: [[path, bytes]] } for the session
   urls: [], // package URLs for the session
-  gizmo: null, // the package id Studio is working on
-  instances: [], // its instances: { slug, doc, assets: Map }
+  instances: [], // every instance, of any gizmo (its document names it): { slug, doc, assets: Map }
   active: 0,
   tab: PREVIEW,
   // Results for the active instance.
@@ -56,7 +55,7 @@ const S = {
 
 let current = null; // the open editor: { block, form?, close() }
 // The project's instances when Studio is served on a folder (workspace.js): `{ root, version,
-// instances }`, every gizmo's; `S.instances` are those of `S.gizmo`. Null in a browser session.
+// instances }`; `S.instances` is that same list. Null in a browser session.
 let WS = null;
 const blobUrls = [];
 
@@ -184,13 +183,16 @@ function renderTabs(routed = routeIssues(S.issues, blocksOf(manifestOf(idOf(inst
   const m = manifestOf(idOf(inst()?.doc), versionOf(inst()?.doc));
   const panels = panelsOf(m);
   const panelled = new Set(panels.map((p) => p.block));
-  const mains = panels.filter((p) => p.place === 'main');
+  // A generated block has no tab of its own: its source's tab (and menu) is where it is edited.
+  const generated = (at) => at && Boolean(adaptedOf(getAt(inst()?.doc, at)));
+  const mains = panels.filter((p) => p.place === 'main' && !generated(p.block));
   const tabs = [
     ...mains.filter((p) => p.rank <= 0).map((p) => ({ id: p.key, label: p.label, issuesOf: p.block || undefined })),
-    ...(m?.blocks || []).filter((b) => b.place === 'main' && !panelled.has(b.at) && !dormant(m, b)).map((b) => ({ id: b.at, label: b.label })),
+    ...(m?.blocks || []).filter((b) => b.place === 'main' && !panelled.has(b.at) && !dormant(m, b) && !generated(b.at)).map((b) => ({ id: b.at, label: b.label })),
     ...mains.filter((p) => p.rank > 0).map((p) => ({ id: p.key, label: p.label, issuesOf: p.block || undefined })),
   ];
-  if (!tabs.some((t) => t.id === S.tab)) S.tab = tabs.find((t) => t.id === PREVIEW)?.id || tabs[0]?.id || PREVIEW;
+  // (A block's place in the document asks for the tab that edits it.)
+  if (!tabs.some((t) => t.id === S.tab)) S.tab = tabs.find((t) => t.issuesOf === S.tab)?.id || tabs.find((t) => t.id === PREVIEW)?.id || tabs[0]?.id || PREVIEW;
   $('tabs').replaceChildren(
     ...tabs.map((t) => {
       const own = t.id === PREVIEW ? [] : routed.get(t.issuesOf ?? t.id) || [];
@@ -216,9 +218,8 @@ function openTab(id) {
   if (!inst()) {
     unmountGizmos($('pane'));
     return $('pane').replaceChildren(h('div', { class: 'ps-note' },
-      `No ${manifestOf(S.gizmo)?.label || 'gizmo'} instances yet. `,
-      h('button', { type: 'button', class: 'primary', onclick: newInstanceDialog }, 'New instance…'), ' ',
-      h('button', { type: 'button', onclick: openGizmoDialog }, 'Another gizmo…')));
+      'No instances yet. ',
+      h('button', { type: 'button', class: 'primary', onclick: () => newInstanceDialog() }, 'New instance…')));
   }
   const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
   // A block edited in panels opens as its main panel.
@@ -428,19 +429,42 @@ function blockMenu(block, main, chosen) {
     })))
     : null;
   const get = h('optgroup', { label: 'Get it from' });
+  // The source it belongs to: generating it from another one is a switch, asked first.
+  const origin = originOf(block);
+  const others = (block.adaptors || []).filter((a) => origin && a.from !== origin);
   if (adapted) {
-    get.append(opt('Edit a copy', () => editCopy(block, main), 'Hold a copy of the current output instead; it stops following its source'));
+    get.append(opt('Edit a copy', () => editCopy(block, main), `Hold a copy of the current output instead; it stops following ${blockLabel(adapted.from)}, which is kept, so it can make it again`));
     if (inst().held?.[block.at]) get.append(opt('Hold the earlier one again', () => holdAgain(block, main), 'Undo generating it: go back to what this block held before'));
   } else {
-    for (const a of block.adaptors || []) get.append(opt(`Generate from ${blockLabel(a.from)}`, () => adaptFrom(block, a, main), `${blockLabel(a.from)} makes it; it follows every change there`));
+    for (const a of (block.adaptors || []).filter((a) => !origin || a.from === origin)) {
+      const again = origin === a.from;
+      get.append(opt(`Generate from ${blockLabel(a.from)}${again ? ' again' : ''}`, () => adaptFrom(block, a, main), again ? `Back to making it from ${blockLabel(a.from)} (it replaces this copy; Hold the earlier one again undoes it)` : `${blockLabel(a.from)} makes it; it follows every change there`));
+    }
+  }
+  for (const a of others) get.append(opt(`Switch to ${blockLabel(a.from)}…`, () => switchSource(block, a, origin, main), `It comes from ${blockLabel(origin)}; asks before making it from ${blockLabel(a.from)} instead`));
+  // What this block generates: each can be kept as a plain copy (its tab comes back).
+  const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
+  const made = (m?.blocks || []).filter((b) => adaptedOf(getAt(inst().doc, b.at))?.from === block.at);
+  const gens = made.length ? h('optgroup', { label: 'Generates' }) : null;
+  for (const b of made) {
+    const plain = /svg/i.test(b.type || '') ? 'plain SVG' : 'a plain copy';
+    gens.append(opt(`${blockLabel(b.at)}: keep as ${plain}`, () => editCopy(b, true), `Hold a copy of what ${blockLabel(b.at)} is now; it gets its own tab again, and ${blockLabel(block.at)} stays, so it can make it again`));
+    if (inst().held?.[b.at]) gens.append(opt(`${blockLabel(b.at)}: hold the earlier one again`, () => holdAgain(b, true), `Undo generating ${blockLabel(b.at)}: back to what it held before`));
+  }
+  // What it made before and the user kept as a plain copy: made from it again.
+  const kept = (m?.blocks || []).filter((b) => !adaptedOf(getAt(inst().doc, b.at)) && originOf(b) === block.at);
+  const gens2 = gens || (kept.length ? h('optgroup', { label: 'Generates' }) : null);
+  for (const b of kept) {
+    const a = b.adaptors.find((x) => x.from === block.at);
+    gens2.append(opt(`${blockLabel(b.at)}: generate from this again`, () => adaptFrom(b, a, false), `Back to making ${blockLabel(b.at)} from ${blockLabel(block.at)} (it replaces the copy; Hold the earlier one again undoes it)`));
   }
   const where = adapted ? `Generated from ${blockLabel(adapted.from)}` : value == null ? 'Not set' : 'Held here';
   const summary = h('option', { value: '', hidden: true }, edit ? `${chosen.label} · ${where}` : where);
-  const sel = h('select', { class: 'ps-block-menu', title: 'Which editor, and where this block comes from' }, summary, edit, get);
+  const sel = h('select', { class: 'ps-block-menu', title: 'Which editor, and where this block comes from' }, summary, edit, get, gens2);
   sel.value = '';
   const sync = () => {
     get.hidden = !get.children.length;
-    sel.hidden = !edit && get.hidden;
+    sel.hidden = !edit && get.hidden && !gens2;
   };
   sync();
   sel.addEventListener('change', () => {
@@ -461,20 +485,53 @@ function setBlock(at, value) {
   changed();
 }
 
-/** Fill `block` by adaptor `a` from now on (setting its source block first if it is unset). */
-function adaptFrom(block, a, main) {
+/** The source `block` belongs to: what generates it, else a set source that can (it was made
+ * from it and kept as a plain copy: the source stays, so it can make it again). */
+function originOf(block) {
+  const doc = inst().doc;
+  const a = adaptedOf(getAt(doc, block.at));
+  if (a) return a.from;
+  return (block.adaptors || []).map((x) => x.from).find((f) => getAt(doc, f) != null) || null;
+}
+
+/** Make `block` from `a`'s source instead of `old`, the source it belongs to: asked first. `old`
+ * goes unless it still makes another block (Hold the earlier one again brings it back). */
+function switchSource(block, a, old, main) {
+  const m = manifestOf(idOf(inst().doc), versionOf(inst().doc));
+  const still = (m?.blocks || []).filter((b) => b.at !== block.at && adaptedOf(getAt(inst().doc, b.at))?.from === old);
+  const oldBlock = m?.blocks.find((b) => b.at === old);
+  const drop = !still.length && oldBlock?.optional;
+  const what = drop
+    ? `The ${blockLabel(old)} is removed (Hold the earlier one again brings it back).`
+    : `The ${blockLabel(old)} stays${still.length ? `: it still makes the ${still.map((b) => blockLabel(b.at)).join(' and ')}` : ''}.`;
+  if (!confirm(`The ${blockLabel(block.at)} comes from the ${blockLabel(old)}. Make it from the ${blockLabel(a.from)} instead? ${what}`)) return;
+  adaptFrom(block, a, main, drop ? old : null);
+}
+
+/** Fill `block` by adaptor `a` from now on (setting its source block first if it is unset);
+ * `drop`: a source it belonged to before, removed. */
+function adaptFrom(block, a, main, drop = null) {
   const i = inst();
   const src = manifestOf(idOf(i.doc), versionOf(i.doc))?.blocks.find((b) => b.at === a.from);
-  // Kept so that “Hold it again” can undo this: the held value, and the source if this sets it.
-  const before = { value: getAt(i.doc, block.at) ?? null, from: a.from, source: null };
+  // Kept so that “Hold it again” can undo this: the held value, the source if this sets it, and
+  // the source it drops.
+  const before = { value: getAt(i.doc, block.at) ?? null, from: a.from, source: null, dropped: null };
+  if (drop) {
+    before.dropped = { at: drop, value: getAt(i.doc, drop) ?? null };
+    i.doc = setAt(i.doc, drop, undefined);
+  }
   if (getAt(i.doc, a.from) == null && src) {
     i.doc = setAt(i.doc, a.from, startValue(src));
     before.source = JSON.stringify(getAt(i.doc, a.from));
   }
   i.held = { ...(i.held || {}), [block.at]: before };
   setBlock(block.at, { adapted: { by: a.id, from: a.from } });
-  // The source block may sit in the sidebar (it appears or goes with this).
-  if (main) openTab(block.at);
+  // The generated block's tab goes; its source's tab (if it has one) is where it is edited now.
+  if (main) {
+    const m = manifestOf(idOf(i.doc), versionOf(i.doc));
+    const tabbed = panelsOf(m).some((p) => p.block === a.from && p.place === 'main') || m?.blocks.some((b) => b.at === a.from && b.place === 'main');
+    openTab(tabbed ? a.from : PREVIEW);
+  }
   renderSide();
 }
 
@@ -485,6 +542,7 @@ function holdAgain(block, main) {
   const before = i.held?.[block.at];
   if (!before) return;
   if (before.source && JSON.stringify(getAt(i.doc, before.from)) === before.source) i.doc = setAt(i.doc, before.from, undefined);
+  if (before.dropped && getAt(i.doc, before.dropped.at) == null) i.doc = setAt(i.doc, before.dropped.at, before.dropped.value);
   delete i.held[block.at];
   setBlock(block.at, before.value ?? undefined);
   // The source block may sit in the sidebar (it appears or goes with this).
@@ -904,25 +962,28 @@ function renderProblems(routed) {
 function renderInstanceBar() {
   $('instances').replaceChildren(
     ...S.instances.map((x, n) => instanceChip(x, n)),
-    h('button', { type: 'button', title: `Another instance of ${manifestOf(S.gizmo)?.label || 'this gizmo'}`, onclick: newInstanceDialog }, '+ New instance')
+    h('button', { type: 'button', title: 'A new instance, of any gizmo', onclick: () => newInstanceDialog() }, '+ New instance')
   );
-  const m = manifestOf(S.gizmo);
-  $('btnGizmo').textContent = `${m?.label || S.gizmo || 'No gizmo'} ▾`;
+  // The open one in view (the bar scrolls sideways).
+  $('instances').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-// An instance's chip: click selects it; on the selected one, double-click renames it and × removes it.
+// An instance's chip: its name and its gizmo. Click selects it; on the selected one, double-click
+// renames it, its gizmo changes it (“Change type”) and × removes it.
 function instanceChip(x, n) {
   const on = n === S.active;
-  const chip = h('button', { type: 'button', class: `${on ? 'on' : ''} ${x.bad ? 'bad' : ''}`, title: on ? 'Double-click to rename' : '', onclick: () => on || selectInstance(n) }, x.slug);
+  const id = idOf(x.doc);
+  const type = h('span', { class: 'ps-chip-type', title: on ? 'Change this instance’s gizmo…' : '' }, manifestOf(id)?.label || id || '?');
+  const chip = h('button', { type: 'button', class: `${on ? 'on' : ''} ${x.bad ? 'bad' : ''}`, title: on ? 'Double-click to rename' : '', onclick: () => on || selectInstance(n) }, x.slug, type);
   if (!on) return chip;
-  const del = h('span', { class: 'ps-chip-x', title: 'Remove this instance' }, '×');
+  type.addEventListener('click', (e) => {
+    e.stopPropagation();
+    changeTypeDialog(x);
+  });
+  const del = h('span', { class: 'ps-chip-x', title: WS ? 'Remove this instance (its folder goes to the Trash)' : 'Remove this instance' }, '×');
   del.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (WS) return status(`${x.slug} is a folder in ${WS.root}/instances: remove it there.`, true);
-    if (!confirm(`Remove “${x.slug}”?`)) return;
-    S.instances.splice(S.active, 1);
-    S.active = Math.max(0, S.active - 1);
-    selectInstance(S.active);
+    removeInstance(x).catch((err) => status(`${x.slug} not removed: ${err.message || err}`, true));
   });
   chip.append(del);
   chip.addEventListener('dblclick', () => {
@@ -951,6 +1012,18 @@ function instanceChip(x, n) {
   return chip;
 }
 
+/** Remove instance `x` (on a folder: its folder goes to the system Trash). */
+async function removeInstance(x) {
+  if (!confirm(WS ? `Remove “${x.slug}”? Its folder goes to the Trash.` : `Remove “${x.slug}”?`)) return;
+  let where = '';
+  if (WS && x.wsVersion != null) where = (await removeFromWorkspace(x.slug)).trash;
+  const k = S.instances.indexOf(x);
+  if (k >= 0) S.instances.splice(k, 1);
+  if (k >= 0 && k <= S.active) S.active = Math.max(0, S.active - 1);
+  await selectInstance(S.active);
+  status(where ? `Removed ${x.slug}: its folder is in ${where}` : `Removed ${x.slug}`);
+}
+
 async function selectInstance(n) {
   S.active = Math.max(0, Math.min(n, S.instances.length - 1));
   closeEditor();
@@ -974,33 +1047,145 @@ function uniqueSlug(base) {
 function withStartValues(m, doc) {
   let full = doc;
   for (const b of m.blocks) {
-    if (!b.optional && b.schema && getAt(full, b.at) == null) full = setAt(full, b.at, startValue(b));
+    if (!b.optional && (b.schema || b.default != null) && getAt(full, b.at) == null) full = setAt(full, b.at, startValue(b));
   }
   return full;
 }
 
-/** A new instance: empty (the blocks' start values), or the package's example. */
-function newInstance(m, slug, example) {
-  const doc = (example && sourceOf(m.id, m.version)?.demo(m.id)) || withStartValues(m, { gizmo: `${m.id}@${m.version}` });
+/** The blocks a generator can start from: optional sources with a start value, and what each
+ * makes (`[{ at, label, makes: [{ at, label, adaptor }] }]`). */
+function generatorsOf(m) {
+  const out = new Map();
+  for (const b of m.blocks) {
+    for (const a of b.adaptors || []) {
+      const src = m.blocks.find((x) => x.at === a.from);
+      if (!src?.optional || src.default == null) continue;
+      if (!out.has(src.at)) out.set(src.at, { at: src.at, label: src.label || src.at, makes: [] });
+      out.get(src.at).makes.push({ at: b.at, label: b.label || b.at, adaptor: a });
+    }
+  }
+  return [...out.values()];
+}
+
+/** A new instance: empty (the blocks' start values), one of the package's examples (`ex:<id>`),
+ * or generated from a source (`from:<block>`: the source at its start value, every block it can
+ * make made from it). */
+function newInstance(m, slug, start = '') {
+  let doc = null;
+  if (start.startsWith('ex:')) doc = sourceOf(m.id, m.version)?.example(m.id, start.slice(3));
+  doc ||= withStartValues(m, { gizmo: `${m.id}@${m.version}` });
+  if (start.startsWith('from:')) {
+    const g = generatorsOf(m).find((x) => x.at === start.slice(5));
+    if (g) {
+      doc = setAt(doc, g.at, startValue(m.blocks.find((b) => b.at === g.at)));
+      for (const x of g.makes) doc = setAt(doc, x.at, { adapted: { by: x.adaptor.id, from: g.at } });
+    }
+  }
   return { slug: uniqueSlug(slug), doc, assets: new Map() };
 }
 
-function newInstanceDialog() {
-  const m = manifestOf(S.gizmo);
-  if (!m) return openGizmoDialog();
-  $('newWhat').textContent = m.label;
-  $('newSlug').value = uniqueSlug(m.id.split('-').pop());
-  $('newEmpty').checked = true;
-  $('newExampleRow').hidden = !m.demo;
+/** Every gizmo this Studio has (each id once). */
+function allGizmos() {
+  const seen = new Set();
+  return S.sources.flatMap((src) => src.manifests).filter((m) => !seen.has(m.id) && seen.add(m.id));
+}
+
+/** “+ New instance”: of gizmo `id` (default: the open instance's), empty or from an example. */
+function newInstanceDialog(id = idOf(inst()?.doc)) {
+  const all = allGizmos();
+  if (!all.length) return openGizmoDialog();
+  const sel = $('newType');
+  sel.replaceChildren(...all.map((m) => h('option', { value: m.id }, m.label)));
+  sel.value = manifestOf(id) ? id : all[0].id;
+  const start = $('newStart');
+  // The name follows the choice until it is typed.
+  let named = '';
+  const name = (s) => {
+    if ($('newSlug').value === named) $('newSlug').value = named = uniqueSlug(s);
+  };
+  const pick = () => {
+    const m = manifestOf(sel.value);
+    $('newTypeDesc').textContent = m.description || '';
+    const gens = generatorsOf(m);
+    const makes = (g) => g.makes.map((x) => x.label).join(' and ');
+    start.replaceChildren(
+      h('option', { value: '' }, 'Empty'),
+      ...(m.examples?.length ? [h('optgroup', { label: 'Examples' }, m.examples.map((e) => h('option', { value: `ex:${e.id}` }, e.label)))] : []),
+      ...(gens.length ? [h('optgroup', { label: 'Generated from' }, gens.map((g) => h('option', { value: `from:${g.at}`, title: `Its ${makes(g)} made from a ${g.label}, starting from its example` }, `A ${g.label} (makes the ${makes(g)})`)))] : [])
+    );
+    name(m.id.split('-').pop());
+  };
+  start.onchange = () => {
+    const v = start.value;
+    name(v.startsWith('ex:') ? v.slice(3) : v.startsWith('from:') ? v.split('/').pop() : manifestOf(sel.value).id.split('-').pop());
+  };
+  sel.onchange = pick;
+  $('newSlug').value = '';
+  pick();
   $('newDialog').onclose = () => {
     if ($('newDialog').returnValue !== 'ok') return;
-    const example = m.demo && $('newExample').checked;
-    S.instances.push(newInstance(m, $('newSlug').value.trim() || m.id, example));
-    // An example opens on its preview; an empty one on the first thing to fill in.
-    S.tab = example ? PREVIEW : m.blocks.find((b) => b.place === 'main' && !b.optional)?.at || PREVIEW;
+    const m = manifestOf(sel.value);
+    const how = start.value;
+    S.instances.push(newInstance(m, $('newSlug').value.trim() || m.id, how));
+    // An example opens on its preview; one made from a source on that source; an empty one on
+    // the first thing to fill in.
+    const from = how.startsWith('from:') && how.slice(5);
+    S.tab = how.startsWith('ex:') ? PREVIEW : from || m.blocks.find((b) => b.place === 'main' && !b.optional)?.at || PREVIEW;
     selectInstance(S.instances.length - 1);
   };
   $('newDialog').showModal();
+}
+
+/** What changing `doc` from gizmo `from` to gizmo `to` keeps: a block `to` has at the same place
+ * with the same type keeps its value (a generated one: if `to` can generate it the same way);
+ * the rest is dropped. Returns the new document and the labels kept and dropped. */
+function changedType(doc, from, to) {
+  let out = { gizmo: `${to.id}@${to.version}` };
+  // What no block holds (the caption Studio keeps) stays as it is.
+  const inBlocks = new Set((from?.blocks || []).map((b) => b.at.split('/')[1]));
+  for (const [k, v] of Object.entries(doc)) if (k !== 'gizmo' && !inBlocks.has(k)) out[k] = structuredClone(v);
+  const kept = [];
+  const dropped = [];
+  for (const b of from?.blocks || []) {
+    const v = getAt(doc, b.at);
+    if (v == null) continue;
+    const t = to.blocks.find((y) => y.at === b.at && y.type === b.type);
+    const a = adaptedOf(v);
+    const ok = t && (!a || (t.adaptors || []).some((z) => z.id === a.by && z.from === a.from));
+    if (ok) {
+      out = setAt(out, b.at, structuredClone(v));
+      kept.push(b.label || b.at);
+    } else dropped.push(b.label || b.at);
+  }
+  return { doc: withStartValues(to, out), kept, dropped };
+}
+
+/** “Change type”: instance `x` becomes an instance of another gizmo, keeping what both share. */
+function changeTypeDialog(x) {
+  const fromId = idOf(x.doc);
+  const from = manifestOf(fromId, versionOf(x.doc));
+  const all = allGizmos().filter((m) => m.id !== fromId);
+  if (!all.length) return status('This Studio has no other gizmo to change to.', true);
+  $('typeSlug').textContent = x.slug;
+  const sel = $('typeSelect');
+  sel.replaceChildren(...all.map((m) => h('option', { value: m.id }, m.label)));
+  let res = null;
+  const pick = () => {
+    res = changedType(x.doc, from, manifestOf(sel.value));
+    $('typeKeeps').textContent = res.kept.length ? `Keeps: ${res.kept.join(', ')}.` : 'Keeps nothing: it starts as a new one.';
+    $('typeDrops').textContent = res.dropped.length ? `Drops: ${res.dropped.join(', ')}.` : '';
+  };
+  sel.onchange = pick;
+  pick();
+  $('typeDialog').onclose = () => {
+    if ($('typeDialog').returnValue !== 'ok' || !res) return;
+    x.doc = res.doc;
+    x.held = {};
+    S.tab = PREVIEW;
+    status(`${x.slug} is a ${manifestOf(sel.value).label} now`);
+    selectInstance(S.instances.indexOf(x));
+  };
+  $('typeDialog').showModal();
 }
 
 // --- the gizmo ---------------------------------------------------------------------------------
@@ -1008,34 +1193,11 @@ function newInstanceDialog() {
 // Studio works on one gizmo (package) at a time, with any number of its instances. Each gizmo's
 // instances are kept apart (IndexedDB, `gizmo:<id>`), so switching loses nothing.
 
-/** Work on gizmo `id`, adding instances `add` ({ slug, doc, assets }) to it. */
-async function openGizmo(id, add = []) {
-  const m = manifestOf(id);
-  if (!m) return status(`This Studio has no gizmo \`${id}\` (add it under the gizmo menu)`, true);
-  if (S.gizmo !== id) {
-    if (S.gizmo) await saveNow();
-    closeEditor();
-    closeSessions();
-    S.gizmo = id;
-    if (WS) {
-      S.instances = WS.instances.filter((x) => idOf(x.doc) === id);
-      const first = new URLSearchParams(location.search).get('instance');
-      S.active = Math.max(0, S.instances.findIndex((x) => x.slug === first));
-      S.tab = PREVIEW;
-    } else {
-      const rec = await idb('readonly', (st) => st.get(`gizmo:${id}`)).catch(() => null);
-      S.instances = (rec?.instances || []).map(fromSaved);
-      S.active = rec?.active || 0;
-      S.tab = rec?.tab || PREVIEW;
-    }
-  }
+/** Add instances `add` ({ slug, doc, assets }) and show the first. */
+async function addInstances(add) {
   for (const x of add) S.instances.push({ ...x, slug: uniqueSlug(x.slug) });
-  if (add.length) {
-    S.active = S.instances.length - add.length;
-    S.tab = PREVIEW;
-  }
-  renderInstanceBar();
-  await selectInstance(S.active);
+  S.tab = PREVIEW;
+  await selectInstance(S.instances.length - add.length);
 }
 
 async function openGizmoDialog() {
@@ -1065,7 +1227,7 @@ function openHandedOff(msg) {
   const assets = new Map(Object.entries(msg.assets || {}).map(([k, v]) => [k, v instanceof Uint8Array ? v : new Uint8Array(v)]));
   const slug = String(msg.slug || m.id).replace(/[^A-Za-z0-9_-]+/g, '-') || m.id;
   status(`Opened ${slug} (${m.label})`);
-  return openGizmo(m.id, [{ slug, doc: full, assets }]);
+  return addInstances([{ slug, doc: full, assets }]);
 }
 
 function listenToOpener(started) {
@@ -1086,29 +1248,21 @@ function listenToOpener(started) {
 // has here, and Open / New instance… (the one place to start something).
 async function renderPackageList() {
   const counts = new Map();
-  await Promise.all(S.sources.flatMap((src) => src.manifests.map(async (m) => {
-    const n = m.id === S.gizmo
-      ? S.instances.length
-      : ((await idb('readonly', (st) => st.get(`gizmo:${m.id}`)).catch(() => null))?.instances || []).length;
-    counts.set(m.id, n);
-  })));
-  const go = async (m, fresh) => {
+  for (const x of S.instances) counts.set(idOf(x.doc), (counts.get(idOf(x.doc)) || 0) + 1);
+  const go = (m) => {
     $('packagesDialog').close();
-    await openGizmo(m.id);
-    if (fresh) newInstanceDialog();
+    newInstanceDialog(m.id);
   };
   $('packageList').replaceChildren(
     ...S.sources.flatMap((src) => src.manifests.map((m) => {
-      const on = m.id === S.gizmo;
       const n = counts.get(m.id) || 0;
-      return h('div', { class: `ps-gizmo-card${on ? ' on' : ''}` },
+      return h('div', { class: 'ps-gizmo-card' },
         h('div', { class: 'ps-gizmo-text' },
           h('strong', {}, m.label),
           m.description ? h('div', { class: 'ps-gizmo-desc' }, m.description) : null,
           h('div', { class: 'ps-dim' }, `${n ? `${n} instance${n === 1 ? '' : 's'}` : 'no instances yet'} · ${m.id}@${m.version} · ${src.label}`)),
         h('div', { class: 'ps-gizmo-acts' },
-          n && !on ? h('button', { type: 'button', onclick: () => go(m, false) }, 'Open') : null,
-          h('button', { type: 'button', class: n ? '' : 'primary', title: 'Starts empty, or from the gizmo’s example', onclick: () => go(m, true) }, 'New instance…')));
+          h('button', { type: 'button', class: n ? '' : 'primary', title: 'Starts empty, or from the gizmo’s example', onclick: () => go(m) }, 'New instance…')));
     }))
   );
 }
@@ -1167,12 +1321,16 @@ async function moduleFiles(src, id) {
 //   packages/<id>/package.js                                  points to it (gizmo-host.js loads it)
 //   gizmo-host.js, gizmo.css, index.html                      a page with every instance
 async function exportTar() {
-  const id = S.gizmo;
-  const src = sourceOf(id);
-  if (!src) throw new Error(`this Studio has no gizmo \`${id}\``);
   const entries = [];
   const skipped = [];
+  const modules = new Map(); // gizmo id → its module's folder name
   for (const x of S.instances) {
+    const id = idOf(x.doc);
+    const src = sourceOf(id, versionOf(x.doc));
+    if (!src) {
+      skipped.push(x.slug);
+      continue;
+    }
     const dir = `instances/${x.slug}`;
     entries.push({ name: `${dir}/instance.json`, data: JSON.stringify(x.doc, null, 2) + '\n' });
     const used = assetPathsOf(x.doc);
@@ -1180,12 +1338,15 @@ async function exportTar() {
     const g = src.generate(id, x.doc, x.assets);
     if (g?.ok) for (const [p, b] of g.ok) entries.push({ name: `${dir}/generated/${p}`, data: b });
     else skipped.push(x.slug);
+    if (modules.has(id)) continue;
+    const files = await moduleFiles(src, id);
+    const name = files[0].name.replace(/\.js$/, '');
+    if (![...modules.values()].includes(name)) for (const f of files) entries.push({ name: `modules/${name}/${f.name}`, data: f.data });
+    modules.set(id, name);
+    const js = `../../modules/${name}/${files[0].name}`;
+    entries.push({ name: `packages/${id}/package.js`, data: `export * from '${js}';\nexport { default } from '${js}';\n` });
   }
-  const files = await moduleFiles(src, id);
-  const name = files[0].name.replace(/\.js$/, '');
-  for (const f of files) entries.push({ name: `modules/${name}/${f.name}`, data: f.data });
-  const js = `../../modules/${name}/${files[0].name}`;
-  entries.push({ name: `packages/${id}/package.js`, data: `export * from '${js}';\nexport { default } from '${js}';\n` });
+  if (!modules.size) throw new Error('no instance to export');
   for (const f of ['gizmo-host.js', 'gizmo.css']) {
     const r = await fetch(new URL(`../${f}`, import.meta.url));
     entries.push({ name: f, data: new Uint8Array(await r.arrayBuffer()) });
@@ -1206,10 +1367,11 @@ ${figs}
 </html>
 ` });
   const blob = new Blob([buildTar(entries)], { type: 'application/x-tar' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `${id}.tar` });
+  const file = `${(WS?.root || '').split('/').filter(Boolean).pop() || 'gizmos'}.tar`;
+  const a = h('a', { href: URL.createObjectURL(blob), download: file });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  status(skipped.length ? `Exported; not generated (fix their problems first): ${skipped.join(', ')}` : `Exported ${id}.tar: ${S.instances.length} instance(s).`, skipped.length > 0);
+  status(skipped.length ? `Exported; not generated (fix their problems first): ${skipped.join(', ')}` : `Exported ${file}: ${S.instances.length} instance(s).`, skipped.length > 0);
 }
 
 async function importTar(name, buf) {
@@ -1230,31 +1392,19 @@ async function importTar(name, buf) {
     const dir = `${m[1] || ''}modules/${mod[1]}/`;
     await addUpload(m[2], new Map([...files].filter(([q]) => q.startsWith(dir))));
   }
-  // Its instances, by gizmo.
-  const byGizmo = new Map();
+  // Its instances, of any gizmo.
+  const add = [];
   for (const [p, b] of files) {
     const m = /^(?:.*\/)?instances\/([^/]+)\/instance\.json$/.exec(p);
     if (!m) continue;
     const dir = p.slice(0, -'instance.json'.length);
     const assets = new Map();
     for (const [q, c] of files) if (q.startsWith(`${dir}assets/`)) assets.set(q.slice(dir.length), c);
-    const doc = JSON.parse(dec.decode(b));
-    const id = idOf(doc);
-    if (!byGizmo.has(id)) byGizmo.set(id, []);
-    byGizmo.get(id).push({ slug: m[1], doc, assets });
+    add.push({ slug: m[1], doc: JSON.parse(dec.decode(b)), assets });
   }
-  if (!byGizmo.size) return status(`${name}: no instances in it`, true);
-  const ids = [...byGizmo.keys()];
-  const target = byGizmo.has(S.gizmo) ? S.gizmo : ids[0];
-  // Instances of other gizmos (an old mixed bundle) join those gizmos' saved instances.
-  for (const id of ids.filter((x) => x !== target)) {
-    const rec = (await idb('readonly', (st) => st.get(`gizmo:${id}`)).catch(() => null)) || { instances: [] };
-    rec.instances.push(...byGizmo.get(id).map(toSaved));
-    await idb('readwrite', (st) => st.put(rec, `gizmo:${id}`));
-  }
-  const others = ids.length > 1 ? ` (and ${ids.filter((x) => x !== target).join(', ')}, under those gizmos)` : '';
-  status(`${name}: ${byGizmo.get(target).length} instance(s) of ${manifestOf(target)?.label || target}${others}`);
-  await openGizmo(target, byGizmo.get(target));
+  if (!add.length) return status(`${name}: no instances in it`, true);
+  status(`${name}: ${add.length} instance(s)`);
+  await addInstances(add);
 }
 
 $('btnExport').addEventListener('click', () => exportTar().catch((e) => status(`Export failed: ${e.message || e}`, true)));
@@ -1292,33 +1442,36 @@ function scheduleSave() {
   saveTimer = setTimeout(() => saveNow().catch((e) => console.warn('[studio] save failed', e)), 500);
 }
 
-// `current`: which gizmo, and the packages added to this Studio; `gizmo:<id>`: its instances.
+// `current`: the packages added to this Studio; `instances`: the instances (in a browser session).
 function saveNow() {
   clearTimeout(saveTimer);
-  const current = { version: 2, gizmo: S.gizmo, urls: S.urls, uploads: S.uploads };
+  const current = { version: 3, urls: S.urls, uploads: S.uploads };
   const mine = { instances: S.instances.map(toSaved), active: S.active, tab: S.tab };
-  if (WS) {
-    for (const x of S.instances) if (!WS.instances.includes(x)) WS.instances.push(x);
-    sendChanged(S.instances).catch((e) => status(`Not saved to ${WS.root}: ${e.message || e}`, true));
-  }
+  if (WS) sendChanged(S.instances).catch((e) => status(`Not saved to ${WS.root}: ${e.message || e}`, true));
   return idb('readwrite', (st) => {
     st.put(current, DB.key);
-    if (S.gizmo && !WS) st.put(mine, `gizmo:${S.gizmo}`);
+    if (!WS) st.put(mine, 'instances');
   });
 }
 
-/** Instances changed outside the page (an agent's tools, `gizmo mcp`): take them in. */
-async function fromElsewhere(list) {
+/** Instances changed outside the page (an agent's tools, `gizmo mcp`, the folders): take them in,
+ * and drop those removed there. */
+async function fromElsewhere(list, gone = []) {
+  const open = inst();
   let shown = false;
   for (const x of list) {
-    const have = WS.instances.find((y) => y.slug === x.slug);
+    const have = S.instances.find((y) => y.slug === x.slug);
     if (have) Object.assign(have, x);
-    else {
-      WS.instances.push(x);
-      if (idOf(x.doc) === S.gizmo) S.instances.push(x);
-    }
-    shown ||= (have || x) === inst();
+    else S.instances.push(x);
+    shown ||= (have || x) === open;
   }
+  for (const slug of gone) {
+    const k = S.instances.findIndex((y) => y.slug === slug);
+    if (k >= 0) S.instances.splice(k, 1);
+  }
+  const k = S.instances.indexOf(open);
+  if (k < 0) return selectInstance(Math.min(S.active, S.instances.length - 1));
+  S.active = k;
   renderInstanceBar();
   if (shown) {
     closeEditor();
@@ -1329,50 +1482,59 @@ async function fromElsewhere(list) {
   }
 }
 
-/** The saved session's packages; returns the gizmo it was working on. */
+/** The saved session: its packages, and (in a browser session) its instances. */
 async function restore() {
   const data = await idb('readonly', (st) => st.get(DB.key)).catch(() => null);
-  if (!data) return null;
-  for (const u of data.uploads || []) await addUpload(u.name, new Map(u.files));
-  for (const u of data.urls || []) {
+  for (const u of data?.uploads || []) await addUpload(u.name, new Map(u.files));
+  for (const u of data?.urls || []) {
     const src = await addSource(() => urlPackages(u), u);
     if (src) S.urls.push(src.key);
   }
-  if (data.version === 1) {
-    // One session of every gizmo's instances: each gizmo keeps its own.
-    const byGizmo = new Map();
-    for (const x of data.instances || []) byGizmo.set(idOf(x.doc), [...(byGizmo.get(idOf(x.doc)) || []), x]);
-    for (const [id, instances] of byGizmo) await idb('readwrite', (st) => st.put({ instances, active: 0, tab: PREVIEW }, `gizmo:${id}`));
-    return byGizmo.keys().next().value || null;
+  let rec = await idb('readonly', (st) => st.get('instances')).catch(() => null);
+  if (!rec) {
+    // An older session kept each gizmo's instances apart (`gizmo:<id>`), or all in `current`.
+    const keys = (await idb('readonly', (st) => st.getAllKeys()).catch(() => null)) || [];
+    const list = [...(data?.version === 1 ? data.instances || [] : [])];
+    for (const k of keys.filter((k) => String(k).startsWith('gizmo:'))) {
+      list.push(...((await idb('readonly', (st) => st.get(k)).catch(() => null))?.instances || []));
+    }
+    rec = { instances: list, active: 0, tab: PREVIEW };
   }
-  return data.gizmo || null;
+  for (const x of rec.instances || []) S.instances.push({ ...fromSaved(x), slug: uniqueSlug(x.slug) });
+  S.active = rec.active || 0;
+  S.tab = rec.tab || PREVIEW;
 }
 
 async function start() {
   await loadEditorModules({ label: 'Studio', editors: PREINSTALLED });
-  const studioSrc = await addSource(studioPackages, 'Studio');
-  // `?package=<url>` adds a package module by URL (e.g. a gizmo repository's published build)
-  // and opens its gizmo.
-  const pkgParam = new URLSearchParams(location.search).get('package');
-  let open = await restore();
+  await addSource(studioPackages, 'Studio');
+  await restore();
   WS = await openWorkspace();
   if (WS) {
+    S.instances = WS.instances;
     const first = new URLSearchParams(location.search).get('instance');
-    const x = WS.instances.find((y) => y.slug === first) || WS.instances[0];
-    if (x) open = idOf(x.doc);
+    S.active = Math.max(0, S.instances.findIndex((y) => y.slug === first));
+    S.tab = PREVIEW;
     status(`On the instances in ${WS.root}`);
-    watchWorkspace(WS, () => WS.instances, (list) => fromElsewhere(list).catch((e) => status(String(e), true)));
+    watchWorkspace(WS, () => S.instances, (list, gone) => fromElsewhere(list, gone).catch((e) => status(String(e), true)));
   }
+  // `?package=<url>` adds a package module by URL (e.g. a gizmo repository's published build)
+  // and shows an instance of its gizmo (a new one if there is none).
+  const pkgParam = new URLSearchParams(location.search).get('package');
+  let fresh = null;
   if (pkgParam) {
     const src = await addSource(() => urlPackages(pkgParam), pkgParam);
     if (src) {
       S.urls = [...new Set([...S.urls, src.key])];
-      open = src.manifests[0]?.id || open;
+      const id = src.manifests[0]?.id;
+      const k = S.instances.findIndex((x) => idOf(x.doc) === id);
+      if (k >= 0) S.active = k;
+      else fresh = id;
     }
   }
-  if (!manifestOf(open)) open = studioSrc?.manifests[0]?.id;
-  if (open) await openGizmo(open);
-  else renderSide();
+  renderInstanceBar();
+  await selectInstance(S.active);
+  if (fresh) newInstanceDialog(fresh);
 }
 
 const started = start();

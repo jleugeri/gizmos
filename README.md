@@ -63,7 +63,7 @@ A gizmo's repository:
 Cargo.toml                       lib (cdylib + rlib) and a `gizmo` binary
 src/lib.rs                       the engine; pub fn package() -> Package; packages(); export!(packages)
 src/bin/gizmo.rs                 gizmo_cli::run_with_packages(my_gizmo::packages())
-instances/<slug>/instance.json   an instance (`gizmo new <slug>` makes an empty one, `--example` the package's example)
+instances/<slug>/instance.json   an instance (`gizmo new <slug>` makes an empty one, `--example[=<id>]` one of the package's examples)
 instances/<slug>/assets/…        files it references
 instances/<slug>/generated/…     written by `gizmo generate`
 ```
@@ -76,7 +76,7 @@ pub fn package() -> Package {
         .component(SvgView::new("main"))                 // a keyed SVG drawing
         .component(NavBar::new("nav"))                   // controls from the engine's capabilities
         .engine(|inst| Ok(Box::new(MyGizmo::new())))     // or .gpu_engine(caps, create) for WebGPU
-        .with_demo(include_str!("../demo.instance.json"))
+        .with_example("demo", "A demo", serde_json::from_str(include_str!("../demo.instance.json")).unwrap())
 }
 ```
 

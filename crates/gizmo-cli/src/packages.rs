@@ -261,14 +261,14 @@ fn safe_path(p: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
-/// Create `instances/<slug>/instance.json` from package `id`'s demo (or its blocks' defaults).
-/// A new instance `slug` of package `id` (the only one if `None`) in `dir`: empty, or the
-/// package's example.
+/// A new instance `slug` of package `id` (the only one if `None`) in `dir`
+/// (`instances/<slug>/instance.json`): empty, or one of the package's examples (`Some("")`: its
+/// first).
 pub fn new_instance(
     dir: &Path,
     slug: &str,
     id: Option<&str>,
-    example: bool,
+    example: Option<&str>,
 ) -> Result<PathBuf, String> {
     validate_slug(slug)?;
     let ids: Vec<String> = packages().manifests().into_iter().map(|m| m.id).collect();
@@ -291,10 +291,13 @@ pub fn new_instance(
     let pkg = packages()
         .get(&id)
         .ok_or_else(|| format!("no package `{id}`{}", missing_package_hint()))?;
-    let inst = if example {
-        pkg.demo().ok_or_else(|| format!("`{id}` has no example"))?
-    } else {
-        pkg.blank()
+    let inst = match example {
+        None => pkg.blank(),
+        Some("") => pkg.demo().ok_or_else(|| format!("`{id}` has no example"))?,
+        Some(e) => pkg.example(e).ok_or_else(|| {
+            let ids: Vec<String> = pkg.manifest().examples.into_iter().map(|e| e.id).collect();
+            format!("`{id}` has no example `{e}` (it has: {})", ids.join(", "))
+        })?,
     };
     let inst_dir = dir.join("instances").join(slug);
     let doc = inst_dir.join(DOCUMENT);
@@ -660,7 +663,7 @@ mod tests {
             p
         });
         let d = project("bundle");
-        new_instance(&d, "empty", None, false).unwrap();
+        new_instance(&d, "empty", None, None).unwrap();
         let r = validate(&d);
         assert!(
             r.errors.iter().any(|e| e.contains("missing")),
@@ -668,9 +671,9 @@ mod tests {
             r.errors
         );
         fs::remove_dir_all(d.join("instances/empty")).unwrap();
-        new_instance(&d, "lamp", None, true).unwrap();
+        new_instance(&d, "lamp", None, Some("")).unwrap();
         assert!(
-            new_instance(&d, "lamp", None, true)
+            new_instance(&d, "lamp", None, Some(""))
                 .unwrap_err()
                 .contains("already exists")
         );

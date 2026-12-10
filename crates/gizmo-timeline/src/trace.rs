@@ -11,6 +11,9 @@ pub enum TraceKind {
     #[default]
     Analog,
     Digital,
+    /// Events at times (`events`; spikes, requests), not samples: sampled as 1 for a short
+    /// pulse after each event, else 0; drawn as ticks.
+    Events,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,7 +28,12 @@ pub struct TraceChannel {
     pub color: [f32; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y_range: Option<[f32; 2]>,
+    /// Sampled values, one per `times` (not for `Events`).
+    #[serde(default)]
     pub samples: Vec<f32>,
+    /// Event times (`Events` only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<f32>,
 }
 
 fn default_color() -> [f32; 4] {
@@ -54,7 +62,7 @@ impl TraceSet {
         let trace: Self =
             serde_json::from_str(json).map_err(|e| format!("Invalid trace JSON: {e}"))?;
         for ch in &trace.channels {
-            if ch.samples.len() != trace.times.len() {
+            if ch.kind != TraceKind::Events && ch.samples.len() != trace.times.len() {
                 return Err(format!(
                     "Channel `{}` has {} samples but `times` has {}",
                     ch.id,
@@ -74,6 +82,11 @@ impl TraceSet {
     /// `Analog`, zero-order hold for `Digital`).
     pub fn sample_at(&self, channel_idx: usize, t: f32) -> Option<f32> {
         let ch = self.channels.get(channel_idx)?;
+        if ch.kind == TraceKind::Events {
+            let pulse = self.event_pulse();
+            let on = ch.events.iter().any(|&e| e <= t && t < e + pulse);
+            return Some(if on { 1.0 } else { 0.0 });
+        }
         if self.times.is_empty() || ch.samples.is_empty() {
             return None;
         }
@@ -86,7 +99,7 @@ impl TraceSet {
         }
         let idx = self.times.partition_point(|&x| x <= t).saturating_sub(1);
         match ch.kind {
-            TraceKind::Digital => Some(ch.samples[idx]),
+            TraceKind::Digital | TraceKind::Events => Some(ch.samples[idx]),
             TraceKind::Analog => {
                 let t0 = self.times[idx];
                 let t1 = self.times[idx + 1];
@@ -97,6 +110,11 @@ impl TraceSet {
                 Some(y0 + (y1 - y0) * frac)
             }
         }
+    }
+
+    /// How long an event reads as 1 when sampled: 2% of the trace.
+    pub fn event_pulse(&self) -> f32 {
+        ((self.t_max - self.t_min) * 0.02).max(1e-9)
     }
 
     pub fn sample_by_id(&self, id: &str, t: f32) -> Option<f32> {
@@ -112,6 +130,9 @@ impl TraceSet {
             .iter()
             .map(|ch| {
                 let y_range = ch.y_range.or_else(|| {
+                    if ch.kind == TraceKind::Events {
+                        return Some([0.0, 1.0]);
+                    }
                     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
                     for &v in &ch.samples {
                         if v.is_finite() {
@@ -148,6 +169,7 @@ impl TraceSet {
             .channels
             .iter()
             .enumerate()
+            .filter(|(_, ch)| ch.kind != TraceKind::Events)
             .map(|(lane, ch)| {
                 TimelineMark::new(MarkKind::Series {
                     lane,
@@ -162,6 +184,23 @@ impl TraceSet {
                 .with_id(format!("series:{}", ch.id))
             })
             .collect();
+
+        // An event is a tick in its lane (`event:<lane>:<k>`, for dragging it).
+        for (lane, ch) in self.channels.iter().enumerate() {
+            for (k, &t) in ch.events.iter().enumerate() {
+                marks.push(
+                    TimelineMark::new(MarkKind::VLine {
+                        t,
+                        span: VLineSpan::SingleLane { lane },
+                        color: ch.color,
+                        width: 2.0,
+                        dash: None,
+                        badge: None,
+                    })
+                    .with_id(format!("event:{lane}:{k}")),
+                );
+            }
+        }
 
         for m in &self.markers {
             let mut col = m.color.unwrap_or([0.39, 0.45, 0.55, 0.35]);
@@ -214,6 +253,7 @@ mod tests {
                     color: [0.0, 0.5, 1.0, 1.0],
                     y_range: Some([0.0, 1.8]),
                     samples: vec![0.0, 1.2, 1.8],
+                    events: Vec::new(),
                 },
                 TraceChannel {
                     id: "clk".into(),
@@ -223,6 +263,7 @@ mod tests {
                     color: [0.0, 0.8, 0.2, 1.0],
                     y_range: Some([0.0, 1.8]),
                     samples: vec![0.0, 1.8, 0.0],
+                    events: Vec::new(),
                 },
             ],
             markers: vec![StopMarker::new("clk_rise", "CLK↑", 4.0)],

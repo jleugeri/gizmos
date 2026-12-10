@@ -184,6 +184,45 @@ fn manifest_describes_blocks_adaptors_and_views() {
 }
 
 #[test]
+fn a_package_offers_its_examples_and_its_components() {
+    struct Brings;
+    impl gizmo_package::Component for Brings {
+        fn examples(&self) -> Vec<(String, String, serde_json::Value)> {
+            vec![(
+                "fast".into(),
+                "A fast one".into(),
+                json!({ "engine": { "speed": 9.0 } }),
+            )]
+        }
+    }
+    let p = package()
+        .with_example("slow", "A slow one", json!({ "engine": { "speed": 0.5 } }))
+        .component(Brings);
+    let ids: Vec<(String, String)> = p
+        .manifest()
+        .examples
+        .into_iter()
+        .map(|e| (e.id, e.label))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("slow".into(), "A slow one".into()),
+            ("fast".into(), "A fast one".into())
+        ]
+    );
+    let fast = p.example("fast").unwrap();
+    assert_eq!(fast.get("/engine/speed"), Some(&json!(9.0)));
+    assert_eq!(fast.package(), Some(("toy", "0.1.0")));
+    assert_eq!(
+        p.demo().unwrap().get("/engine/speed"),
+        Some(&json!(0.5)),
+        "the first"
+    );
+    assert!(p.example("none").is_none());
+}
+
+#[test]
 fn blank_instance_has_defaults_and_names_what_is_missing() {
     let p = package();
     assert!(p.demo().is_none(), "no example");
@@ -290,7 +329,10 @@ fn packages_answer_in_json() {
     );
     let iface: Interface = serde_json::from_str(&ps.interface_json("toy", &inst).unwrap()).unwrap();
     assert_eq!(iface.inputs.len(), 2);
-    assert!(ps.demo_json("toy").is_none(), "the toy has no example");
+    assert!(
+        ps.example_json("toy", "any").is_none(),
+        "the toy has no example"
+    );
     assert_eq!(ps.for_instance(&inst).unwrap().manifest().id, "toy");
 }
 

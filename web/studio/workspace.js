@@ -41,9 +41,17 @@ export async function sendChanged(list) {
   }
 }
 
+/** Remove instance `slug`: the server moves its folder to the Trash; returns `{ version, trash }`. */
+export async function removeFromWorkspace(slug) {
+  const r = await fetch(`/api/workspace/instance?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
 /**
- * Watch the server: `onChange(instances)` gets the instances changed elsewhere (newer than the
- * page has), as `{ slug, doc, assets, wsVersion }`.
+ * Watch the server: `onChange(instances, gone)` gets the instances changed elsewhere (newer than
+ * the page has), as `{ slug, doc, assets, wsVersion }`, and the slugs of those removed there.
  */
 export function watchWorkspace(ws, known, onChange) {
   (async () => {
@@ -60,13 +68,16 @@ export function watchWorkspace(ws, known, onChange) {
       const mine = known();
       // Newer than the page has and different (the page's own edit coming back is neither).
       const newer = [];
+      const there = new Set(all.instances.map((x) => x.slug));
+      // Gone there (a folder removed): only those the server had (sent or received).
+      const gone = mine.filter((y) => y.wsVersion != null && !there.has(y.slug)).map((y) => y.slug);
       for (const x of all.instances.map(fromServer)) {
         const have = mine.find((y) => y.slug === x.slug);
         if (have && (have.wsVersion ?? -1) >= x.wsVersion) continue;
         if (have && fingerprint(have) === x.wsSent) have.wsVersion = x.wsVersion;
         else newer.push(x);
       }
-      if (newer.length) onChange(newer);
+      if (newer.length || gone.length) onChange(newer, gone);
     }
   })();
 }

@@ -69,7 +69,7 @@ pub fn inspector() -> Package {
         Block::form::<InspectorSettings>("/engine", "Inspector")
             .default_value(serde_json::to_value(InspectorSettings::default()).unwrap()),
     )
-    .with_demo(&demo().to_string())
+    .with_example("robot-arm", "A robot arm", demo())
     .engine(create_inspector)
 }
 
@@ -100,7 +100,7 @@ pub fn fsm() -> Package {
         env!("CARGO_PKG_VERSION"),
     )
     .description("A drawing driven by a state machine: buttons, timers and conditions move it from picture to picture."))
-    .with_demo(&fsm_demo().to_string())
+    .with_example("traffic-light", "A traffic light", fsm_demo())
 }
 
 /// The parts of `fsm` on package `p`: the drawing (`/views/schema`), a nav bar, the machine
@@ -136,16 +136,15 @@ pub fn state_machine(p: Package) -> Package {
         })
 }
 
-/// A new machine: one state.
+/// A new machine: no states yet (the editor adds the first, where it starts).
 fn fsm_starter() -> serde_json::Value {
-    json!({
-        "initial": "start",
-        "states": { "start": { "label": "Start" } }
-    })
+    json!({ "states": {}, "transitions": [] })
 }
 
-/// `fsm`'s demo: a traffic light with a crosswalk button. Shows a
-/// button event (the request), timed transitions (the cycle) and the keys each state sets.
+/// `fsm`'s demo: a traffic light with a crosswalk button. Shows a button event (the request),
+/// timed transitions (the cycle), the keys each state sets, and a memory: the crossings are
+/// counted (shown in the bar and a caption), and after every third the cars get a long green
+/// (a condition on the count).
 fn fsm_demo() -> serde_json::Value {
     let lights = |red: f32, yellow: f32, green: f32, walk: f32| {
         json!({
@@ -155,18 +154,32 @@ fn fsm_demo() -> serde_json::Value {
             "walk": { "op": "=", "value": walk }
         })
     };
+    // The lamps, and what the state does to the crossings count.
+    let with_crossings = |mut set: serde_json::Value, op: &str, value: f32| {
+        set["crossings"] = json!({ "op": op, "value": value });
+        set
+    };
     json!({
         "caption": "A traffic light: press the button to cross.",
         "views": { "schema": traffic_light() },
         "engine": {
             "initial": "go",
             "transition_s": 0.2,
+            "vars": {
+                "crossings": { "value": 0, "label": "Crossings" }
+            },
             "states": {
                 "go": {
                     "label": "Cars go",
-                    "caption": "Green for cars. Waiting for someone to press the button.",
+                    "caption": "Green for cars. Waiting for someone to press the button ({crossings} crossings so far).",
                     "set": lights(0.0, 0.0, 1.0, 0.0),
                     "pos": [90.0, 60.0]
+                },
+                "rest": {
+                    "label": "Long green",
+                    "caption": "Three crossings: the cars get a long green before the button works again.",
+                    "set": with_crossings(lights(0.0, 0.0, 1.0, 0.0), "=", 0.0),
+                    "pos": [-120.0, 120.0]
                 },
                 "slow": {
                     "label": "Slow down",
@@ -177,7 +190,7 @@ fn fsm_demo() -> serde_json::Value {
                 "walk": {
                     "label": "Walk",
                     "caption": "Red for cars, walk for pedestrians.",
-                    "set": lights(1.0, 0.0, 0.0, 1.0),
+                    "set": with_crossings(lights(1.0, 0.0, 0.0, 1.0), "+=", 1.0),
                     "pos": [290.0, 180.0]
                 },
                 "ready": {
@@ -191,7 +204,9 @@ fn fsm_demo() -> serde_json::Value {
                 { "from": "go", "to": "slow", "on": "request", "label": "Press to cross" },
                 { "from": "slow", "to": "walk", "after": 2.0 },
                 { "from": "walk", "to": "ready", "after": 4.0 },
-                { "from": "ready", "to": "go", "after": 1.5 }
+                { "from": "ready", "to": "go", "after": 1.5, "if": { "op": "<", "a": "crossings", "b": 3 } },
+                { "from": "ready", "to": "rest", "after": 1.5, "if": { "op": ">=", "a": "crossings", "b": 3 } },
+                { "from": "rest", "to": "go", "after": 6.0 }
             ]
         },
     })
@@ -260,6 +275,14 @@ pub struct PlayerSettings {
     /// Drag markers on the timeline (in the page only; not saved).
     #[schemars(title = "Movable markers")]
     pub edit_markers: bool,
+    /// Event channels readers may drag, a whole channel or one event (in the page only; not
+    /// saved). A trace generated from them (a simulation) is made again after each drag.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(title = "Draggable channels")]
+    pub drag: Vec<String>,
+    /// A button that plays the draggable channels in the opposite order.
+    #[schemars(title = "Reverse button")]
+    pub reverse: bool,
     /// Drawing key driven by each channel (channel id → key); by default, keys named like channels.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(title = "Keys of channels")]
@@ -284,6 +307,8 @@ impl Default for PlayerSettings {
             scrub: true,
             zoom: true,
             edit_markers: false,
+            drag: Vec::new(),
+            reverse: false,
             channel_keys: BTreeMap::new(),
         }
     }
@@ -368,7 +393,7 @@ pub fn trace_player() -> Package {
                 issues.append(&mut e);
             }
         })
-        .with_demo(&trace_demo().to_string())
+        .with_example("inverter", "A CMOS inverter, recorded", trace_demo())
         .engine(|inst| {
             let trace = inst
                 .get("/trace")
@@ -437,37 +462,28 @@ fn trace_demo() -> serde_json::Value {
     })
 }
 
-/// A lamp on a slider: `x` moves it, `glow` lights it.
-/// A basic drawing: a lamp on a rail, with keys `x` (left to right) and `glow` (off to on).
-fn lamp() -> serde_json::Value {
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80">
-  <line x1="20" y1="60" x2="180" y2="60" stroke="#94a3b8" stroke-width="2"/>
-  <circle id="halo" cx="20" cy="40" r="18" fill="#fde047" opacity="0"/>
-  <circle id="lamp" cx="20" cy="40" r="10" fill="#334155"/>
-</svg>"##;
-    json!({
-        "svg": svg,
-        "keyframes": {
-            "base": {},
-            "keys": {
-                "x": [
-                    { "name": "left", "coord": 0, "values": { "lamp.cx": 20, "halo.cx": 20 } },
-                    { "name": "right", "coord": 1, "values": { "lamp.cx": 180, "halo.cx": 180 } }
-                ],
-                "glow": [
-                    { "name": "off", "coord": 0, "values": { "halo.opacity": 0 } },
-                    { "name": "on", "coord": 1, "values": { "halo.opacity": 0.9 } }
-                ]
-            }
-        }
-    })
+/// The robot arm of gizmos' `arm2d` example (its drawing, `examples/arm2d/assets/`): keys
+/// `shoulder`, `elbow` (degrees), `target_shoulder`, `target_elbow` (the ghost pose) and
+/// `effort1`, `effort2` (0 to 1: how much each link glows).
+fn robot_arm() -> serde_json::Value {
+    // Its title says what arm2d does with it (drag the target); here, sliders set it.
+    let svg = include_str!("../../../examples/arm2d/assets/arm.svg")
+        .replace("2-DOF SVG ARM · DRAG TARGET", "2-DOF ROBOT ARM");
+    let keyframes: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../examples/arm2d/assets/arm.keyframes.json"
+    ))
+    .expect("the arm's keyframes");
+    json!({ "svg": svg, "keyframes": keyframes })
 }
 
 fn demo() -> serde_json::Value {
     json!({
-        "caption": "Move the lamp and turn it up.",
-        "views": { "schema": lamp() },
-        "engine": { "initial": { "x": 0.5 } }
+        "caption": "A two-joint robot arm: set its joints, the target pose (the ghost) and how hard each link works.",
+        "views": { "schema": robot_arm() },
+        "engine": {
+            "initial": { "shoulder": 35.0, "elbow": 50.0, "target_shoulder": 60.0, "target_elbow": -20.0, "effort1": 0.4 },
+            "units": { "shoulder": "°", "elbow": "°", "target_shoulder": "°", "target_elbow": "°" }
+        }
     })
 }
 
@@ -490,14 +506,37 @@ mod tests {
         g.action("request");
         assert_eq!(state(&mut g), "slow");
         // As a page runs it: 50 ms frames, the views polled every frame.
-        for (secs, next) in [(2.0, "walk"), (4.0, "ready"), (1.5, "go")] {
+        let wait = |g: &mut Box<dyn gizmo_core::Gizmo>, secs: f32| {
             for _ in 0..(secs / 0.05_f32).ceil() as usize + 1 {
                 g.step(0.05);
                 g.poll_view("schema", false);
                 g.poll_view("nav", false);
             }
+        };
+        for (secs, next) in [(2.0, "walk"), (4.0, "ready"), (1.5, "go")] {
+            wait(&mut g, secs);
             assert_eq!(state(&mut g), next);
         }
+        // The crossings are counted; after the third, a long green (the button waits), then back.
+        let cycle = |g: &mut Box<dyn gizmo_core::Gizmo>| {
+            g.action("request");
+            for secs in [2.0, 4.0, 1.5] {
+                wait(g, secs);
+            }
+        };
+        // (One crossing so far.)
+        cycle(&mut g);
+        assert_eq!(state(&mut g), "go");
+        cycle(&mut g);
+        assert_eq!(state(&mut g), "rest");
+        g.action("request");
+        assert_eq!(
+            state(&mut g),
+            "rest",
+            "the button waits during the long green"
+        );
+        wait(&mut g, 6.0);
+        assert_eq!(state(&mut g), "go");
     }
 
     #[test]
@@ -524,6 +563,80 @@ mod tests {
                 .iter()
                 .any(|i| i.is_error() && i.at == "/engine")
         );
+    }
+
+    #[test]
+    fn a_trace_generated_live_is_remade_after_a_drag_also_in_the_page() {
+        use gizmo_package::{Block, Instance, live_adaptor};
+        use serde_json::{Value, json};
+        // A toy simulation: input `a`'s events in; `out` fires 5 after the last.
+        let sim = |inputs: &Value, _: &Instance| -> Result<Value, Vec<gizmo_package::Issue>> {
+            let a: Vec<f32> = serde_json::from_value(inputs["a"].clone()).unwrap();
+            let last = a.iter().copied().fold(0.0, f32::max);
+            Ok(json!({
+                "time_unit": "ms", "t_min": 0.0, "t_max": 100.0, "times": [0.0, 100.0],
+                "channels": [
+                    { "id": "a", "label": "A", "kind": "events", "events": a },
+                    { "id": "out", "label": "Out", "kind": "events", "events": [last + 5.0] }
+                ]
+            }))
+        };
+        let back = |_: &Value,
+                    edited: &Value,
+                    _: &std::collections::BTreeMap<String, f32>|
+         -> Result<Value, String> {
+            Ok(json!({ "a": edited["channels"][0]["events"] }))
+        };
+        let p = super::trace_player()
+            .block(Block::opaque("/inputs", "test/inputs@1", "Inputs"))
+            .adapt(
+                "/trace",
+                "/inputs",
+                live_adaptor(
+                    "test/sim@1",
+                    "test/inputs@1",
+                    super::TRACE,
+                    sim,
+                    back,
+                    |_| Vec::new(),
+                ),
+            );
+        let mut inst = p.demo().unwrap();
+        inst.set("/inputs", json!({ "a": [10.0] })).unwrap();
+        inst.set(
+            "/trace",
+            json!({ "adapted": { "by": "test/sim@1", "from": "/inputs" } }),
+        )
+        .unwrap();
+        inst.set("/engine/drag", json!(["a"])).unwrap();
+        let out_at = |g: &mut Box<dyn gizmo_core::Gizmo>| -> f32 {
+            let v: Value = serde_json::from_str(&g.poll_view("activity", true).unwrap()).unwrap();
+            let m = v["scene"]["marks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["id"] == "event:1:0")
+                .cloned()
+                .unwrap();
+            m["kind"]["t"].as_f64().or(m["t"].as_f64()).unwrap() as f32
+        };
+        // In Studio (the source instance) and in a page (the generated one, which says `live`).
+        let generated = p.generate(&inst).unwrap().files;
+        let page: Value = serde_json::from_slice(&generated["instance.json"]).unwrap();
+        assert_eq!(page["live"]["/trace"], "test/sim@1");
+        let mut page_inst = inst.clone();
+        page_inst.doc = page;
+        for i in [inst, page_inst] {
+            let mut g = p.create(&i).unwrap();
+            assert_eq!(out_at(&mut g), 15.0);
+            for phase in ["start", "move", "end"] {
+                g.view_input(
+                    "activity",
+                    &format!(r#"{{"type":"drag_lane","lane":0,"t":0,"dt":20,"phase":"{phase}"}}"#),
+                );
+            }
+            assert_eq!(out_at(&mut g), 35.0, "the output follows the dragged input");
+        }
     }
 
     #[test]
@@ -560,7 +673,17 @@ mod tests {
         assert!(issues.iter().all(|i| !i.is_error()), "{issues:?}");
         let iface = p.interface(&inst).unwrap();
         let ids: Vec<&str> = iface.inputs.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(ids, ["glow", "x"]);
+        assert_eq!(
+            ids,
+            [
+                "effort1",
+                "effort2",
+                "elbow",
+                "shoulder",
+                "target_elbow",
+                "target_shoulder"
+            ]
+        );
         let files = p.generate(&inst).unwrap().files;
         assert!(files.contains_key("views/schema/view.svg"));
         let nav: serde_json::Value =
@@ -570,11 +693,11 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|i| i["id"] == "x")
+                .any(|i| i["id"] == "shoulder")
         );
         let mut g = p.create(&inst).unwrap();
-        assert_eq!(g.get_ui_value("x"), Some(0.5));
-        g.set_ui_value("glow", 1.0);
+        assert_eq!(g.get_ui_value("shoulder"), Some(35.0));
+        g.set_ui_value("effort2", 1.0);
         assert!(g.poll_view("schema", true).is_some());
     }
 }
