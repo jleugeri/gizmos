@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-10)
 
 Cuts before version 1: one way to do each thing.
 
+- **Gallery:** figure 1 is a new inverter, made from a schematic with `gizmo mcp`: V_in drives
+  the gates directly (no `x` port), readouts for V_in and V_out, sliders with names.
 - **Smaller exports:** a page runs `generated/instance.json` (adapted blocks filled in, written by
   `generate`), so its module needs no adaptor; `export!(packages, runtime)` exports only what a
   page runs; Studio exports each gizmo with its own module (0.4–0.6 MB instead of 1.3 MB).
@@ -61,7 +63,6 @@ Cuts before version 1: one way to do each thing.
 - **Links** point at leugering.science (Studio, gallery).
 - **gizmo-core:** views in capabilities are objects (`{ "id": … }`); bare strings are refused.
 
-## 0.7.0 (2026-12-10)
 
 Studio is laid out by its packages: every editor runs in Studio's page, its views are panels
 (tabs and sidebar boxes), and the sidebar shows what the open tab needs. Package contract **2**.

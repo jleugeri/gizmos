@@ -677,8 +677,10 @@ Minor:
     `symbol_preview_svg` (the renderer the schematic uses), through the session's `symbol_svg`.
 15. **Acceptance test** (deferred; after the major steps): the three figures above, made in the hosted Studio and published to the
     blog; whatever breaks on the way is fixed here.
-16. **Loose ends** (links to leugering.science done): replace the gallery's direct-input demo (drop `x`, a better drawing);
-    dpc-gizmos' lock pinned to pushed gizmos; links to `leugering.science`; tag releases.
+16. ✓ **Loose ends**: the gallery's direct-input figure is a new inverter (no separate `x`
+    port; V_in drives the gates, the output is a port; made with `gizmo mcp` from a schematic,
+    held in the gallery); dpc-gizmos' lock pinned to pushed gizmos; links to `leugering.science`;
+    v0.7.0 tagged in gizmos, cmos-gizmos (schem-gizmo), dpc-gizmos and gizmo-studio.
 
 ### Later
 

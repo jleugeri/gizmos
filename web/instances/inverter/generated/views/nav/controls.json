@@ -1,19 +1,29 @@
 {
   "items": [
     {
-      "id": "i(Mp:d)",
+      "id": "v(in)",
       "kind": "input",
-      "label": "i(Mp:d)"
+      "label": "Input V_in"
+    },
+    {
+      "id": "state(Mp:switch)",
+      "kind": "input",
+      "label": "Mp on"
     },
     {
       "id": "state(Mn:switch)",
       "kind": "input",
-      "label": "Mn switch"
+      "label": "Mn on"
     },
     {
-      "id": "v(x)",
+      "id": "v(out)",
       "kind": "input",
-      "label": "v(x)"
+      "label": "Output V_out"
+    },
+    {
+      "id": "i(Mp:d)",
+      "kind": "input",
+      "label": "Current through Mp"
     },
     {
       "id": "reset",
