@@ -39,6 +39,8 @@ export function package_create_gpu(id: string, doc: string, files: Map<any, any>
 
 export function package_demo(id: string): string | undefined;
 
+export function package_draw(id: string, name: string, value: string): string;
+
 export function package_editors(): string;
 
 export function package_generate(id: string, doc: string, assets: Map<any, any>): Map<any, any>;
@@ -50,6 +52,8 @@ export function package_manifests(): string;
 export function package_resolve(id: string, doc: string, assets: Map<any, any>): string;
 
 export function package_validate(id: string, doc: string, assets: Map<any, any>): string;
+
+export function package_views(id: string): string | undefined;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -73,14 +77,16 @@ export interface InitOutput {
     readonly package_create: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly package_create_gpu: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any) => any;
     readonly package_demo: (a: number, b: number) => [number, number];
+    readonly package_draw: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly package_editors: () => [number, number];
     readonly package_generate: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly package_interface: (a: number, b: number, c: number, d: number, e: any) => [number, number, number, number];
     readonly package_manifests: () => [number, number];
     readonly package_resolve: (a: number, b: number, c: number, d: number, e: any) => [number, number, number, number];
     readonly package_validate: (a: number, b: number, c: number, d: number, e: any) => [number, number];
+    readonly package_views: (a: number, b: number) => [number, number];
     readonly wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined_______true__24: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined___js_sys_4def712f150750da___Function_fn_wasm_bindgen_13bc5df24d5ac506___JsValue_____wasm_bindgen_13bc5df24d5ac506___sys__Undefined_______true__26: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_13bc5df24d5ac506___convert__closures_____invoke___wasm_bindgen_13bc5df24d5ac506___JsValue__core_ed718c3d60ebd546___result__Result_____wasm_bindgen_13bc5df24d5ac506___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

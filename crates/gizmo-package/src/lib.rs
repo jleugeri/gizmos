@@ -22,15 +22,17 @@ pub mod interface;
 pub mod issue;
 pub mod manifest;
 mod package;
+pub mod tool;
 pub mod types;
 
-pub use builder::{Adaptor, Block, Component, Package, adaptor};
+pub use builder::{Adaptor, Block, Component, DrawFn, Package, adaptor};
 pub use editor::{Editor, EditorInfo};
 pub use instance::{Adapted, AssetRef, Generated, Instance, Provenance};
 pub use interface::Interface;
 pub use issue::{Issue, Severity};
 pub use manifest::{BlockSpec, CONTRACT, Manifest, Panel, Place, ViewSlot};
 pub use package::{GizmoPackage, Packages, instance_from, issues_json};
+pub use tool::{Tool, ToolFn, ToolResult};
 pub use types::TypeRef;
 
 /// Re-exports for [`export!`]; not part of the API.

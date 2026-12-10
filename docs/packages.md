@@ -75,7 +75,8 @@ gizmo_package::export!(packages);
 
 `Instance` is the document plus its assets (path → bytes). `Packages` holds the packages of one
 module (one for an uploaded gizmo, several for a Studio) and answers in JSON; `export!` turns it
-into WASM functions: `package_contract`, `package_manifests`, `package_demo(id)`,
+into WASM functions: `package_contract`, `package_manifests`, `package_views(id)` (what a page
+lays out), `package_demo(id)`,
 `package_validate(id, doc, assets)`, `package_generate` (a `Map` path → bytes, or throws the issues),
 `package_interface`, `package_resolve` (the document with adapted blocks filled in),
 `package_create` (a `GizmoHandle`) and `package_create_gpu(id, doc, assets, view, canvas)` (a
@@ -440,6 +441,31 @@ gizmo Studio is working on, as both a project and a bundle (below): its module o
 instance. Importing a .tar opens its gizmo and adds its instances. One IndexedDB store: `current`
 (the gizmo, uploaded packages and package URLs) and `gizmo:<id>` (that gizmo's instances).
 
+### Studio on a folder, and agents (`gizmo mcp`)
+
+`gizmo studio <project>` serves Studio on a project's instances (`instances/<slug>/`, or one
+instance folder): the page opens with `?workspace=1` and loads them from the server
+(`/api/workspace`) instead of IndexedDB; every edit is sent back (`PUT
+/api/workspace/instance?slug=`), saved to `instance.json` and `assets/`, and `generated/` is
+rewritten. Changes made elsewhere come in while the page is open (`/api/workspace/wait`). A new
+instance made in the page is a new folder; renaming and removing are done on disk.
+
+`gizmo mcp <project>` is an MCP server (stdio) on the same instances, in one process with that
+page: Studio's own tools — `list_instances` (instances, gizmos, their blocks and views),
+`new_instance`, `get_instance`, `set_block` (any JSON Pointer), `validate`, `render_png` (a view
+as the page draws it, keys at `values`: gizmo-components `render_frame`, then `rsvg-convert`),
+`undo`/`redo` (per instance, also of the page's edits), `open_studio` (the page above, live) —
+and every package's. A package (or component) offers **tools** for its block types as it offers
+editors and drawings (`Component::tools`, `gizmo_package::Tool`): a tool gets the block's value
+and its arguments, and says whether it changed the block (`ToolResult`; a picture as SVG, shown
+as PNG). A call names `instance` and, when the gizmo has several blocks of that type, `at`. Each
+change is one undo step, saved and validated; its result carries the instance's problems.
+schem-gizmo's tools (feature `tools`, native builds only) are schem's former MCP tools on any
+schematic block: `build_circuit`, `import_circuit`, `edit_circuit`, `autoplace_circuit`,
+`get_circuit`, `check_layout`, `get_routes`, `inspect_point`, `get_labels`, `render_schematic`,
+`export_spice`, `list_symbols`, and the notes pinned to the drawing (`get_notes`, `add_note`,
+`resolve_note`, `clear_notes`).
+
 ## Publishing
 
 A bundle (`gizmo bundle`, or Studio's export) is a static site:
@@ -453,23 +479,25 @@ instances/<slug>/instance.json, assets/…    the instance
 instances/<slug>/generated/…                its generated files (views/<slot>/view.svg, …)
 ```
 
-The page runtime sees `instance.json` in a `data-gizmo-src` folder, loads the module (the
-figure's `data-package`, else `../../packages/<id>/package.js`), creates the engine with
-`package_create` from the document and the files it references, and builds the views from the
-manifest and the generated files. `definePackageInstance(fig, { module, doc, assets, file, text })`
+The page runtime sees `generated/instance.json` in a `data-gizmo-src` folder (the instance as
+generated: adapted blocks filled in), loads the module (the figure's `data-package`, else
+`../../packages/<id>/package.js`), creates the engine with `package_create` from that document and
+the files it references, and builds the views from `package_views` and the generated files. `definePackageInstance(fig, { module, doc, assets, file, text })`
 does the same from memory (Studio's Preview). A package instance with GPU views is created on the
 first canvas (`package_create_gpu`); further GPU views attach to it.
 
 `gizmo bundle` on package instances builds the module from the repository (`--module <dir>` takes
-a built one, `--no-wasm` none). Studio exports its built-in packages from a module built without
-the packages' editors (`web/engines/studio/runtime/`, from the Studio's build), never its own. `gizmo dev` serves the same layout live: it rebuilds the module and
+a built one, `--no-wasm` none). Studio exports a gizmo with that gizmo's own runtime module
+(`web/engines/studio/runtime/<id>/`, from the Studio's build), never its own module. `gizmo dev` serves the same layout live: it rebuilds the module and
 regenerates (through the repository's own `gizmo`) when the Rust code changes, and regenerates when
 an instance changes.
 
 A published gizmo loads the package's runtime module and each instance's generated files and
 assets it reads at runtime. Editors, adaptors, schemas and Studio are not shipped. The runtime
-module may be smaller than the Studio module (no adaptors, no validation), built from the same crate
-with a feature.
+module is built from the same crate: `export!(packages, runtime)` exports only `package_contract`,
+`package_views`, `package_create` and `package_create_gpu`, and the crate's features leave out the
+other gizmos and the adaptors (gizmo-studio: `--no-default-features --features fsm`). An exported
+gizmo is about 0.4–0.6 MB (0.2–0.26 MB as served compressed), against 1.3 MB before.
 
 ## Versioning
 
@@ -492,6 +520,16 @@ with a feature.
 - **keyed-svg** checks what `gizmo validate` checked for svg views (well-formed SVG, unique ids,
   every keyframe target an element or annotation, annotations complete), now with pointers such as
   `/views/neuron/keyframes/keys/v/1/values/axon.opacity`. The drawing consumes its keyframes' keys.
+- **Keyframes are evaluated in one place**, gizmo-keyframes: the running gizmo's patches
+  (`KeyframeView`), the package's drawing `frame` (editors: the keyed-SVG editor's key sliders,
+  schem's editor in Studio) and `render_frame` (pictures without a page: `gizmo mcp`'s
+  `render_png`, schem's `render_schematic`). It also writes the attribute text (`rgba(…)`,
+  transforms, numbers with three decimals or the keyframes' `format` template, where `{}` is a
+  rounded number and `{:.2}` one with two decimals); the page only sets it. A key at `NaN` (`null`
+  or `"Z"` where values are given as JSON) is **floating**: it shows what the keyframes'
+  `floating` table gives for it (`{ "<key>": { "<id>.<attr>": value } }`; schem's voltage keys:
+  grey dashed wires, readout "Z"), or nothing. Values may be text (`"5 4"`, `"Z"`); text changes
+  halfway between two stops. There is no other evaluator (schem's own went with schem-cli's page).
 - **controls**: `show` (ordered patterns, `*` matches anything; empty means everything), `hide`,
   `labels`, or `html` markup. The package's rules apply to every instance; an instance's block
   refines them (its `show` replaces, `hide` adds, `labels` and `html` override). The items come
@@ -577,36 +615,49 @@ Major:
      gizmo-author's keyframe evaluator, SVG inspector, Inkscape layer compiler and snapshot
      renderer, which nothing else used (in git history if the keyframe editor wants layers).
    Annotations stay.
-8. **One renderer per domain**, in Rust, shared by editor, gizmo and page:
-   - schematics: schem-layout draws (it already draws schem's canvas and the generated view);
-     what the editor still draws in JS on top (selection, ghosts, wires being drawn) stays an
-     overlay, never a second drawing;
-   - state machines: the graph layout and drawing move from `fsm-graph.js` into gizmo-player
-     (a layout with positions an instance may store); the editor draws through it, and the
-     `fsm` gizmo gains it as a view of its own;
-   - dpc neurons: one renderer in gizmo-dpc, used by the network editor and by `dpc-svg`'s
-     drawing (today a hand-drawn SVG asset and a JS drawing);
-   - keyframes: the editor's interpolation (`keyAt`) calls gizmo-keyframes.
+8. ✓ **One renderer per domain**, in Rust, shared by editor, gizmo and page. A package offers
+   drawings by name (`Package::drawing`, or a component's `Component::drawings`), exported as
+   `package_draw(id, name, value)`; Studio gives editors `draw(name, value)`.
+   - schematics: ✓ schem-layout draws schem's canvas, the generated view, and now the symbol
+     gallery and the component being placed (`symbol_preview_svg`); what the editor draws in JS
+     on top (selection, wires being drawn) is an overlay, never a second drawing;
+   - state machines: ✓ the graph is drawn by gizmo-player (`fsm_graph::graph_svg`), offered
+     as the package's drawing `graph` (`Package::drawing`, `package_draw(id, name, value)`,
+     an editor's `draw(name, value)`); the editor draws through it. Still to do: positions an
+     instance may store (draggable states, step 11), and the `fsm` gizmo showing it as a view;
+   - dpc neurons: ✓ gizmo-dpc's `drawing::neuron` draws the neuron from its network (the
+     compartment tree, input synapses, one key per lane): the network editor shows it (drawing
+     `neuron`), and `dpc-svg`'s drawing comes from it (adaptor `dpc/neuron@1`, `/network` →
+     `/views/schema`; the demo uses it). The hand-drawn neuron assets are gone;
+   - keyframes: ✓ the keyed-SVG editor shows a drawing's looks through `SvgView`'s drawing
+     `frame` (gizmo-keyframes, as the engine evaluates), no longer its own `keyAt`.
    Whether schematic routing and graph layout share code is decided while doing this: they share
    a grid and obstacles, not much else; a common crate only if real code turns out shared.
-9. **Animate a circuit drawn in Studio** (replaces `circuit-fsm`): any gizmo's drawing can come from
-   a schematic ("Get it from → Schematic", which exists); the drawing then carries the circuit's
-   quantities as keys (`v(out)`, `i(Mp:d)`, …). What drives them:
-   - a state machine: its states set node voltages; the Set rows offer the circuit's
-     quantities by name (net and component labels from the schematic), with units;
-   - a recording: trace-player with a SPICE trace whose signals match the keys by name;
-   - later, a simulation run in the page (ngspice in WASM).
-   A new gizmo whose drawing comes from a schematic starts from an empty schematic.
-10. **Studio is the one server**: `gizmo studio` serves Studio and speaks MCP, both for the
-    open page (live editing, as schem's server does for its editor today) and on instance files
-    without a page (build, edit, inspect, render PNG). Everything schem's MCP does moves there, for
-    any instance and block; then `schem-cli`'s server, its standalone editor page and schem's MCP
-    are removed. Opening and saving instances on disk (`gizmo studio <repo>`) comes with it.
+9. ✓ **Animate a circuit drawn in Studio** (replaces `circuit-fsm`): any gizmo's drawing can come
+   from a schematic ("Generate from → Schematic", starting from an empty schematic); the drawing
+   carries the circuit's probed quantities as keys (`v(out)`, `i(Mp:d)`, …) **in volts and
+   amperes**: a voltage probe's drawing spans 0 to the schematic's supply (`options.supply_v`, the
+   probe list's "Supply" field) or the probe's own `range`, a current probe its `range` (default
+   ±1 A); labels show the unit. The keyframes say what each key is (`quantities`: unit, range,
+   label). What drives them:
+   - ✓ a state machine: its states set the quantities; the Set rows name them (`V_x · v(x) (V)`)
+     and show their range (tested end to end in gizmo-studio: a state sets `v(x)` = 1.8 V);
+   - ✓ a recording: trace-player with a SPICE trace (`.raw`, or CSV) whose signals match the keys
+     by name (renames in Import), in the units the simulator writes;
+   - later, a simulation run in the page (ngspice in WASM), and a circuit example in Studio.
+10. ✓ **Studio is the one server**: `gizmo mcp <project>` and `gizmo studio <project>` (Studio
+    on a folder, and agents, above). schem-cli's editor server, its standalone editor page, its
+    inline widget and schem's MCP are removed; schem-cli keeps its commands on files (build, edit,
+    check, render, bench, …). Notes are schematic edits (`add_note`, `move_note`, `delete_note`),
+    so the user's notes reach an agent (`get_notes`) through the instance. Not carried over: live
+    key values from an agent to the open page (schem's `set_values`; `render_schematic` takes
+    `values` instead).
 11. **State-machine editor, redesigned**: states drag (positions stored in the instance),
     text not selectable; transitions are objects (click one; "State" and "Transition" panels),
     drawn by dragging from state to state; memories as blocks, linked to the states that read or
     set them; conditions from drop-downs. Draws through step 8's renderer.
-12. **One runtime module per gizmo** instead of one with every package (about 2 MB per export).
+12. ✓ **One runtime module per gizmo** instead of one with every package: 0.4–0.6 MB per export
+    instead of 1.3 MB. Further: block schemas are built when a package is made, so they still ship.
 
 Minor:
 

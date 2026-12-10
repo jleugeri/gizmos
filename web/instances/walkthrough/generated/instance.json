@@ -1,0 +1,881 @@
+{
+  "gizmo": "fsm@0.5.0",
+  "caption": "A walkthrough (an fsm with a sequence): step buttons and a caption, no timeline.",
+  "views": {
+    "schema": {
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 220 380\" role=\"img\" aria-label=\"Dendritic neuron schematic (Sequence A to B to C)\">\n  <defs>\n    <filter id=\"dpc-glow\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\">\n      <feGaussianBlur stdDeviation=\"5.5\" result=\"blur\"/>\n    </filter>\n  </defs>\n\n  <!-- Background -->\n  <rect x=\"0\" y=\"0\" width=\"220\" height=\"380\" fill=\"#ffffff\"/>\n\n  <!-- Glow halos (opacity driven by keyframes) -->\n  <g filter=\"url(#dpc-glow)\">\n    <path\n      id=\"seg-a-glow\"\n      d=\"M 136,48 C 149.8,48 153,59.1 153,72.9 V 109.1 C 153,122.9 149.8,134 136,134 C 122.2,134 119,122.9 119,109.1 V 72.9 C 119,59.1 122.2,48 136,48 Z\"\n      fill=\"#26a269\"\n      opacity=\"0\"\n    />\n    <path\n      id=\"seg-b-glow\"\n      d=\"M 136,154 C 149.8,154 153,165.1 153,178.9 V 215.1 C 153,228.9 149.8,240 136,240 C 122.2,240 119,228.9 119,215.1 V 178.9 C 119,165.1 122.2,154 136,154 Z\"\n      fill=\"#7c3aed\"\n      opacity=\"0\"\n    />\n    <circle id=\"soma-glow\" cx=\"136\" cy=\"296\" r=\"27\" fill=\"#f59e0b\" opacity=\"0\"/>\n  </g>\n\n  <!-- Curved axon emerging from soma bottom (matches figure2_overlay.svg #999999 curve) -->\n  <path\n    id=\"axon-path\"\n    d=\"M 136,321 C 136,343 150,358 188,364\"\n    fill=\"none\"\n    stroke=\"#999999\"\n    stroke-width=\"3\"\n    stroke-linecap=\"round\"\n  />\n  <polygon id=\"axon-tip\" points=\"196,365 184,359 186,369\" fill=\"#999999\"/>\n  <text x=\"166\" y=\"352\" fill=\"#64748b\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"9.5\" font-style=\"italic\">axon</text>\n\n  <!-- Synaptic input fibers & terminal boutons -->\n  <g fill=\"none\" stroke-linecap=\"round\">\n    <!-- Seg A inputs: a1, a2 -->\n    <path id=\"syn-a1-wire\" d=\"M 32,56.5 C 72,56.5 82,73 114,73\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n    <path id=\"syn-a2-wire\" d=\"M 32,89.5 C 72,89.5 82,107 114,107\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n\n    <!-- Seg B inputs: b1, b2 -->\n    <path id=\"syn-b1-wire\" d=\"M 32,155.5 C 72,155.5 82,179 114,179\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n    <path id=\"syn-b2-wire\" d=\"M 32,188.5 C 72,188.5 82,213 114,213\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n\n    <!-- Soma inputs: c1, c2 -->\n    <path id=\"syn-c1-wire\" d=\"M 32,254.5 C 68,254.5 78,284 106,284\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n    <path id=\"syn-c2-wire\" d=\"M 32,287.5 C 68,287.5 78,306 106,306\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n  </g>\n\n  <!-- Synaptic terminal dots (explicit circles for smooth color/radius keyframing) -->\n  <g stroke=\"#ffffff\" stroke-width=\"1\">\n    <circle id=\"syn-a1-dot\" cx=\"114\" cy=\"73\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-a2-dot\" cx=\"114\" cy=\"107\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-b1-dot\" cx=\"114\" cy=\"179\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-b2-dot\" cx=\"114\" cy=\"213\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-c1-dot\" cx=\"106\" cy=\"284\" r=\"3.8\" fill=\"#94a3b8\"/>\n    <circle id=\"syn-c2-dot\" cx=\"106\" cy=\"306\" r=\"3.8\" fill=\"#94a3b8\"/>\n  </g>\n\n  <!-- Synaptic labels aligned with timeline input lanes -->\n  <g font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"11.5\" font-weight=\"600\" text-anchor=\"end\">\n    <text id=\"syn-a1-label\" x=\"26\" y=\"60.5\" fill=\"#64748b\">a₁</text>\n    <text id=\"syn-a2-label\" x=\"26\" y=\"93.5\" fill=\"#64748b\">a₂</text>\n    <text id=\"syn-b1-label\" x=\"26\" y=\"159.5\" fill=\"#64748b\">b₁</text>\n    <text id=\"syn-b2-label\" x=\"26\" y=\"192.5\" fill=\"#64748b\">b₂</text>\n    <text id=\"syn-c1-label\" x=\"26\" y=\"258.5\" fill=\"#64748b\">c₁</text>\n    <text id=\"syn-c2-label\" x=\"26\" y=\"291.5\" fill=\"#64748b\">c₂</text>\n  </g>\n\n  <!-- Pinched hourglass necks between compartments (Inkscape #888a85 style) -->\n  <g stroke=\"#1e293b\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path\n      id=\"neck-ab\"\n      d=\"M 127,132 C 131.5,140 131.5,148 127,156 L 145,156 C 140.5,148 140.5,140 145,132 Z\"\n      fill=\"#888a85\"\n    />\n    <path\n      id=\"neck-bs\"\n      d=\"M 127,238 C 131.5,249 131.5,260 127,272 L 145,272 C 140.5,260 140.5,249 145,238 Z\"\n      fill=\"#888a85\"\n    />\n  </g>\n\n  <!-- Gating / primed highlight rings (appear when upstream plateau gates downstream segment) -->\n  <path\n    id=\"seg-b-gate\"\n    d=\"M 136,150.5 C 152.2,150.5 156.5,163 156.5,178.9 V 215.1 C 156.5,231 152.2,243.5 136,243.5 C 119.8,243.5 115.5,231 115.5,215.1 V 178.9 C 115.5,163 119.8,150.5 136,150.5 Z\"\n    fill=\"none\"\n    stroke=\"#26a269\"\n    stroke-width=\"2.2\"\n    stroke-dasharray=\"4 3\"\n    opacity=\"0\"\n  />\n  <circle\n    id=\"soma-gate\"\n    cx=\"136\"\n    cy=\"296\"\n    r=\"29.5\"\n    fill=\"none\"\n    stroke=\"#7c3aed\"\n    stroke-width=\"2.2\"\n    stroke-dasharray=\"4 3\"\n    opacity=\"0\"\n  />\n\n  <!-- Dendritic compartments & Soma (Inkscape #d3d7cf fill, crisp #1e293b outline) -->\n  <g stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <!-- Apical Compartment: Seg A -->\n    <path\n      id=\"seg-a-body\"\n      d=\"M 136,48 C 149.8,48 153,59.1 153,72.9 V 109.1 C 153,122.9 149.8,134 136,134 C 122.2,134 119,122.9 119,109.1 V 72.9 C 119,59.1 122.2,48 136,48 Z\"\n      fill=\"#d3d7cf\"\n      stroke=\"#1e293b\"\n    />\n    <!-- Proximal Compartment: Seg B -->\n    <path\n      id=\"seg-b-body\"\n      d=\"M 136,154 C 149.8,154 153,165.1 153,178.9 V 215.1 C 153,228.9 149.8,240 136,240 C 122.2,240 119,228.9 119,215.1 V 178.9 C 119,165.1 122.2,154 136,154 Z\"\n      fill=\"#d3d7cf\"\n      stroke=\"#1e293b\"\n    />\n    <!-- Soma -->\n    <circle\n      id=\"soma-body\"\n      cx=\"136\"\n      cy=\"296\"\n      r=\"25\"\n      fill=\"#d3d7cf\"\n      stroke=\"#1e293b\"\n    />\n  </g>\n\n  <!-- Compartment labels -->\n  <g font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"10.5\" font-weight=\"700\" text-anchor=\"middle\">\n    <text id=\"seg-a-label\" x=\"136\" y=\"95\" fill=\"#1e293b\">Seg A</text>\n    <text id=\"seg-b-label\" x=\"136\" y=\"201\" fill=\"#1e293b\">Seg B</text>\n    <text id=\"soma-label\" x=\"136\" y=\"300\" fill=\"#1e293b\">Soma</text>\n  </g>\n\n  <!-- Subtle gating badges next to necks -->\n  <g font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"9\" fill=\"#64748b\">\n    <text id=\"gate-ab-tag\" x=\"160\" y=\"147\" opacity=\"0\">gated ↓</text>\n    <text id=\"gate-bs-tag\" x=\"160\" y=\"258\" opacity=\"0\">gated ↓</text>\n  </g>\n\n  <!-- Minimal bottom hint -->\n  <text x=\"110\" y=\"374\" text-anchor=\"middle\" fill=\"#94a3b8\" font-family=\"system-ui, -apple-system, sans-serif\" font-size=\"9\">Click neuron to restart</text>\n</svg>\n",
+      "keyframes": {
+        "base": {
+          "seg-a-body.fill": [
+            0.827,
+            0.843,
+            0.812,
+            1.0
+          ],
+          "seg-a-body.stroke": [
+            0.118,
+            0.161,
+            0.231,
+            1.0
+          ],
+          "seg-a-glow.opacity": 0.0,
+          "seg-a-label.fill": [
+            0.118,
+            0.161,
+            0.231,
+            1.0
+          ],
+          "neck-ab.fill": [
+            0.533,
+            0.541,
+            0.522,
+            1.0
+          ],
+          "seg-b-gate.opacity": 0.0,
+          "gate-ab-tag.opacity": 0.0,
+          "seg-b-body.fill": [
+            0.827,
+            0.843,
+            0.812,
+            1.0
+          ],
+          "seg-b-body.stroke": [
+            0.118,
+            0.161,
+            0.231,
+            1.0
+          ],
+          "seg-b-glow.opacity": 0.0,
+          "seg-b-label.fill": [
+            0.118,
+            0.161,
+            0.231,
+            1.0
+          ],
+          "neck-bs.fill": [
+            0.533,
+            0.541,
+            0.522,
+            1.0
+          ],
+          "soma-gate.opacity": 0.0,
+          "gate-bs-tag.opacity": 0.0,
+          "soma-body.fill": [
+            0.827,
+            0.843,
+            0.812,
+            1.0
+          ],
+          "soma-body.stroke": [
+            0.118,
+            0.161,
+            0.231,
+            1.0
+          ],
+          "soma-glow.opacity": 0.0,
+          "soma-label.fill": [
+            0.118,
+            0.161,
+            0.231,
+            1.0
+          ],
+          "axon-path.stroke": [
+            0.6,
+            0.6,
+            0.6,
+            1.0
+          ],
+          "axon-path.stroke-width": 3.0,
+          "axon-tip.fill": [
+            0.6,
+            0.6,
+            0.6,
+            1.0
+          ],
+          "syn-a1-wire.stroke": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-a1-wire.stroke-width": 2.0,
+          "syn-a1-dot.fill": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-a1-dot.r": 3.8,
+          "syn-a1-label.fill": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "syn-a2-wire.stroke": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-a2-wire.stroke-width": 2.0,
+          "syn-a2-dot.fill": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-a2-dot.r": 3.8,
+          "syn-a2-label.fill": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "syn-b1-wire.stroke": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-b1-wire.stroke-width": 2.0,
+          "syn-b1-dot.fill": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-b1-dot.r": 3.8,
+          "syn-b1-label.fill": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "syn-b2-wire.stroke": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-b2-wire.stroke-width": 2.0,
+          "syn-b2-dot.fill": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-b2-dot.r": 3.8,
+          "syn-b2-label.fill": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "syn-c1-wire.stroke": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-c1-wire.stroke-width": 2.0,
+          "syn-c1-dot.fill": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-c1-dot.r": 3.8,
+          "syn-c1-label.fill": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "syn-c2-wire.stroke": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-c2-wire.stroke-width": 2.0,
+          "syn-c2-dot.fill": [
+            0.58,
+            0.639,
+            0.722,
+            1.0
+          ],
+          "syn-c2-dot.r": 3.8,
+          "syn-c2-label.fill": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ]
+        },
+        "keys": {
+          "seg_a": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "seg-a-body.fill": [
+                  0.827,
+                  0.843,
+                  0.812,
+                  1.0
+                ],
+                "seg-a-body.stroke": [
+                  0.118,
+                  0.161,
+                  0.231,
+                  1.0
+                ],
+                "seg-a-glow.opacity": 0.0,
+                "seg-a-label.fill": [
+                  0.118,
+                  0.161,
+                  0.231,
+                  1.0
+                ],
+                "neck-ab.fill": [
+                  0.533,
+                  0.541,
+                  0.522,
+                  1.0
+                ],
+                "seg-b-gate.opacity": 0.0,
+                "gate-ab-tag.opacity": 0.0
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "seg-a-body.fill": [
+                  0.149,
+                  0.635,
+                  0.412,
+                  1.0
+                ],
+                "seg-a-body.stroke": [
+                  0.059,
+                  0.318,
+                  0.196,
+                  1.0
+                ],
+                "seg-a-glow.opacity": 0.72,
+                "seg-a-label.fill": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "neck-ab.fill": [
+                  0.149,
+                  0.635,
+                  0.412,
+                  1.0
+                ],
+                "seg-b-gate.opacity": 0.9,
+                "gate-ab-tag.opacity": 1.0
+              }
+            }
+          ],
+          "seg_b": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "seg-b-body.fill": [
+                  0.827,
+                  0.843,
+                  0.812,
+                  1.0
+                ],
+                "seg-b-body.stroke": [
+                  0.118,
+                  0.161,
+                  0.231,
+                  1.0
+                ],
+                "seg-b-glow.opacity": 0.0,
+                "seg-b-label.fill": [
+                  0.118,
+                  0.161,
+                  0.231,
+                  1.0
+                ],
+                "neck-bs.fill": [
+                  0.533,
+                  0.541,
+                  0.522,
+                  1.0
+                ],
+                "soma-gate.opacity": 0.0,
+                "gate-bs-tag.opacity": 0.0
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "seg-b-body.fill": [
+                  0.486,
+                  0.227,
+                  0.929,
+                  1.0
+                ],
+                "seg-b-body.stroke": [
+                  0.298,
+                  0.114,
+                  0.584,
+                  1.0
+                ],
+                "seg-b-glow.opacity": 0.72,
+                "seg-b-label.fill": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "neck-bs.fill": [
+                  0.486,
+                  0.227,
+                  0.929,
+                  1.0
+                ],
+                "soma-gate.opacity": 0.9,
+                "gate-bs-tag.opacity": 1.0
+              }
+            }
+          ],
+          "soma": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "soma-body.fill": [
+                  0.827,
+                  0.843,
+                  0.812,
+                  1.0
+                ],
+                "soma-body.stroke": [
+                  0.118,
+                  0.161,
+                  0.231,
+                  1.0
+                ],
+                "soma-glow.opacity": 0.0,
+                "soma-label.fill": [
+                  0.118,
+                  0.161,
+                  0.231,
+                  1.0
+                ],
+                "axon-path.stroke": [
+                  0.6,
+                  0.6,
+                  0.6,
+                  1.0
+                ],
+                "axon-path.stroke-width": 3.0,
+                "axon-tip.fill": [
+                  0.6,
+                  0.6,
+                  0.6,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "soma-body.fill": [
+                  0.961,
+                  0.62,
+                  0.043,
+                  1.0
+                ],
+                "soma-body.stroke": [
+                  0.573,
+                  0.251,
+                  0.055,
+                  1.0
+                ],
+                "soma-glow.opacity": 0.9,
+                "soma-label.fill": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "axon-path.stroke": [
+                  0.961,
+                  0.62,
+                  0.043,
+                  1.0
+                ],
+                "axon-path.stroke-width": 4.8,
+                "axon-tip.fill": [
+                  0.961,
+                  0.62,
+                  0.043,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "syn_a1": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "syn-a1-wire.stroke": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-a1-wire.stroke-width": 2.0,
+                "syn-a1-dot.fill": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-a1-dot.r": 3.8,
+                "syn-a1-label.fill": [
+                  0.392,
+                  0.455,
+                  0.545,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "syn-a1-wire.stroke": [
+                  0.133,
+                  0.773,
+                  0.369,
+                  1.0
+                ],
+                "syn-a1-wire.stroke-width": 3.8,
+                "syn-a1-dot.fill": [
+                  0.133,
+                  0.773,
+                  0.369,
+                  1.0
+                ],
+                "syn-a1-dot.r": 6.0,
+                "syn-a1-label.fill": [
+                  0.086,
+                  0.639,
+                  0.29,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "syn_a2": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "syn-a2-wire.stroke": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-a2-wire.stroke-width": 2.0,
+                "syn-a2-dot.fill": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-a2-dot.r": 3.8,
+                "syn-a2-label.fill": [
+                  0.392,
+                  0.455,
+                  0.545,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "syn-a2-wire.stroke": [
+                  0.082,
+                  0.502,
+                  0.239,
+                  1.0
+                ],
+                "syn-a2-wire.stroke-width": 3.8,
+                "syn-a2-dot.fill": [
+                  0.082,
+                  0.502,
+                  0.239,
+                  1.0
+                ],
+                "syn-a2-dot.r": 6.0,
+                "syn-a2-label.fill": [
+                  0.082,
+                  0.502,
+                  0.239,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "syn_b1": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "syn-b1-wire.stroke": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-b1-wire.stroke-width": 2.0,
+                "syn-b1-dot.fill": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-b1-dot.r": 3.8,
+                "syn-b1-label.fill": [
+                  0.392,
+                  0.455,
+                  0.545,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "syn-b1-wire.stroke": [
+                  0.753,
+                  0.518,
+                  0.988,
+                  1.0
+                ],
+                "syn-b1-wire.stroke-width": 3.8,
+                "syn-b1-dot.fill": [
+                  0.753,
+                  0.518,
+                  0.988,
+                  1.0
+                ],
+                "syn-b1-dot.r": 6.0,
+                "syn-b1-label.fill": [
+                  0.576,
+                  0.2,
+                  0.918,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "syn_b2": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "syn-b2-wire.stroke": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-b2-wire.stroke-width": 2.0,
+                "syn-b2-dot.fill": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-b2-dot.r": 3.8,
+                "syn-b2-label.fill": [
+                  0.392,
+                  0.455,
+                  0.545,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "syn-b2-wire.stroke": [
+                  0.576,
+                  0.2,
+                  0.918,
+                  1.0
+                ],
+                "syn-b2-wire.stroke-width": 3.8,
+                "syn-b2-dot.fill": [
+                  0.576,
+                  0.2,
+                  0.918,
+                  1.0
+                ],
+                "syn-b2-dot.r": 6.0,
+                "syn-b2-label.fill": [
+                  0.494,
+                  0.133,
+                  0.808,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "syn_c1": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "syn-c1-wire.stroke": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-c1-wire.stroke-width": 2.0,
+                "syn-c1-dot.fill": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-c1-dot.r": 3.8,
+                "syn-c1-label.fill": [
+                  0.392,
+                  0.455,
+                  0.545,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "syn-c1-wire.stroke": [
+                  0.973,
+                  0.443,
+                  0.443,
+                  1.0
+                ],
+                "syn-c1-wire.stroke-width": 3.8,
+                "syn-c1-dot.fill": [
+                  0.973,
+                  0.443,
+                  0.443,
+                  1.0
+                ],
+                "syn-c1-dot.r": 6.0,
+                "syn-c1-label.fill": [
+                  0.863,
+                  0.149,
+                  0.149,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "syn_c2": [
+            {
+              "name": "idle",
+              "coord": 0.0,
+              "values": {
+                "syn-c2-wire.stroke": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-c2-wire.stroke-width": 2.0,
+                "syn-c2-dot.fill": [
+                  0.58,
+                  0.639,
+                  0.722,
+                  1.0
+                ],
+                "syn-c2-dot.r": 3.8,
+                "syn-c2-label.fill": [
+                  0.392,
+                  0.455,
+                  0.545,
+                  1.0
+                ]
+              }
+            },
+            {
+              "name": "active",
+              "coord": 1.0,
+              "values": {
+                "syn-c2-wire.stroke": [
+                  0.863,
+                  0.149,
+                  0.149,
+                  1.0
+                ],
+                "syn-c2-wire.stroke-width": 3.8,
+                "syn-c2-dot.fill": [
+                  0.863,
+                  0.149,
+                  0.149,
+                  1.0
+                ],
+                "syn-c2-dot.r": 6.0,
+                "syn-c2-label.fill": [
+                  0.725,
+                  0.11,
+                  0.11,
+                  1.0
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "engine": {
+    "transition_s": 0.25,
+    "initial": "rest",
+    "sequence": [
+      "rest",
+      "seg_a",
+      "seg_b",
+      "soma"
+    ],
+    "action_order": [
+      "prev_step",
+      "next_step"
+    ],
+    "states": {
+      "rest": {
+        "label": "Rest",
+        "caption": "All compartments at rest; dendritic branches and soma are silent.",
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "soma"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "seg_a"
+          }
+        }
+      },
+      "seg_a": {
+        "label": "Coincident A",
+        "caption": "Coincident volleys a₁ + a₂ trigger a sustained dendritic plateau in Seg A.",
+        "set": {
+          "syn_a1": {
+            "op": "=",
+            "value": 1.0
+          },
+          "syn_a2": {
+            "op": "=",
+            "value": 1.0
+          },
+          "seg_a": {
+            "op": "=",
+            "value": 1.0
+          }
+        },
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "rest"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "seg_b"
+          }
+        }
+      },
+      "seg_b": {
+        "label": "Gated B",
+        "caption": "Seg A's plateau primes Seg B; b₁ + b₂ arrive and ignite Seg B.",
+        "set": {
+          "seg_a": {
+            "op": "=",
+            "value": 0.5
+          },
+          "syn_b1": {
+            "op": "=",
+            "value": 1.0
+          },
+          "syn_b2": {
+            "op": "=",
+            "value": 1.0
+          },
+          "seg_b": {
+            "op": "=",
+            "value": 1.0
+          }
+        },
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "seg_a"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "soma"
+          }
+        }
+      },
+      "soma": {
+        "label": "Soma Spike",
+        "caption": "Seg B's plateau gates the soma; c₁ + c₂ fire a somatic output spike.",
+        "set": {
+          "seg_b": {
+            "op": "=",
+            "value": 0.5
+          },
+          "syn_c1": {
+            "op": "=",
+            "value": 1.0
+          },
+          "syn_c2": {
+            "op": "=",
+            "value": 1.0
+          },
+          "soma": {
+            "op": "=",
+            "value": 1.0
+          }
+        },
+        "transitions": {
+          "prev_step": {
+            "label": "Prev",
+            "to": "seg_b"
+          },
+          "next_step": {
+            "label": "Next",
+            "to": "rest"
+          }
+        }
+      }
+    }
+  }
+}

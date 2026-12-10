@@ -6,18 +6,14 @@ use gizmo_core::{
 use gizmo_keyframes::{KeyframeView, State};
 use serde::{Deserialize, Serialize};
 
+use crate::build_keyframe_state;
 use crate::efsm::{Guard, Rhs, SetExpr, SetOp, SetValue, VarDef, Vars, interpolate};
-use crate::{advance_phase_keys, build_keyframe_state};
 
 /// Bound on chained eventless (`always`) transitions per event.
 const MAX_CHAIN: usize = 16;
 
 fn default_transition() -> f32 {
     0.2
-}
-
-fn default_two() -> f32 {
-    2.0
 }
 
 /// One transition. Without `to` it stays: the state is entered again, so its `set` runs again.
@@ -136,8 +132,6 @@ struct FsmConfig {
     action_order: Vec<String>,
     #[serde(default = "default_transition")]
     transition_s: f32,
-    #[serde(default = "default_two")]
-    phase_speed: f32,
     #[serde(default)]
     params: Option<Vec<String>>,
     #[serde(default)]
@@ -185,7 +179,6 @@ pub struct FsmGizmo {
     step_ids: Vec<String>,
     action_catalog: Vec<(String, String)>,
     transition_s: f32,
-    phase_speed: f32,
     allowed_params: Option<Vec<String>>,
     allowed_actions: Option<Vec<String>>,
 
@@ -194,7 +187,6 @@ pub struct FsmGizmo {
     /// Where the picture is sliding to: the state's values plus this visit's relative changes.
     target_values: BTreeMap<String, f32>,
     tween_t: f32,
-    phases: BTreeMap<String, f32>,
 
     schema: KeyframeView,
     last_nav_json: Option<String>,
@@ -219,14 +211,12 @@ impl FsmGizmo {
             step_ids: Vec::new(),
             action_catalog: Vec::new(),
             transition_s: 0.2,
-            phase_speed: 2.0,
             allowed_params: None,
             allowed_actions: None,
             from_values: BTreeMap::new(),
             current_values: BTreeMap::new(),
             target_values: BTreeMap::new(),
             tween_t: 1.0,
-            phases: BTreeMap::new(),
             schema: KeyframeView::new(),
             last_nav_json: None,
         }
@@ -288,7 +278,7 @@ impl FsmGizmo {
     }
 
     fn schema_state(&self) -> State {
-        build_keyframe_state(&self.picture(), &self.phases)
+        build_keyframe_state(&self.picture())
     }
 
     /// The transition `action` would take now: its first candidate whose guard holds.
@@ -550,7 +540,6 @@ impl Gizmo for FsmGizmo {
             sequence,
             action_order,
             transition_s,
-            phase_speed,
             params,
             actions,
         } = serde_json::from_str(json).map_err(|e| format!("Invalid FSM config: {e}"))?;
@@ -610,7 +599,6 @@ impl Gizmo for FsmGizmo {
         self.step_ids = sequence;
         self.action_catalog = catalog;
         self.transition_s = transition_s.max(0.0);
-        self.phase_speed = phase_speed;
         self.allowed_params = params;
         self.allowed_actions = actions;
         self.current_values = self
@@ -621,7 +609,6 @@ impl Gizmo for FsmGizmo {
         self.target_values = self.current_values.clone();
         self.from_values = self.current_values.clone();
         self.tween_t = 1.0;
-        self.phases.clear();
         self.restart();
         Ok(())
     }
@@ -676,7 +663,6 @@ impl Gizmo for FsmGizmo {
             return;
         }
         if name == "reset" {
-            self.phases.clear();
             let init = self.initial_state.clone();
             self.reset_vars();
             self.enter(&init);
@@ -723,16 +709,6 @@ impl Gizmo for FsmGizmo {
                 }
             }
             self.current_values = mixed;
-        }
-
-        if let Some(kf) = self.schema.keyframes() {
-            advance_phase_keys(
-                kf,
-                &self.current_values,
-                &mut self.phases,
-                dt,
-                self.phase_speed,
-            );
         }
     }
 
@@ -821,7 +797,7 @@ mod tests {
         assert_eq!(g.get_ui_value("step"), Some(1.0));
         g.step(0.25);
         let patch = g.poll_view("schema", false).unwrap();
-        assert!(patch.contains("\"glow.opacity\":0.5"));
+        assert!(patch.contains("\"glow.opacity\":\"0.500\""));
 
         let nav: serde_json::Value =
             serde_json::from_str(&g.poll_view("nav", false).unwrap()).unwrap();
@@ -971,7 +947,7 @@ mod tests {
         g.configure_view("schema", SAMPLE_KF).unwrap();
         g.action("on");
         let patch = g.poll_view("schema", true).unwrap();
-        assert!(patch.contains("\"glow.opacity\":1"), "{patch}");
+        assert!(patch.contains("\"glow.opacity\":\"1.000\""), "{patch}");
     }
 
     #[test]

@@ -42,44 +42,6 @@ function normalize(v) {
   return out;
 }
 
-const rgba = (c) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] ?? 1})`;
-function attrValue(v) {
-  if (Array.isArray(v) && (v.length === 3 || v.length === 4) && v.every((x) => typeof x === 'number' && x <= 1)) return rgba(v);
-  if (v && typeof v === 'object' && ('tx' in v || 'rot' in v || 'sx' in v)) {
-    const { tx = 0, ty = 0, rot = 0, sx = 1, sy = 1, px = 0, py = 0 } = v;
-    return `translate(${tx} ${ty}) rotate(${rot} ${px} ${py}) scale(${sx} ${sy})`;
-  }
-  return Array.isArray(v) ? v.join(' ') : String(v);
-}
-/** A key's values at `coord`, as the engine computes them (gizmo-keyframes `Key::eval`): between
- * the two stops around it, numbers (and lists and transforms of numbers) mixed, others taken from
- * the lower stop. */
-function keyAt(stops, coord) {
-  const list = (Array.isArray(stops) ? stops : []).slice().sort((a, b) => (a.coord ?? 0) - (b.coord ?? 0));
-  if (!list.length) return {};
-  let [a, b, t] = [list[0], list[0], 0];
-  if (list.length > 1 && coord > (list[0].coord ?? 0)) {
-    const last = list[list.length - 1];
-    if (coord >= (last.coord ?? 0)) [a, b] = [last, last];
-    else {
-      const i = list.findLastIndex((s) => (s.coord ?? 0) <= coord);
-      [a, b] = [list[i], list[i + 1]];
-      t = (coord - (a.coord ?? 0)) / Math.max(1e-6, (b.coord ?? 0) - (a.coord ?? 0));
-    }
-  }
-  const mix = (x, y) => {
-    if (typeof x === 'number' && typeof y === 'number') return x + (y - x) * t;
-    if (Array.isArray(x) && Array.isArray(y) && x.length === y.length) return x.map((u, k) => mix(u, y[k]));
-    if (x && y && typeof x === 'object' && typeof y === 'object' && !Array.isArray(x)) {
-      return Object.fromEntries(Object.keys(x).map((k) => [k, k in y ? mix(x[k], y[k]) : x[k]]));
-    }
-    return x;
-  };
-  const out = {};
-  for (const [k, v] of Object.entries(a.values || {})) out[k] = k in (b.values || {}) ? mix(v, b.values[k]) : v;
-  return out;
-}
-
 /** A value as typed: JSON where it parses (numbers, lists, objects), text otherwise. */
 function parseValue(text) {
   const t = text.trim();
@@ -91,6 +53,7 @@ function parseValue(text) {
 }
 const showValue = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
+/** Apply a frame (attribute text by `<id>.<attr>`, as the package's drawing `frame` writes it). */
 function apply(root, values) {
   for (const [param, v] of Object.entries(values || {})) {
     const dot = param.lastIndexOf('.');
@@ -99,12 +62,12 @@ function apply(root, values) {
     const attr = param.slice(dot + 1);
     if (!el) continue;
     if (attr === 'text') el.textContent = String(v);
-    else el.setAttribute(attr, attrValue(v));
+    else el.setAttribute(attr, String(v));
   }
 }
 
 /** `value` is the block; `onChange(value)` gets every edit; `show(view, on)` hides or shows a panel. */
-export function open({ value: initial, onChange, show = () => {} }) {
+export function open({ value: initial, onChange, draw: packageDraw, show = () => {} }) {
   style();
   let value = normalize(initial);
   let last = JSON.stringify(initial ?? null);
@@ -182,12 +145,18 @@ export function open({ value: initial, onChange, show = () => {} }) {
     // Scaled to the view: needs a viewBox (from its own size if it has none).
     const [w, ht] = [parseFloat(svg.getAttribute('width')), parseFloat(svg.getAttribute('height'))];
     if (!svg.hasAttribute('viewBox') && w > 0 && ht > 0) svg.setAttribute('viewBox', `0 0 ${w} ${ht}`);
-    apply(svg, value.keyframes.base);
-    for (const [k, c] of looks) apply(svg, keyAt(value.keyframes.keys[k], c));
+    // Its looks as the engine computes them (gizmo-keyframes, through the package's drawing
+    // `frame`): the base, and each key shown at its place.
+    let frameError = '';
+    try {
+      apply(svg, JSON.parse(packageDraw('frame', { keyframes: value.keyframes, at: Object.fromEntries(looks) })));
+    } catch (e) {
+      frameError = ` · the keyframes do not evaluate: ${e.message || e}`;
+    }
     const node = document.importNode(svg, true);
     if (selected) node.querySelector(`[id="${CSS.escape(selected)}"]`)?.classList.add('ks-selected');
     box.append(node);
-    info.textContent = `${(value.svg.length / 1024).toFixed(1)} kB, ${svgIds().length} element ids${looks.size ? ` · showing ${[...looks].map(([k, c]) => `${k} at ${+c.toFixed(2)}`).join(', ')}` : ''}`;
+    info.textContent = `${(value.svg.length / 1024).toFixed(1)} kB, ${svgIds().length} element ids${looks.size ? ` · showing ${[...looks].map(([k, c]) => `${k} at ${+c.toFixed(2)}`).join(', ')}` : ''}${frameError}`;
     box.addEventListener('mouseover', (e) => {
       const t = e.target.closest('[id]');
       hover.textContent = t && box.contains(t) && t !== node ? `#${t.id}` : '';

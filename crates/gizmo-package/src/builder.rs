@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::instance::from_value;
+use crate::instance::{RESOLVED_INSTANCE, from_value};
 use crate::issue::has_errors;
 use crate::manifest::{AdaptorUse, BlockSpec, CONTRACT, Panel, Place, ViewSlot};
 use crate::{Generated, GizmoPackage, Instance, Interface, Issue, Manifest, Provenance, TypeRef};
@@ -188,6 +188,14 @@ pub trait Component: Send + Sync {
     fn editors(&self) -> Vec<crate::Editor> {
         Vec::new()
     }
+    /// Drawings it offers (see [`Package::drawing`]): `(name, function)`.
+    fn drawings(&self) -> Vec<(String, DrawFn)> {
+        Vec::new()
+    }
+    /// Tools it offers agents for its blocks (see [`crate::tool`]).
+    fn tools(&self) -> Vec<crate::Tool> {
+        Vec::new()
+    }
     /// What this component adds to the instance's interface (signals it provides or consumes).
     fn interface(&self, _inst: &Instance, _iface: &mut Interface) {}
     /// Checks that need more than one block (or more than the block's type).
@@ -238,7 +246,11 @@ pub struct Package {
     places: Vec<(String, Place)>,
     panels: Vec<Panel>,
     description: String,
+    drawings: Vec<(String, DrawFn)>,
 }
+
+/// A drawing: a value in, an SVG document (or what the drawing promises) out.
+pub type DrawFn = Arc<dyn Fn(&Value) -> Result<String, String> + Send + Sync>;
 
 impl Package {
     /// `version` is usually `env!("CARGO_PKG_VERSION")`.
@@ -258,6 +270,7 @@ impl Package {
             places: Vec::new(),
             panels: Vec::new(),
             description: String::new(),
+            drawings: Vec::new(),
         }
     }
 
@@ -342,6 +355,17 @@ impl Package {
     /// A check across blocks, run after every block is valid.
     pub fn check(mut self, f: impl Fn(&Instance, &mut Vec<Issue>) + Send + Sync + 'static) -> Self {
         self.checks.push(Arc::new(f));
+        self
+    }
+
+    /// A drawing `name` of a value (an SVG document): editors draw with it (`package_draw`), so
+    /// a domain is drawn by one piece of Rust.
+    pub fn drawing(
+        mut self,
+        name: &str,
+        f: impl Fn(&Value) -> Result<String, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.drawings.push((name.into(), Arc::new(f)));
         self
     }
 
@@ -442,6 +466,21 @@ impl Package {
 impl GizmoPackage for Package {
     fn editors(&self) -> Vec<crate::Editor> {
         self.components.iter().flat_map(|c| c.editors()).collect()
+    }
+
+    fn tools(&self) -> Vec<crate::Tool> {
+        self.components.iter().flat_map(|c| c.tools()).collect()
+    }
+
+    fn draw(&self, name: &str, value: &Value) -> Option<Result<String, String>> {
+        if let Some((_, f)) = self.drawings.iter().find(|(n, _)| n == name) {
+            return Some(f(value));
+        }
+        self.components
+            .iter()
+            .flat_map(|c| c.drawings())
+            .find(|(n, _)| n == name)
+            .map(|(_, f)| f(value))
     }
 
     fn resolve(&self, inst: &Instance) -> Result<Instance, Vec<Issue>> {
@@ -586,6 +625,11 @@ impl GizmoPackage for Package {
         let (resolved, adapted, _) = self.ready(inst)?;
         let iface = self.full_interface(&resolved)?;
         let mut files = BTreeMap::new();
+        // The instance as a page runs it: adapted blocks filled in, so a page needs no adaptor.
+        files.insert(
+            RESOLVED_INSTANCE.to_string(),
+            serde_json::to_vec_pretty(&resolved.doc).expect("a document serializes"),
+        );
         let mut issues = Vec::new();
         for c in &self.components {
             c.generate(&resolved, &iface, &mut files, &mut issues);

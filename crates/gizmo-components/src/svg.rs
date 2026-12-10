@@ -280,7 +280,41 @@ impl SvgView {
     }
 }
 
+/// A drawing's values with its keys at given places, as the engine computes them: `value` is
+/// `{ keyframes, at: { <key>: <coord> } }`; the result is a JSON object of `"<id>.<attr>"` → value
+/// (base and keys, the patch a page applies). The keyed-SVG editor shows a drawing's looks with
+/// it, so the editor and the engine interpolate with the same code (gizmo-keyframes).
+pub fn frame_at(value: &Value) -> Result<String, String> {
+    let kf = Keyframes::from_json(
+        &value
+            .get("keyframes")
+            .cloned()
+            .unwrap_or(json!({}))
+            .to_string(),
+    )?;
+    let mut state = gizmo_keyframes::State::new();
+    if let Some(at) = value.get("at").and_then(Value::as_object) {
+        for (k, c) in at {
+            state.set(k.clone(), coord(c));
+        }
+    }
+    let mut frame = kf.eval(&state);
+    frame.mark_all_dirty();
+    Ok(frame
+        .flush_dirty_attrs(&kf.format)
+        .unwrap_or_else(|| "{}".into()))
+}
+
+/// A key's coordinate as given: a number, or floating (`NaN`) for `null`, `"Z"` and other text.
+fn coord(c: &Value) -> f32 {
+    c.as_f64().map_or(f32::NAN, |x| x as f32)
+}
+
 impl Component for SvgView {
+    fn drawings(&self) -> Vec<(String, gizmo_package::DrawFn)> {
+        vec![("frame".into(), std::sync::Arc::new(frame_at))]
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let b = Block::typed::<KeyedSvg>(&self.at(), KEYED_SVG, &self.label).main();
         vec![if self.optional { b.optional() } else { b }]
@@ -330,4 +364,46 @@ impl Component for SvgView {
             Err(i) => issues.push(i.under(&self.at())),
         }
     }
+}
+
+/// `svg` as a page shows it with its keys at `at` (`{ <key>: <coord> }`, `null` or `"Z"` for
+/// floating): the drawing's frame ([`frame_at`]) written into its elements. For pictures without
+/// a page (`gizmo mcp`'s `render_png`, schem's `render_schematic`).
+pub fn render_frame(svg: &str, keyframes: &Value, at: &Value) -> Result<String, String> {
+    let attrs: serde_json::Map<String, Value> =
+        serde_json::from_str(&frame_at(&json!({ "keyframes": keyframes, "at": at }))?)
+            .map_err(|e| e.to_string())?;
+    let mut doc = gizmo_author::svg_xml::parse_svg(svg)?;
+    let mut by_id: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for (k, v) in attrs {
+        if let (Some((id, attr)), Some(text)) = (k.rsplit_once('.'), v.as_str())
+            && !id.starts_with('@')
+        {
+            by_id
+                .entry(id.to_string())
+                .or_default()
+                .push((attr.to_string(), text.to_string()));
+        }
+    }
+    fn walk(
+        e: &mut gizmo_author::svg_xml::XmlElement,
+        by_id: &BTreeMap<String, Vec<(String, String)>>,
+    ) {
+        if let Some(sets) = e.attr("id").and_then(|id| by_id.get(id)) {
+            for (attr, text) in sets.clone() {
+                if attr == "text" {
+                    e.set_text_content(text);
+                } else {
+                    e.set_attr(&attr, text);
+                }
+            }
+        }
+        for c in &mut e.children {
+            if let gizmo_author::svg_xml::XmlNode::Element(c) = c {
+                walk(c, by_id);
+            }
+        }
+    }
+    walk(&mut doc.root, &by_id);
+    Ok(doc.serialize())
 }

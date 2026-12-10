@@ -20,7 +20,7 @@ pub mod svg;
 
 pub use asset::{ASSET, FileInput};
 pub use controls::{CONTROLS, Controls, NavBar};
-pub use svg::{KEYED_SVG, KeyedSvg, SvgSource, SvgView};
+pub use svg::{KEYED_SVG, KeyedSvg, SvgSource, SvgView, frame_at, render_frame};
 
 use gizmo_package::ViewSlot;
 

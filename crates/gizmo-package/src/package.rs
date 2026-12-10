@@ -18,6 +18,17 @@ pub trait GizmoPackage: Send + Sync {
         Vec::new()
     }
 
+    /// Tools it offers agents for its blocks (see [`crate::tool`]).
+    fn tools(&self) -> Vec<crate::Tool> {
+        Vec::new()
+    }
+
+    /// Its drawing `name` of `value` (an SVG document), if it has one: what its editors and
+    /// views draw with, so a domain is drawn by one piece of Rust.
+    fn draw(&self, _name: &str, _value: &serde_json::Value) -> Option<Result<String, String>> {
+        None
+    }
+
     /// The package's example instance, if it has one.
     fn demo(&self) -> Option<Instance> {
         None
@@ -130,6 +141,28 @@ impl Packages {
         out
     }
 
+    /// Every package's tools, each name once (the first package's).
+    pub fn tools(&self) -> Vec<crate::Tool> {
+        let mut out: Vec<crate::Tool> = Vec::new();
+        for p in self.iter() {
+            for t in p.tools() {
+                if !out.iter().any(|o| o.name == t.name) {
+                    out.push(t);
+                }
+            }
+        }
+        out
+    }
+
+    /// Package `id`'s drawing `name` of `value_json`.
+    pub fn draw(&self, id: &str, name: &str, value_json: &str) -> Result<String, String> {
+        let p = self.get(id).ok_or_else(|| format!("no package `{id}`"))?;
+        let value: serde_json::Value =
+            serde_json::from_str(value_json).map_err(|e| e.to_string())?;
+        p.draw(name, &value)
+            .unwrap_or_else(|| Err(format!("`{id}` has no drawing `{name}`")))
+    }
+
     pub fn editors_json(&self) -> String {
         let infos: Vec<_> = self.editors().iter().map(|e| e.info()).collect();
         serde_json::to_string(&infos).expect("editors serialize")
@@ -137,6 +170,12 @@ impl Packages {
 
     pub fn manifests_json(&self) -> String {
         serde_json::to_string(&self.manifests()).expect("manifests serialize")
+    }
+
+    /// A package's views (JSON array): what a page lays out.
+    pub fn views_json(&self, id: &str) -> Option<String> {
+        let views = self.get(id)?.manifest().views;
+        Some(serde_json::to_string(&views).expect("views serialize"))
     }
 
     pub fn demo_json(&self, id: &str) -> Option<String> {

@@ -44,7 +44,7 @@
       <path id="probe-v_x-glow" class="probe-v-glow" stroke="#2563eb" stroke-width="6.5" opacity="0.45" filter="url(#schem-v-glow)" d="M 90.00,167.40 L 90.00,150.00 L 150.00,150.00 L 150.00,180.00 L 210.00,180.00 M 210.00,180.00 L 210.00,120.00 L 221.77,120.00 M 210.00,180.00 L 210.00,240.00 L 221.77,240.00"/>
       <path id="probe-v_x-tint" class="probe-v-tint" stroke="#2563eb" stroke-width="2.1" opacity="0.9" d="M 90.00,167.40 L 90.00,150.00 L 150.00,150.00 L 150.00,180.00 L 210.00,180.00 M 210.00,180.00 L 210.00,120.00 L 221.77,120.00 M 210.00,180.00 L 210.00,240.00 L 221.77,240.00"/>
     </g>
-    <path id="probe-i_mp_d-flow" class="probe-item probe-i-flow" data-probe="i_mp_d" data-probe-comp="Mp" data-probe-pin="Mp.d" data-probe-net="n_y" stroke="#059669" stroke-width="2.4" opacity="0.85" d="M 225.30,128.09 L 240.00,128.09 L 240.00,180.00"/>
+    <path id="probe-i_mp_d-flow" class="probe-item probe-i-flow" data-probe="i_mp_d" data-probe-comp="Mp" data-probe-pin="Mp.d" data-probe-net="n_y" stroke="#059669" stroke-width="2.4" opacity="0.85" d="M 225.30,128.09 L 240.00,128.09 L 240.00,180.00"><animate id="probe-i_mp_d-flow-run" attributeName="stroke-dashoffset" from="0" to="0" dur="1s" repeatCount="indefinite"/></path>
   </g>
   <g id="symbols-layer">
     <g id="Vin" class="schem-comp" data-comp="Vin" data-kind="VSource" transform="translate(90.00,180.00) rotate(0) scale(1,1)">

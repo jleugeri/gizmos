@@ -22,7 +22,8 @@ Usage:
   gizmo generate [project-dir]
   gizmo dev [project-dir] [--port 4173]
   gizmo bundle [project-dir] [--tar <file.tar>] [--no-wasm] [--module <wasm-pack dir>]
-  gizmo studio [--port 4174] [--web <dir>]
+  gizmo studio [project-dir] [--port 4174] [--web <dir>]   (with a folder: on its instances)
+  gizmo mcp [project-dir]           (an MCP server on the instances; `open_studio` shows them live)
 
 A gizmo's repository has a `gizmo` of its own (src/bin/gizmo.rs, with its packages); `new`,
 `packages`, `validate`, `generate`, `dev` and `bundle` run there hand the command to it.
@@ -50,6 +51,11 @@ pub fn run() -> ExitCode {
         "bundle" => cmd_bundle(&args[1..]),
         "dev" => cmd_dev(&args[1..]),
         "studio" => cmd_studio(&args[1..]),
+        "mcp" => match &args[1..] {
+            [] => crate::mcp::run(std::path::Path::new(".")),
+            [d] if !d.starts_with('-') => crate::mcp::run(std::path::Path::new(d)),
+            _ => Err("Usage: gizmo mcp [project-dir]".into()),
+        },
         other => Err(format!("Unknown subcommand `{other}`. Run `gizmo --help`.")),
     };
 
@@ -302,21 +308,31 @@ fn cmd_dev(args: &[String]) -> Result<(), String> {
 
 fn cmd_studio(args: &[String]) -> Result<(), String> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
-        println!("Usage: gizmo studio [--port 4174] [--web <dir>]");
+        println!("Usage: gizmo studio [project-dir] [--port 4174] [--web <dir>]");
         return Ok(());
     }
     let mut port = 4174u16;
     let mut web = crate::studio::web_dir();
+    let mut dir = None;
     let mut i = 0;
     while i < args.len() {
         match (args[i].as_str(), args.get(i + 1)) {
             ("--port" | "-p", Some(v)) => {
                 port = v.parse().map_err(|_| format!("Invalid port `{v}`"))?;
+                i += 1;
             }
-            ("--web", Some(v)) => web = PathBuf::from(v),
+            ("--web", Some(v)) => {
+                web = PathBuf::from(v);
+                i += 1;
+            }
+            (d, _) if !d.starts_with('-') && dir.is_none() => dir = Some(PathBuf::from(d)),
             (other, _) => return Err(format!("Unknown flag `{other}` for `gizmo studio`")),
         }
-        i += 2;
+        i += 1;
     }
-    crate::studio::run_studio_server(web, port)
+    let ws = match dir {
+        Some(d) => Some(std::sync::Arc::new(crate::workspace::Workspace::open(&d)?)),
+        None => None,
+    };
+    crate::studio::run_studio_server(web, port, ws)
 }

@@ -148,52 +148,11 @@ function rgbaCss(c, fallback = '#334155') {
 // Thin SVG Applier (applies Rust-evaluated Frame diffs to SVG DOM attributes)
 // ---------------------------------------------------------------------------
 
-function isTransformObj(v) {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
-
-function formatTransform2D(tr) {
-  const parts = [];
-  if (Math.abs(tr.tx) > 1e-4 || Math.abs(tr.ty) > 1e-4) {
-    parts.push(`translate(${tr.tx.toFixed(2)},${tr.ty.toFixed(2)})`);
-  }
-  const hasPivot = Math.abs(tr.px) > 1e-4 || Math.abs(tr.py) > 1e-4;
-  if (hasPivot) parts.push(`translate(${tr.px.toFixed(2)},${tr.py.toFixed(2)})`);
-  if (Math.abs(tr.rot) > 1e-4) parts.push(`rotate(${tr.rot.toFixed(2)})`);
-  if (Math.abs(tr.sx - 1) > 1e-4 || Math.abs(tr.sy - 1) > 1e-4) {
-    parts.push(`scale(${tr.sx.toFixed(3)},${tr.sy.toFixed(3)})`);
-  }
-  if (hasPivot) parts.push(`translate(${(-tr.px).toFixed(2)},${(-tr.py).toFixed(2)})`);
-  return parts.join(' ');
-}
-
-function formatSvgAttr(attr, val, template) {
-  if (attr === 'transform' && isTransformObj(val)) {
-    return formatTransform2D(val);
-  }
-  if (
-    (attr === 'fill' || attr === 'stroke' || attr === 'stop-color') &&
-    Array.isArray(val) &&
-    (val.length === 3 || val.length === 4)
-  ) {
-    return rgbaCss(val);
-  }
-  if (template && Array.isArray(val)) {
-    let i = 0;
-    return template.replace(/\{\}/g, () => (i < val.length ? val[i++].toFixed(2) : '0'));
-  }
-  if (template && typeof val === 'number') {
-    return template.replace(/\{\}/g, () => Math.round(val).toString());
-  }
-  if (typeof val === 'number') {
-    return val.toFixed(3);
-  }
-  return String(val);
-}
-
-/** Cache `#id` lookups and apply evaluated `(key, value)` pairs from Rust to an SVG subtree. */
-function createSvgApplier(svgRoot, formatTemplates) {
-  const templates = formatTemplates || {};
+/**
+ * Apply a view's patch (`{ "<id>.<attr>": text }`, the attribute text as gizmo-keyframes writes
+ * it) to an SVG subtree; `@…` parameters are the overlay's.
+ */
+function createSvgApplier(svgRoot) {
   const elCache = new Map();
 
   function getEl(id) {
@@ -212,15 +171,15 @@ function createSvgApplier(svgRoot, formatTemplates) {
         const el = getEl(key.slice(0, dot));
         if (!el) continue;
         const attr = key.slice(dot + 1);
-        const formatted = formatSvgAttr(attr, val, templates[key]);
+        const text = String(val);
         if (attr === 'text') {
           if (el.firstChild && el.firstChild.nodeType === 3 && el.childNodes.length === 1) {
-            if (el.firstChild.data !== formatted) el.firstChild.data = formatted;
-          } else if (el.textContent !== formatted) {
-            el.textContent = formatted;
+            if (el.firstChild.data !== text) el.firstChild.data = text;
+          } else if (el.textContent !== text) {
+            el.textContent = text;
           }
         } else {
-          el.setAttribute(attr, formatted);
+          el.setAttribute(attr, text);
         }
       }
     },
@@ -969,8 +928,8 @@ registerViewer('svg', async ({ el, viewId, vCfg, handle, sendInput, requestSync 
   let annotations = null;
   if (svgRoot && kfResp && kfResp.ok) {
     const kfText = await kfResp.text();
-    const fmtJson = handle.configure_view(viewId, kfText);
-    applier = createSvgApplier(svgRoot, JSON.parse(fmtJson || '{}'));
+    handle.configure_view(viewId, kfText);
+    applier = createSvgApplier(svgRoot);
     // Annotation overlay (notes, TeX labels, lines, axes) declared next to the keyframes.
     let list = null;
     try { list = JSON.parse(kfText).annotations; } catch (_) {}
@@ -2515,13 +2474,13 @@ let packageInstanceCounter = 0;
 export async function definePackageInstance(fig, { module, doc, assets, file, text }) {
   const id = packageIdOf(doc);
   const wasm = await loadWasmModule(module);
-  if (typeof wasm.package_manifests !== 'function') throw new Error(`${module} is not a gizmo package module`);
-  const manifest = JSON.parse(wasm.package_manifests()).find((m) => m.id === id);
-  if (!manifest) throw new Error(`the package module has no \`${id}\``);
+  if (typeof wasm.package_views !== 'function') throw new Error(`${module} is not a gizmo package module`);
+  const viewsJson = wasm.package_views(id);
+  if (viewsJson == null) throw new Error(`the package module has no \`${id}\``);
   const views = {};
   // The instance's `layout` places them: `{ columns, views: { <slot>: { aspect_ratio, … } } }`
   // (its view settings override the package's).
-  for (const v of manifest.views || []) {
+  for (const v of JSON.parse(viewsJson)) {
     const r = { kind: v.kind, ...(v.props || {}), ...(doc.layout?.views?.[v.slot] || {}) };
     if (v.kind === 'svg') {
       r.svg = await file(`views/${v.slot}/view.svg`);
@@ -2543,13 +2502,18 @@ export async function definePackageInstance(fig, { module, doc, assets, file, te
     createGpu: (w, viewId, canvas) => w.package_create_gpu(id, docText, assets, viewId, canvas),
   });
   buildInstanceFigure(fig, { views, caption: doc.caption, panel_columns: doc.layout?.columns }, key);
-  return { id, manifest, key };
+  return { id, key };
 }
 
-/** Set up a figure from a package instance folder; false if `base` has no instance.json. */
+/** Set up a figure from a package instance folder; false if `base` has no instance.json. It runs
+ * the instance as generated (`generated/instance.json`: adapted blocks filled in), so the page's
+ * module needs no adaptor. */
 async function expandPackageFolder(fig, base) {
-  const resp = await fetch(new URL('instance.json', base));
-  if (!resp.ok) return false;
+  const resp = await fetch(new URL('generated/instance.json', base));
+  if (!resp.ok) {
+    if (!(await fetch(new URL('instance.json', base))).ok) return false;
+    throw new Error('generated/instance.json is missing (run `gizmo generate`)');
+  }
   const doc = await resp.json();
   const id = packageIdOf(doc);
   const module = new URL(fig.dataset.package || `../../packages/${id}/package.js`, fig.dataset.package ? document.baseURI : base).href;

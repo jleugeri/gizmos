@@ -4,33 +4,15 @@ use gizmo_core::{ActionSpec, Gizmo, GizmoCapabilities, ParamSpec, ParamType, Vie
 use gizmo_keyframes::{KeyframeView, State};
 use serde::{Deserialize, Serialize};
 
-use crate::{advance_phase_keys, build_keyframe_state};
+use crate::build_keyframe_state;
 
-fn default_two() -> f32 {
-    2.0
-}
-
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Default)]
 #[serde(default)]
 struct InspectorConfig {
-    #[serde(default = "default_two")]
-    phase_speed: f32,
     initial: BTreeMap<String, f32>,
     labels: BTreeMap<String, String>,
     units: BTreeMap<String, String>,
     params: Option<Vec<String>>,
-}
-
-impl Default for InspectorConfig {
-    fn default() -> Self {
-        Self {
-            phase_speed: 2.0,
-            initial: BTreeMap::new(),
-            labels: BTreeMap::new(),
-            units: BTreeMap::new(),
-            params: None,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -48,12 +30,11 @@ struct InspectorNavPatch<'a> {
 }
 
 /// Generic slider/toggle inspector for any `(.svg + .keyframes.json)` pair:
-/// inspects all non-`:phase` keys, advertises them as float parameters, and integrates `*:phase`.
+/// inspects its keys and advertises them as float parameters.
 pub struct KeyframeInspectorGizmo {
     cfg: InspectorConfig,
     keys: Vec<InspectedKey>,
     values: BTreeMap<String, f32>,
-    phases: BTreeMap<String, f32>,
     schema: KeyframeView,
     last_nav_json: Option<String>,
 }
@@ -70,7 +51,6 @@ impl KeyframeInspectorGizmo {
             cfg: InspectorConfig::default(),
             keys: Vec::new(),
             values: BTreeMap::new(),
-            phases: BTreeMap::new(),
             schema: KeyframeView::new(),
             last_nav_json: None,
         }
@@ -86,12 +66,11 @@ impl KeyframeInspectorGizmo {
     fn sync_keys_from_keyframes(&mut self) {
         self.keys.clear();
         self.values.clear();
-        self.phases.clear();
         let Some(kf) = self.schema.keyframes() else {
             return;
         };
         for key in &kf.keys {
-            if key.name.ends_with(":phase") || !self.param_allowed(&key.name) {
+            if !self.param_allowed(&key.name) {
                 continue;
             }
             let (min, max) = key.coord_range().unwrap_or((0.0, 1.0));
@@ -154,7 +133,7 @@ impl KeyframeInspectorGizmo {
     }
 
     fn schema_state(&self) -> State {
-        build_keyframe_state(&self.values, &self.phases)
+        build_keyframe_state(&self.values)
     }
 
     fn poll_nav(&mut self, force: bool) -> Option<String> {
@@ -197,16 +176,9 @@ impl Gizmo for KeyframeInspectorGizmo {
 
     fn action(&mut self, name: &str) {
         if name == "reset" {
-            self.phases.clear();
             for k in &self.keys {
                 self.values.insert(k.id.clone(), k.default);
             }
-        }
-    }
-
-    fn step(&mut self, dt: f32) {
-        if let Some(kf) = self.schema.keyframes() {
-            advance_phase_keys(kf, &self.values, &mut self.phases, dt, self.cfg.phase_speed);
         }
     }
 
@@ -234,25 +206,21 @@ mod tests {
     use super::*;
 
     const SAMPLE_KF: &str = r#"{
-        "base": { "tint.opacity": 0.5, "flow.stroke-dashoffset": 0.0 },
+        "base": { "tint.opacity": 0.5, "flow-run.to": 0.0 },
         "keys": {
             "v(x)": [
                 { "name": "under", "coord": -0.25, "values": { "tint.opacity": 0.1 } },
                 { "name": "over",  "coord":  1.25, "values": { "tint.opacity": 0.9 } }
             ],
             "i(Mp:d)": [
-                { "name": "neg", "coord": -1.0, "values": { "tint.opacity": 0.8 } },
-                { "name": "pos", "coord":  1.0, "values": { "tint.opacity": 0.8 } }
-            ],
-            "i(Mp:d):phase": [
-                { "name": "start", "coord": 0.0, "values": { "flow.stroke-dashoffset": 0.0 } },
-                { "name": "fwd",   "coord": 1.0, "values": { "flow.stroke-dashoffset": -10.0 } }
+                { "name": "neg", "coord": -1.0, "values": { "tint.opacity": 0.8, "flow-run.to": 20.0 } },
+                { "name": "pos", "coord":  1.0, "values": { "tint.opacity": 0.8, "flow-run.to": -20.0 } }
             ]
         }
     }"#;
 
     #[test]
-    fn inspects_keys_omits_phase_and_animates_current_flow() {
+    fn inspects_keys_and_steers_current_flow() {
         let mut g = KeyframeInspectorGizmo::new();
         g.configure_view("schema", SAMPLE_KF).unwrap();
 
@@ -269,8 +237,11 @@ mod tests {
         assert_eq!(caps["params"][1]["max"], 1.25);
 
         g.set_ui_value("i(Mp:d)", 0.5);
-        g.step(0.5); // phase = 0.5 * 0.5 * 2.0 = 0.5 -> dashoffset = -5.0
+        // Half the current: the drawing's flow runs half as fast (its `<animate>`'s `to`).
         let patch = g.poll_view("schema", false).unwrap();
-        assert!(patch.contains("\"flow.stroke-dashoffset\":-5.0"));
+        assert!(patch.contains("\"flow-run.to\":\"-10.000\""), "{patch}");
+        // Nothing moves on its own: stepping changes nothing.
+        g.step(0.5);
+        assert_eq!(g.poll_view("schema", false), None);
     }
 }

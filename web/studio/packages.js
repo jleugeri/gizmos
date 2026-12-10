@@ -16,7 +16,8 @@ import { loadWasmFromBlobs, registerWasmModule } from '../gizmo-host.js';
 /** Studio's own module: the packages it has built in, built next to this page by a Studio's build (gizmo-studio's scripts/build.sh). */
 export const STUDIO_MODULE_URL = new URL('../engines/studio/pkg/gizmo_studio.js', import.meta.url).href;
 // The same packages without their editors, which Studio exports with published figures.
-export const STUDIO_EXPORT_URL = new URL('../engines/studio/runtime/gizmo_packages.js', import.meta.url).href;
+/** The module Studio exports with a gizmo's figures: that gizmo alone, only what a page runs. */
+export const studioExportUrl = (id) => new URL(`../engines/studio/runtime/${id}/gizmo_runtime.js`, import.meta.url).href;
 
 export const CONTRACT = 2;
 
@@ -46,6 +47,11 @@ function wrap(mod, key, label, origin) {
       typeof mod.package_editors === 'function' && origin !== 'upload'
         ? json(mod.package_editors()).map((e) => ({ ...e, moduleUrl: new URL(`../editors/${e.id}/${e.module}`, key).href, wasm: mod }))
         : [],
+    /** Package `id`'s drawing `name` of `value` (an SVG document); throws what it says. */
+    draw(id, name, value) {
+      if (typeof mod.package_draw !== 'function') throw new Error(`${label}: its module draws nothing`);
+      return mod.package_draw(id, name, JSON.stringify(value));
+    },
     demo(id) {
       const d = mod.package_demo(id);
       return d == null ? null : json(d);
@@ -90,7 +96,7 @@ export async function studioPackages() {
   }
   if (typeof mod.package_manifests !== 'function') throw new Error('its module has no packages (no `gizmo_package::export!`)');
   registerWasmModule(STUDIO_MODULE_URL, mod);
-  return { ...wrap(mod, STUDIO_MODULE_URL, 'Studio', 'studio'), exportUrl: STUDIO_EXPORT_URL };
+  return { ...wrap(mod, STUDIO_MODULE_URL, 'Studio', 'studio'), exportUrl: studioExportUrl };
 }
 
 /** A package module at `url` (wasm-pack `--target web` output; CORS must allow Studio). */

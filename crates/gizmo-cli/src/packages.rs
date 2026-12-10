@@ -54,7 +54,7 @@ pub fn set_packages(ps: Packages) {
 }
 
 /// Folder of a project's assets inside an instance.
-const ASSETS_DIR: &str = "assets";
+pub(crate) const ASSETS_DIR: &str = "assets";
 /// Set in the environment of a delegated `gizmo`, so it does not delegate again.
 const DELEGATED_ENV: &str = "GIZMO_DELEGATED";
 
@@ -212,7 +212,7 @@ pub fn generate(dir: &Path) -> Result<Vec<PathBuf>, String> {
     }
 }
 
-fn generate_one(dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn generate_one(dir: &Path) -> Result<PathBuf, String> {
     let inst = load(dir)?;
     let pkg = packages().for_instance(&inst).map_err(|issues| {
         issues

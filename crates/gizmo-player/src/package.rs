@@ -41,13 +41,8 @@ pub fn packages() -> Vec<Package> {
 }
 
 /// The inspector's settings.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, Default)]
 pub struct InspectorSettings {
-    /// How fast `<key>:phase` keys advance per unit of their key's value (per second).
-    #[serde(default = "default_phase_speed")]
-    #[schemars(range(min = 0.0, max = 20.0))]
-    #[schemars(title = "Phase speed")]
-    pub phase_speed: f32,
     /// Starting values of keys (by key name); others start at 0, within the key's range.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(title = "Starting values")]
@@ -56,20 +51,6 @@ pub struct InspectorSettings {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(title = "Units")]
     pub units: BTreeMap<String, String>,
-}
-
-fn default_phase_speed() -> f32 {
-    2.0
-}
-
-impl Default for InspectorSettings {
-    fn default() -> Self {
-        Self {
-            phase_speed: default_phase_speed(),
-            initial: BTreeMap::new(),
-            units: BTreeMap::new(),
-        }
-    }
 }
 
 /// `keyframe-inspector`: an SVG drawing with a slider for each of its keyframe keys.
@@ -100,7 +81,6 @@ fn create_inspector(inst: &Instance) -> Result<Box<dyn Gizmo>, Vec<gizmo_package
     let drawing: KeyedSvg = inst.typed("/views/schema")?;
     let mut g = KeyframeInspectorGizmo::new();
     let cfg = json!({
-        "phase_speed": settings.phase_speed,
         "initial": settings.initial,
         "units": settings.units,
     });
@@ -141,6 +121,7 @@ pub fn state_machine(p: Package) -> Package {
                 issues.push(Issue::error("/engine", e));
             }
         })
+        .drawing("graph", |cfg| Ok(crate::fsm_graph::graph_svg(cfg)))
         .engine(|inst| {
             let cfg = inst
                 .get("/engine")
@@ -155,7 +136,7 @@ pub fn state_machine(p: Package) -> Package {
         })
 }
 
-/// A new machine: two states and a button between them.
+/// A new machine: one state.
 fn fsm_starter() -> serde_json::Value {
     json!({
         "initial": "start",
@@ -264,10 +245,6 @@ pub struct PlayerSettings {
     /// Loop, play once, or stop at each marker.
     #[schemars(title = "Playback")]
     pub mode: Mode,
-    /// How fast `<key>:phase` keys advance.
-    #[schemars(range(min = 0.0, max = 20.0))]
-    #[schemars(title = "Phase speed")]
-    pub phase_speed: f32,
     /// Drag on the timeline to scrub.
     #[schemars(title = "Scrubbing")]
     pub scrub: bool,
@@ -298,7 +275,6 @@ impl Default for PlayerSettings {
             speed: 1.0,
             units_per_sec: None,
             mode: Mode::Loop,
-            phase_speed: 2.0,
             scrub: true,
             zoom: true,
             edit_markers: false,
@@ -485,7 +461,7 @@ fn demo() -> serde_json::Value {
     json!({
         "caption": "Move the lamp and turn it up.",
         "views": { "schema": lamp() },
-        "engine": { "phase_speed": 2.0, "initial": { "x": 0.5 } }
+        "engine": { "initial": { "x": 0.5 } }
     })
 }
 

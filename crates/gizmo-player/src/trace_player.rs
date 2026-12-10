@@ -9,14 +9,10 @@ use gizmo_timeline::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{advance_phase_keys, build_keyframe_state};
+use crate::build_keyframe_state;
 
 fn default_one() -> f32 {
     1.0
-}
-
-fn default_two() -> f32 {
-    2.0
 }
 
 fn default_true() -> bool {
@@ -34,8 +30,6 @@ struct TracePlayerConfig {
     units_per_sec: Option<f32>,
     #[serde(default)]
     mode: PlaybackMode,
-    #[serde(default = "default_two")]
-    phase_speed: f32,
     #[serde(default = "default_true")]
     scrub: bool,
     #[serde(default = "default_true")]
@@ -67,7 +61,6 @@ pub struct TracePlayerGizmo {
     channel_keys: BTreeMap<String, String>,
     base_units_per_sec: f32,
     play_speed: f32,
-    phase_speed: f32,
     scrub: bool,
     zoom: bool,
     edit_markers: bool,
@@ -77,7 +70,6 @@ pub struct TracePlayerGizmo {
     playhead: Playhead,
     schema: KeyframeView,
     timeline: TimelineView,
-    phases: BTreeMap<String, f32>,
     last_nav_json: Option<String>,
 }
 
@@ -94,7 +86,6 @@ impl TracePlayerGizmo {
             channel_keys: BTreeMap::new(),
             base_units_per_sec: 1.0,
             play_speed: 1.0,
-            phase_speed: 2.0,
             scrub: true,
             zoom: true,
             edit_markers: false,
@@ -103,7 +94,6 @@ impl TracePlayerGizmo {
             playhead: Playhead::new(0.0, 1.0, 1.0),
             schema: KeyframeView::new(),
             timeline: TimelineView::new(),
-            phases: BTreeMap::new(),
             last_nav_json: None,
         }
     }
@@ -143,7 +133,7 @@ impl TracePlayerGizmo {
     }
 
     fn schema_state(&self) -> State {
-        build_keyframe_state(&self.sampled_values(), &self.phases)
+        build_keyframe_state(&self.sampled_values())
     }
 
     fn build_capabilities(&self) -> GizmoCapabilities {
@@ -288,7 +278,6 @@ impl Gizmo for TracePlayerGizmo {
         let span = (t_max - t_min).max(1e-6);
         self.base_units_per_sec = cfg.units_per_sec.unwrap_or(span / 8.0).max(1e-6);
         self.play_speed = cfg.speed.clamp(0.0, 5.0);
-        self.phase_speed = cfg.phase_speed;
         self.scrub = cfg.scrub;
         self.zoom = cfg.zoom;
         self.edit_markers = cfg.edit_markers;
@@ -305,7 +294,6 @@ impl Gizmo for TracePlayerGizmo {
             Self::build_timeline_scene(&cfg.trace, self.scrub, self.zoom, self.edit_markers);
         self.timeline.set_scene(scene);
         self.trace = Some(cfg.trace);
-        self.phases.clear();
         self.last_nav_json = None;
         Ok(())
     }
@@ -341,7 +329,6 @@ impl Gizmo for TracePlayerGizmo {
             "reset" => {
                 self.playhead.reset();
                 self.timeline.reset_zoom();
-                self.phases.clear();
             }
             other => {
                 self.playhead.handle_action(other);
@@ -351,13 +338,6 @@ impl Gizmo for TracePlayerGizmo {
 
     fn step(&mut self, dt: f32) {
         self.playhead.step(dt);
-        if self.playhead.playing
-            && !self.playhead.scrubbing
-            && let Some(kf) = self.schema.keyframes()
-        {
-            let vals = self.sampled_values();
-            advance_phase_keys(kf, &vals, &mut self.phases, dt, self.phase_speed);
-        }
     }
 
     fn configure_view(&mut self, view_id: &str, config: &str) -> Result<Option<String>, String> {
@@ -440,29 +420,29 @@ mod tests {
     }"#;
 
     const SAMPLE_KF: &str = r#"{
-        "base": { "vin.opacity": 0.0, "flow.stroke-dashoffset": 0.0 },
+        "base": { "vin.opacity": 0.0, "flow-run.to": 0.0 },
         "keys": {
             "v(in)": [
                 { "name": "lo", "coord": 0.0, "values": { "vin.opacity": 0.0 } },
                 { "name": "hi", "coord": 1.0, "values": { "vin.opacity": 1.0 } }
             ],
-            "i(Mp:d):phase": [
-                { "name": "start", "coord": 0.0, "values": { "flow.stroke-dashoffset": 0.0 } },
-                { "name": "fwd",   "coord": 1.0, "values": { "flow.stroke-dashoffset": -10.0 } }
+            "i(Mp:d)": [
+                { "name": "zero", "coord": 0.0, "values": { "flow-run.to": 0.0 } },
+                { "name": "fwd",  "coord": 1.0, "values": { "flow-run.to": -20.0 } }
             ]
         }
     }"#;
 
     #[test]
-    fn plays_trace_drives_keyframes_and_integrates_phase() {
+    fn plays_trace_and_drives_keyframes() {
         let mut g = TracePlayerGizmo::new();
         g.load_config(SAMPLE_CFG).unwrap();
         g.configure_view("schema", SAMPLE_KF).unwrap();
 
-        g.step(0.25); // t = 2.5 ms -> v(in) = 0.25, phase = 0.5
+        g.step(0.25); // t = 2.5 ms -> v(in) = 0.25; i(Mp:d) = 1 sets the flow's speed
         let patch = g.poll_view("schema", false).unwrap();
-        assert!(patch.contains("\"vin.opacity\":0.25"));
-        assert!(patch.contains("\"flow.stroke-dashoffset\":-5.0"));
+        assert!(patch.contains("\"vin.opacity\":\"0.250\""));
+        assert!(patch.contains("\"flow-run.to\":\"-20.000\""), "{patch}");
 
         // Read-only timeline rejects drag/add/remove
         assert!(

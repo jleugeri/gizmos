@@ -22,6 +22,8 @@ pub enum Value {
     },
     /// Arbitrary numeric coordinate vector (e.g. SVG path numbers or RGB triples).
     Coords(Vec<f32>),
+    /// Text (a label, a dash pattern): not interpolated; it changes halfway between two stops.
+    Text(String),
 }
 
 impl Value {
@@ -67,6 +69,9 @@ impl Value {
             (Self::Coords(x), Self::Coords(y)) if x.len() == y.len() => Some(Self::Coords(
                 x.iter().zip(y.iter()).map(|(u, v)| mix(*u, *v)).collect(),
             )),
+            (Self::Text(_), _) | (_, Self::Text(_)) => {
+                Some(if t < 0.5 { a.clone() } else { b.clone() })
+            }
             _ => None,
         }
     }
@@ -86,6 +91,7 @@ impl Value {
                 py: 0.0,
             },
             Self::Coords(v) => Self::Coords(vec![0.0; v.len()]),
+            Self::Text(_) => Self::Text(String::new()),
         }
     }
 
@@ -141,6 +147,11 @@ impl Value {
                 }
                 true
             }
+            // Text does not blend: the last key that sets it wins.
+            (Self::Text(a), Self::Text(b)) => {
+                a.clone_from(b);
+                true
+            }
             _ => false,
         }
     }
@@ -179,6 +190,7 @@ impl Value {
                     *x *= inv_w;
                 }
             }
+            Self::Text(_) => {}
         }
     }
 
@@ -223,12 +235,14 @@ impl Value {
             (Self::Coords(a), Self::Coords(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() <= EPS)
             }
+            (Self::Text(a), Self::Text(b)) => a == b,
             _ => false,
         }
     }
 
     fn from_json(v: &JsonValue, base: Option<&Self>) -> Result<Self, String> {
         match v {
+            JsonValue::String(t) => Ok(Self::Text(t.clone())),
             JsonValue::Number(n) => Ok(Self::Scalar(
                 n.as_f64().ok_or("Expected finite number")? as f32
             )),
@@ -306,6 +320,7 @@ impl Value {
                 "py": py,
             }),
             Self::Coords(v) => serde_json::json!(v),
+            Self::Text(t) => serde_json::json!(t),
         }
     }
 }
@@ -390,6 +405,34 @@ impl Frame {
 
     /// Serialize all parameters currently marked dirty into a JSON object and clear their dirty flags.
     /// Returns `None` if no parameters are dirty.
+    /// Like [`Frame::flush_dirty_json`], with each value as the SVG attribute text it becomes
+    /// ([`format_attr`], with `format`'s template for that parameter). Overlay parameters
+    /// (`@…`) stay values.
+    pub fn flush_dirty_attrs(&mut self, format: &BTreeMap<String, String>) -> Option<String> {
+        let mut obj = Map::new();
+        for (k, slot) in &mut self.slots {
+            if slot.dirty {
+                let v = if k.starts_with('@') {
+                    slot.value.to_json()
+                } else {
+                    let attr = k.rsplit_once('.').map_or(k.as_str(), |(_, a)| a);
+                    JsonValue::String(format_attr(
+                        attr,
+                        &slot.value,
+                        format.get(k).map(String::as_str),
+                    ))
+                };
+                obj.insert(k.clone(), v);
+                slot.dirty = false;
+            }
+        }
+        if obj.is_empty() {
+            None
+        } else {
+            serde_json::to_string(&JsonValue::Object(obj)).ok()
+        }
+    }
+
     pub fn flush_dirty_json(&mut self) -> Option<String> {
         let mut obj = Map::new();
         for (k, slot) in &mut self.slots {
@@ -403,6 +446,94 @@ impl Frame {
         } else {
             serde_json::to_string(&JsonValue::Object(obj)).ok()
         }
+    }
+}
+
+/// A value as the text of SVG attribute `attr` (`text` for an element's text): colours as
+/// `rgba(…)` (for `fill`, `stroke`, `stop-color`), transforms as `translate/rotate/scale`, numbers
+/// with three decimals. A `template` replaces each `{}` with the next number (rounded; list
+/// elements with two decimals) and each `{:.N}` with it to `N` decimals.
+pub fn format_attr(attr: &str, v: &Value, template: Option<&str>) -> String {
+    let nums: Vec<f32> = match v {
+        Value::Scalar(x) => vec![*x],
+        Value::Vec2(a) => a.to_vec(),
+        Value::Color(a) => a.to_vec(),
+        Value::Coords(a) => a.clone(),
+        _ => Vec::new(),
+    };
+    match v {
+        Value::Text(t) => return t.clone(),
+        Value::Transform2D {
+            tx,
+            ty,
+            rot,
+            sx,
+            sy,
+            px,
+            py,
+        } if attr == "transform" => {
+            let mut parts = Vec::new();
+            if tx.abs() > 1e-4 || ty.abs() > 1e-4 {
+                parts.push(format!("translate({tx:.2},{ty:.2})"));
+            }
+            let pivot = px.abs() > 1e-4 || py.abs() > 1e-4;
+            if pivot {
+                parts.push(format!("translate({px:.2},{py:.2})"));
+            }
+            if rot.abs() > 1e-4 {
+                parts.push(format!("rotate({rot:.2})"));
+            }
+            if (sx - 1.0).abs() > 1e-4 || (sy - 1.0).abs() > 1e-4 {
+                parts.push(format!("scale({sx:.3},{sy:.3})"));
+            }
+            if pivot {
+                parts.push(format!("translate({:.2},{:.2})", -px, -py));
+            }
+            return parts.join(" ");
+        }
+        Value::Color(_) | Value::Coords(_)
+            if matches!(attr, "fill" | "stroke" | "stop-color")
+                && (nums.len() == 3 || nums.len() == 4) =>
+        {
+            let ch = |i: usize| (nums[i] * 255.0).round().clamp(0.0, 255.0) as u8;
+            let a = nums.get(3).copied().unwrap_or(1.0);
+            return format!("rgba({},{},{},{a})", ch(0), ch(1), ch(2));
+        }
+        _ => {}
+    }
+    if let Some(t) = template {
+        let mut out = String::new();
+        let mut rest = t;
+        let mut i = 0;
+        let list = nums.len() > 1;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let Some(close) = rest[open..].find('}') else {
+                break;
+            };
+            let spec = &rest[open + 1..open + close];
+            let x = nums.get(i).copied().unwrap_or(0.0);
+            i += 1;
+            match spec
+                .strip_prefix(":.")
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                Some(d) => out.push_str(&format!("{x:.d$}")),
+                None if list => out.push_str(&format!("{x:.2}")),
+                None => out.push_str(&format!("{}", x.round() as i64)),
+            }
+            rest = &rest[open + close + 1..];
+        }
+        out.push_str(rest);
+        return out;
+    }
+    match v {
+        Value::Scalar(x) => format!("{x:.3}"),
+        _ => nums
+            .iter()
+            .map(|x| format!("{x:.2}"))
+            .collect::<Vec<_>>()
+            .join(" "),
     }
 }
 
@@ -489,6 +620,8 @@ struct Stop {
 pub struct Key {
     pub name: String,
     stops: Vec<Stop>,
+    /// What it shows when its value is unknown or undriven (a floating net, `NaN`).
+    floating: Option<Frame>,
 }
 
 impl Key {
@@ -496,7 +629,15 @@ impl Key {
         Self {
             name: name.into(),
             stops: Vec::new(),
+            floating: None,
         }
+    }
+
+    /// What this key shows at a `NaN` coordinate (floating, unknown); without it, `NaN` sets
+    /// nothing (its parameters stay at `base`).
+    pub fn floating(mut self, frame: Frame) -> Self {
+        self.floating = Some(frame);
+        self
     }
 
     /// Add a sparse [`Frame`] stop along this key, keeping stops sorted by `coord`.
@@ -522,6 +663,9 @@ impl Key {
             return out;
         }
         let (a, b, t) = match query {
+            KeyQuery::At(coord) if coord.is_nan() => {
+                return self.floating.clone().unwrap_or_default();
+            }
             KeyQuery::At(coord) => {
                 if self.stops.len() == 1 || *coord <= self.stops[0].coord {
                     (&self.stops[0], &self.stops[0], 0.0)
@@ -585,6 +729,9 @@ struct RawKeyframes {
     keys: BTreeMap<String, Vec<RawStop>>,
     #[serde(default)]
     format: BTreeMap<String, String>,
+    /// Per key: what it shows when floating (`NaN`).
+    #[serde(default)]
+    floating: BTreeMap<String, BTreeMap<String, JsonValue>>,
 }
 
 /// Sparse orthogonal keyframe table evaluated in Rust for both SVG and WebGPU views.
@@ -616,6 +763,13 @@ impl Keyframes {
                     frame.insert(k.clone(), parsed);
                 }
                 key = key.stop(rs.name, rs.coord, frame);
+            }
+            if let Some(f) = raw.floating.get(&key.name) {
+                let mut frame = Frame::new();
+                for (k, v) in f {
+                    frame.insert(k.clone(), Value::from_json(v, base.get(k))?);
+                }
+                key = key.floating(frame);
             }
             keys.push(key);
         }
@@ -726,7 +880,7 @@ impl KeyframeView {
             self.frame.mark_all_dirty();
         }
         self.frame
-            .flush_dirty_json()
+            .flush_dirty_attrs(&kf.format)
             .map(|attrs| format!(r#"{{"attrs":{attrs}}}"#))
     }
 

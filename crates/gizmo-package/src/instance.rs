@@ -14,6 +14,8 @@ pub const DOCUMENT: &str = "instance.json";
 pub const GENERATED_DIR: &str = "generated";
 /// Provenance of the generated files, inside [`GENERATED_DIR`].
 pub const PROVENANCE: &str = "provenance.json";
+/// The instance as a page runs it (adapted blocks filled in), inside [`GENERATED_DIR`].
+pub const RESOLVED_INSTANCE: &str = "instance.json";
 
 /// One instance: the authored document and the assets it references.
 ///

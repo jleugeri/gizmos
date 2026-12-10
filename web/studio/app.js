@@ -13,6 +13,7 @@ import { buildTar, parseTar } from './tar.js';
 import { adaptedOf, escapeToken, getAt, relativeTo, routeIssues, setAt } from './doc.js';
 import { initialValue, schemaForm } from './forms.js';
 import { studioPackages, uploadedPackages, urlPackages } from './packages.js';
+import { openWorkspace, sendChanged, watchWorkspace } from './workspace.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
@@ -54,6 +55,9 @@ const S = {
 };
 
 let current = null; // the open editor: { block, form?, close() }
+// The project's instances when Studio is served on a folder (workspace.js): `{ root, version,
+// instances }`, every gizmo's; `S.instances` are those of `S.gizmo`. Null in a browser session.
+let WS = null;
 const blobUrls = [];
 
 function status(msg, err = false) {
@@ -331,7 +335,7 @@ async function renderPreview(pane) {
   try {
     await definePackageInstance(fig, {
       module: sourceOf(idOf(i.doc), versionOf(i.doc)).key,
-      doc: i.doc,
+      doc: JSON.parse(dec.decode(files.get('instance.json'))),
       assets: i.assets,
       file: async (p) => {
         if (!files.has(p)) throw new Error(`the package generated no ${p}`);
@@ -701,6 +705,11 @@ function sessionFor(p) {
       wasm: e.wasm,
       // The instance's actions and generated files, as of the last update.
       context: () => ({ interface: S.iface, generated: S.generated }),
+      // The package's drawing `name` of `value` (SVG): the same Rust its views draw with.
+      draw: (name, value) => {
+        const d = inst().doc;
+        return sourceOf(idOf(d), versionOf(d)).draw(idOf(d), name, value);
+      },
       show: (view, on) => {
         shown.set(`panel:${p.editor}:${view}:${p.block}`, !!on);
         showSidePanels();
@@ -909,6 +918,7 @@ function instanceChip(x, n) {
   const del = h('span', { class: 'ps-chip-x', title: 'Remove this instance' }, '×');
   del.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (WS) return status(`${x.slug} is a folder in ${WS.root}/instances: remove it there.`, true);
     if (!confirm(`Remove “${x.slug}”?`)) return;
     S.instances.splice(S.active, 1);
     S.active = Math.max(0, S.active - 1);
@@ -916,6 +926,7 @@ function instanceChip(x, n) {
   });
   chip.append(del);
   chip.addEventListener('dblclick', () => {
+    if (WS) return status(`${x.slug} is a folder in ${WS.root}/instances: rename it there.`, true);
     const input = h('input', { class: 'ps-chip-edit', value: x.slug, size: Math.max(6, x.slug.length) });
     const done = (keep) => {
       const s = input.value.trim();
@@ -1005,11 +1016,18 @@ async function openGizmo(id, add = []) {
     if (S.gizmo) await saveNow();
     closeEditor();
     closeSessions();
-    const rec = await idb('readonly', (st) => st.get(`gizmo:${id}`)).catch(() => null);
     S.gizmo = id;
-    S.instances = (rec?.instances || []).map(fromSaved);
-    S.active = rec?.active || 0;
-    S.tab = rec?.tab || PREVIEW;
+    if (WS) {
+      S.instances = WS.instances.filter((x) => idOf(x.doc) === id);
+      const first = new URLSearchParams(location.search).get('instance');
+      S.active = Math.max(0, S.instances.findIndex((x) => x.slug === first));
+      S.tab = PREVIEW;
+    } else {
+      const rec = await idb('readonly', (st) => st.get(`gizmo:${id}`)).catch(() => null);
+      S.instances = (rec?.instances || []).map(fromSaved);
+      S.active = rec?.active || 0;
+      S.tab = rec?.tab || PREVIEW;
+    }
   }
   for (const x of add) S.instances.push({ ...x, slug: uniqueSlug(x.slug) });
   if (add.length) {
@@ -1130,10 +1148,10 @@ $('btnAddUrl').addEventListener('click', async () => {
 // --- import / export ---------------------------------------------------------------------------
 
 /** The module a bundle ships for `src`'s packages: Studio's own packages go out without their
- * editors (`exportUrl`, from the Studio's build); others as they were loaded. */
-async function moduleFiles(src) {
+ * editors, one module per gizmo (`exportUrl`, from the Studio's build); others as they were loaded. */
+async function moduleFiles(src, id) {
   if (src.origin === 'upload') return [src.files.js, src.files.wasm];
-  const jsUrl = src.exportUrl || src.key;
+  const jsUrl = src.exportUrl ? src.exportUrl(id) : src.key;
   const wasmUrl = jsUrl.replace(/\.js$/, '_bg.wasm');
   const [js, wasm] = await Promise.all([jsUrl, wasmUrl].map(async (u) => {
     const r = await fetch(u);
@@ -1163,7 +1181,7 @@ async function exportTar() {
     if (g?.ok) for (const [p, b] of g.ok) entries.push({ name: `${dir}/generated/${p}`, data: b });
     else skipped.push(x.slug);
   }
-  const files = await moduleFiles(src);
+  const files = await moduleFiles(src, id);
   const name = files[0].name.replace(/\.js$/, '');
   for (const f of files) entries.push({ name: `modules/${name}/${f.name}`, data: f.data });
   const js = `../../modules/${name}/${files[0].name}`;
@@ -1279,10 +1297,36 @@ function saveNow() {
   clearTimeout(saveTimer);
   const current = { version: 2, gizmo: S.gizmo, urls: S.urls, uploads: S.uploads };
   const mine = { instances: S.instances.map(toSaved), active: S.active, tab: S.tab };
+  if (WS) {
+    for (const x of S.instances) if (!WS.instances.includes(x)) WS.instances.push(x);
+    sendChanged(S.instances).catch((e) => status(`Not saved to ${WS.root}: ${e.message || e}`, true));
+  }
   return idb('readwrite', (st) => {
     st.put(current, DB.key);
-    if (S.gizmo) st.put(mine, `gizmo:${S.gizmo}`);
+    if (S.gizmo && !WS) st.put(mine, `gizmo:${S.gizmo}`);
   });
+}
+
+/** Instances changed outside the page (an agent's tools, `gizmo mcp`): take them in. */
+async function fromElsewhere(list) {
+  let shown = false;
+  for (const x of list) {
+    const have = WS.instances.find((y) => y.slug === x.slug);
+    if (have) Object.assign(have, x);
+    else {
+      WS.instances.push(x);
+      if (idOf(x.doc) === S.gizmo) S.instances.push(x);
+    }
+    shown ||= (have || x) === inst();
+  }
+  renderInstanceBar();
+  if (shown) {
+    closeEditor();
+    closeSessions();
+    renderSide();
+    await update();
+    openTab(S.tab);
+  }
 }
 
 /** The saved session's packages; returns the gizmo it was working on. */
@@ -1311,6 +1355,14 @@ async function start() {
   // and opens its gizmo.
   const pkgParam = new URLSearchParams(location.search).get('package');
   let open = await restore();
+  WS = await openWorkspace();
+  if (WS) {
+    const first = new URLSearchParams(location.search).get('instance');
+    const x = WS.instances.find((y) => y.slug === first) || WS.instances[0];
+    if (x) open = idOf(x.doc);
+    status(`On the instances in ${WS.root}`);
+    watchWorkspace(WS, () => WS.instances, (list) => fromElsewhere(list).catch((e) => status(String(e), true)));
+  }
   if (pkgParam) {
     const src = await addSource(() => urlPackages(pkgParam), pkgParam);
     if (src) {

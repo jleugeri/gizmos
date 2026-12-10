@@ -34,10 +34,10 @@ function keyframeViews(generated) {
 
 /**
  * `value` is the block, `onChange(value)` gets every edit, `context()` returns `{ interface,
- * generated }` (the instance's actions; its generated files), `show(view, visible)` hides or shows
- * a view's panel.
+ * generated }` (the instance's actions; its generated files), `draw(name, value)` the package's
+ * drawing (SVG; the graph), `show(view, visible)` hides or shows a view's panel.
  */
-export async function open({ value, onChange, context, show = () => {} }) {
+export async function open({ value, onChange, context, draw: packageDraw, show = () => {} }) {
   style();
   const mounted = new Map(); // view id → element
   const inst = { configText: JSON.stringify(value ?? {}, null, 2), views: [] };
@@ -71,6 +71,7 @@ export async function open({ value, onChange, context, show = () => {} }) {
 
   const ctx = {
     inst,
+    draw: packageDraw,
     get caps() {
       return caps;
     },

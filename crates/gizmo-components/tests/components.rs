@@ -224,3 +224,80 @@ fn svg_from_an_asset() {
         SVG.as_bytes()
     );
 }
+
+#[test]
+fn a_drawing_s_frame_mixes_its_keys_like_the_engine() {
+    use gizmo_package::GizmoPackage;
+    let kf = serde_json::json!({
+        "base": { "lamp.opacity": 0.0, "lamp.fill": [0.0, 0.0, 0.0, 1.0] },
+        "keys": { "on": [
+            { "name": "off", "coord": 0.0, "values": { "lamp.opacity": 0.0, "lamp.fill": [0.0, 0.0, 0.0, 1.0] } },
+            { "name": "on", "coord": 1.0, "values": { "lamp.opacity": 1.0, "lamp.fill": [1.0, 0.5, 0.0, 1.0] } }
+        ] }
+    });
+    let v: serde_json::Value = serde_json::from_str(
+        &gizmo_components::frame_at(&serde_json::json!({ "keyframes": kf, "at": { "on": 0.5 } }))
+            .unwrap(),
+    )
+    .unwrap();
+    // Values come as the attribute text the page writes.
+    assert_eq!(v["lamp.opacity"], "0.500");
+    assert_eq!(v["lamp.fill"], "rgba(128,64,0,1)");
+    // A package with an SVG view offers it as its drawing `frame`.
+    let p = gizmo_package::Package::new("t", "T", "1")
+        .component(gizmo_components::SvgView::new("schema"));
+    assert!(
+        p.draw("frame", &serde_json::json!({ "keyframes": kf, "at": {} }))
+            .unwrap()
+            .unwrap()
+            .contains("lamp.opacity")
+    );
+}
+
+#[test]
+fn a_frame_renders_into_the_svg() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><circle id="lamp" r="3" opacity="0"/><text id="v">0</text></svg>"#;
+    let kf = serde_json::json!({ "base": {}, "keys": { "on": [
+        { "name": "off", "coord": 0.0, "values": { "lamp.opacity": 0.0, "lamp.fill": [0.0, 0.0, 0.0, 1.0], "v.text": 0.0 } },
+        { "name": "on", "coord": 2.0, "values": { "lamp.opacity": 1.0, "lamp.fill": [1.0, 0.0, 0.0, 1.0], "v.text": 2.0 } }
+    ] } });
+    let out = gizmo_components::render_frame(svg, &kf, &serde_json::json!({ "on": 1.0 })).unwrap();
+    assert!(out.contains(r#"opacity="0.500""#), "{out}");
+    assert!(out.contains("rgba(128,0,0,1)"), "{out}");
+    assert!(out.contains(">1.000</text>"), "{out}");
+}
+
+#[test]
+fn a_floating_key_shows_what_its_drawing_says() {
+    let kf = serde_json::json!({
+        "base": { "w.stroke-dasharray": "none", "lbl.text": 0.0 },
+        "keys": { "v(a)": [
+            { "name": "low", "coord": 0.0, "values": { "w.stroke": [0.0, 0.0, 1.0, 1.0], "lbl.text": 0.0 } },
+            { "name": "high", "coord": 1.8, "values": { "w.stroke": [1.0, 0.0, 0.0, 1.0], "lbl.text": 1.8 } }
+        ] },
+        "floating": { "v(a)": { "w.stroke": [0.5, 0.5, 0.5, 1.0], "w.stroke-dasharray": "5 4", "lbl.text": "Z" } },
+        "format": { "lbl.text": "{:.2}" }
+    });
+    let at = |v: serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(
+            &gizmo_components::frame_at(
+                &serde_json::json!({ "keyframes": kf, "at": { "v(a)": v } }),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let z = at(serde_json::json!("Z"));
+    assert_eq!(
+        (z["w.stroke-dasharray"].as_str(), z["lbl.text"].as_str()),
+        (Some("5 4"), Some("Z")),
+        "{z}"
+    );
+    let hi = at(serde_json::json!(1.8));
+    assert_eq!(
+        (hi["w.stroke-dasharray"].as_str(), hi["lbl.text"].as_str()),
+        (Some("none"), Some("1.80")),
+        "{hi}"
+    );
+    assert_eq!(at(serde_json::Value::Null)["lbl.text"], "Z");
+}

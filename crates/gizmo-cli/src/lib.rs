@@ -13,10 +13,12 @@
 
 mod cli;
 mod dev;
+mod mcp;
 mod packages;
 mod studio;
 mod tarball;
 mod validate;
+mod workspace;
 
 use std::process::ExitCode;
 

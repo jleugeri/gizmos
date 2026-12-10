@@ -18,8 +18,9 @@ form built from the block's schema. A block that can be generated from another o
 
 ## 1. Animated schematic with sliders (`keyframe-inspector`)
 
-Sliders for every key of a drawing's keyframes (voltages, currents, activations), with automatic
-`*:phase` dash animation.
+Sliders for every key of a drawing's keyframes (voltages, currents, activations). Animation that
+runs by itself, like a current's flowing dashes, is the drawing's own (an SVG `<animate>`); a key
+only steers it (the current sets the dashes' speed and direction).
 
 1. Make the drawing:
    - **schem** (cmos-gizmos): draw the circuit in the **Schematic** tab (schem's editor, loaded

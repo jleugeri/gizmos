@@ -4,6 +4,34 @@
 
 Cuts before version 1: one way to do each thing.
 
+- **Smaller exports:** a page runs `generated/instance.json` (adapted blocks filled in, written by
+  `generate`), so its module needs no adaptor; `export!(packages, runtime)` exports only what a
+  page runs; Studio exports each gizmo with its own module (0.4–0.6 MB instead of 1.3 MB).
+  `package_views(id)` gives a package's views; the page runtime uses it instead of the manifests.
+- **One keyframe evaluator:** gizmo-keyframes also formats values (patches and `frame_at` carry
+  attribute text; `gizmo-host.js` and the keyed-SVG editor only set it), has text values and
+  floating keys (`NaN`, a `floating` table in the keyframes); `render_frame` and schem's
+  `render_schematic` use it, and schem's editor in Studio gets its frames from the package.
+- **Motion belongs to the drawing:** engines no longer integrate `<key>:phase` keys over time
+  (`advance_phase_keys` and the players' `phase_speed` setting are gone). A schematic's current
+  flow is an SVG `<animate>` on the dashes; the current sets its speed and direction
+  (`probe-…-flow-run.to`), so frames are only computed when a value changes.
+- **Studio on a folder, and agents:** `gizmo studio <project>` works on a project's instance
+  folders (saved on every edit, changes from elsewhere shown live); `gizmo mcp <project>` is an
+  MCP server on them (instances, blocks, validate, render, undo, `open_studio`) with every
+  package's tools (`Component::tools`, `gizmo_package::Tool`); gizmo-components `render_frame`
+  draws a frame without a page. schem-cli's editor server, standalone editor page and MCP server
+  are gone (`gizmo mcp` with schem-gizmo's tools replaces them); notes in schem's editor are
+  edits of the schematic, which an agent reads with `get_notes`.
+- **Circuits in volts:** a drawing from a schematic keys its probes in volts and amperes, with a
+  `quantities` table (unit, range, label) in its keyframes; the state machine's Set rows name
+  them with their unit and range.
+- **Drawings by the package:** `Package::drawing(name, f)`, `Component::drawings()` and
+  `package_draw(id, name, value)`; Studio gives editors `draw(name, value)`. The state graph is
+  drawn by gizmo-player (`fsm_graph`), no longer by the editor's `fsm-graph.js`; the keyed-SVG
+  editor evaluates keyframes through `SvgView`'s drawing `frame` (gizmo-components `frame_at`,
+  gizmo-keyframes), no longer its own `keyAt`.
+
 ### Breaking
 
 - **State machines change things only through a state's `set`.** Gone: state `values`,
@@ -11,6 +39,8 @@ Cuts before version 1: one way to do each thing.
   string forms of `set` (`"n + 1"`, `"+= 1"`, bare numbers: write `{ "op", "value" }`), and guards'
   `var2` (use `value` with a variable name). Configs with any of them are refused. A transition
   without `to` enters its state again, so its `set` runs again. `KeyframeStepperGizmo` is gone.
+- **No `:phase` keys:** drawings with a `<key>:phase` key (dash offset integrated by the engine)
+  need an `<animate>` instead, steered by the key itself. The players' `phase_speed` setting is gone.
 - **`circuit-fsm` is gone** (cmos-gizmos): any gizmo in gizmo-studio can take its drawing from a
   schematic, which is the same thing. schem-gizmo's feature `packages` went with it.
 - **CLI:** `init` (and the `examples` feature), `inspect`, `eval`, `render-svg` and

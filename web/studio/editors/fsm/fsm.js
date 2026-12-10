@@ -5,7 +5,6 @@
 
 import { el, field, parseConfig, writeConfig, tableEditor } from '../ui.js';
 import { parseGuard, formatGuard, guardVars } from './fsm-syntax.js';
-import { stateGraphSvg } from './fsm-graph.js';
 
 const STARTER = {
   initial: 'idle',
@@ -134,11 +133,24 @@ function keyframeSource(inst) {
 
 const keysOf = (text) => {
   try {
-    return Object.keys(JSON.parse(text).keys || {}).filter((k) => !k.endsWith(':phase'));
+    return Object.keys(JSON.parse(text).keys || {});
   } catch {
     return [];
   }
 };
+
+/** What the drawing says its keys are (`quantities`: unit, range, label; a schematic's probes). */
+function pictureQuantities(inst) {
+  const src = keyframeSource(inst);
+  try {
+    return (src?.text && JSON.parse(src.text).quantities) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** A key's name in the Set table: `V_{x} · v(x) (V)` for a quantity, else the key. */
+const keyLabel = (k, q) => (q ? `${q.label && q.label !== k ? `${q.label} · ` : ''}${k} (${q.unit})` : k);
 
 /** Keys now if known; otherwise null and `onLoad` runs once they are. */
 function pictureKeys(inst, onLoad) {
@@ -286,8 +298,22 @@ function graphView(container, ctx) {
   const cfg = machineOf(container, ctx);
   if (!cfg) return container.append(startButtons(ctx));
   const stateIds = Object.keys(cfg.states);
-  const graph = stateGraphSvg(cfg, { onPick: (id) => ctx.select(id) });
-  if (ctx.selected) graph.setLive(ctx.selected);
+  // Drawn by the package (gizmo-player's fsm_graph, the drawing pages use too); a state is a
+  // `[data-state]` group: click to select it.
+  const box = el('div', { class: 'studio-fsm-graph' });
+  try {
+    box.innerHTML = ctx.draw('graph', cfg);
+    const svg = box.querySelector('svg');
+    svg.classList.add('studio-fsm-svg');
+    svg.setAttribute('width', '100%');
+    svg.style.maxHeight = `${Math.max(svg.viewBox.baseVal.height, 140)}px`;
+    for (const g of svg.querySelectorAll('[data-state]')) {
+      g.classList.toggle('live', g.dataset.state === ctx.selected);
+      g.addEventListener('click', () => ctx.select(g.dataset.state));
+    }
+  } catch (e) {
+    box.textContent = `The graph cannot be drawn: ${e.message || e}`;
+  }
   const add = el('button', { type: 'button' }, '+ State');
   add.addEventListener('click', () => {
     let n = stateIds.length + 1;
@@ -297,7 +323,7 @@ function graphView(container, ctx) {
     writeConfig(ctx, cfg);
   });
   container.append(
-    el('div', { class: 'studio-fsm-graph' }, [graph.svg]),
+    box,
     el('div', { class: 'studio-btn-row' }, [add, el('span', { class: 'studio-hint' }, 'Click a state to edit it.')])
   );
 }
@@ -375,10 +401,11 @@ function stateView(container, ctx) {
   const varNames = Object.keys(cfg.vars || {});
   const stateIds = Object.keys(cfg.states);
   const keys = pictureKeys(ctx.inst, () => ctx.render()) || [];
+  const quantities = pictureQuantities(ctx.inst);
   const toOpts = [['', '(stay)'], ...stateIds.map((s) => [s, cfg.states[s].label || s])];
   const events = eventOptions(ctx, cfg);
   const targetOpts = (extra) => {
-    const names = [...varNames.map((n) => [n, `${n} (variable)`]), ...keys.map((k) => [k, k])];
+    const names = [...varNames.map((n) => [n, `${n} (variable)`]), ...keys.map((k) => [k, keyLabel(k, quantities[k])])];
     for (const t of extra) if (t && !names.some(([n]) => n === t)) names.push([t, t]);
     return names;
   };
@@ -441,7 +468,12 @@ function stateView(container, ctx) {
               r.operand = v.trim();
               changed();
             },
-            { list: 'fsmVarNames', title: 'A number or a variable' }
+            (() => {
+              const q = quantities[r.target];
+              if (!q) return { list: 'fsmVarNames', title: 'A number or a variable' };
+              const [lo, hi] = q.range || [];
+              return { list: 'fsmVarNames', placeholder: `${lo} … ${hi} ${q.unit}`, title: `In ${q.unit}: its drawing spans ${lo} to ${hi} ${q.unit} (a number or a variable)` };
+            })()
           ),
       },
     ],
