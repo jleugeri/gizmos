@@ -56,7 +56,17 @@ update together with any smoke-test change, or CI runs new checks against old co
 
 ## 3. Before 1.0 (packages.md steps 23–31), in this order
 
-1. **Acceptance again (step 23, M):** step 15's three figures and a DPC one made in the hosted
+1. **Acceptance again (step 23, M) — the last step before 1.0.** Checked 2026-12-11: the hosted
+   Studio (leugering.science/gizmo-studio) loads the latest build. To do, in the hosted Studio,
+   from scratch, noting anything awkward under Findings:
+   - [ ] `inverter`: a drawing generated from a schematic (Direct input from a schematic).
+   - [ ] `inverter-walkthrough`: a state machine stepping through that drawing.
+   - [ ] `inverter-trace`: a trace player replaying the ngspice run
+     (`cerebellum_hardware/sim/inverter_tb.cir`, its output imported).
+   - [ ] a DPC figure: a trace player from a DPC network.
+   - [ ] Download the .tar and open it as a page.
+   (Needs the `schem` tools if an agent does it; that server did not start on 2026-12-11.)
+   Was: step 15's three figures and a DPC one made in the hosted
    Studio from scratch; what's awkward goes to Findings.
 2. **Re-publish the blog's DPC figures: done 2026-12-11** (blog commit 258abce, gizmos 0.10.0).
    Was: the instances are current;
