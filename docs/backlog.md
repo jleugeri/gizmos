@@ -58,7 +58,8 @@ update together with any smoke-test change, or CI runs new checks against old co
 
 1. **Acceptance again (step 23, M):** step 15's three figures and a DPC one made in the hosted
    Studio from scratch; what's awkward goes to Findings.
-2. **Re-publish the blog's DPC figures (S; ask first, public site):** the instances are current;
+2. **Re-publish the blog's DPC figures: done 2026-12-11** (blog commit 258abce, gizmos 0.10.0).
+   Was: the instances are current;
    run `dpc-gizmos/scripts/publish-blog.sh`, check locally, commit to the blog.
 3. **State-machine editor, improved (step 26, M):** from Findings. Done on `dev`: keys show their base
    value; the controls bar lights the Controls box.
