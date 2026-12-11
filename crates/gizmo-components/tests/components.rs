@@ -301,3 +301,14 @@ fn a_floating_key_shows_what_its_drawing_says() {
     );
     assert_eq!(at(serde_json::Value::Null)["lbl.text"], "Z");
 }
+
+#[test]
+fn the_components_types_are_listed_as_core() {
+    for t in [
+        gizmo_components::asset::ASSET,
+        gizmo_components::svg::KEYED_SVG,
+        gizmo_components::controls::CONTROLS,
+    ] {
+        assert!(gizmo_package::types::is_core_type(t), "{t} is not in CORE_TYPES");
+    }
+}

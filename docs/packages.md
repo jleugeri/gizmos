@@ -781,13 +781,11 @@ generators, gizmos with several views, the keyframe editor) are planned in
 
 ## Open questions
 
-- **Type registry**: where core and domain type names are listed, and how version ranges match.
-- **Bindings**: whether every package declares them in the manifest, or components infer them
-  from `interface`.
-- **Editors from uploaded and URL packages**: Studio imports a URL package's editors from
-  `../editors/<id>/` next to its module, so its published folder needs them there; an uploaded
-  `.tar` brings none yet. An editor is code running in Studio's page: whether Studio asks before
-  importing one from a new origin.
+- **Type registry, bindings, editors from other origins: decided 2026-12-11** (see
+  [backlog.md](backlog.md), step 3.5): core types listed in gizmo-package, domain types owned by
+  their package (namespace = prefix), major-only versions; bindings inferred from `interface`
+  unless a manifest overrides; editors only from Studio's origin or an origin the user allowed
+  once, uploaded `.tar` editors after 1.0 (step 28).
 - **Overlay** for editing adapted blocks (after version 1).
 - **Runtime module size**: whether one feature flag is enough to keep adaptors and validation out
   of published modules.

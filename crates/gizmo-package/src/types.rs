@@ -32,6 +32,23 @@ impl TypeRef {
 /// The type of plain form blocks (their JSON Schema is the whole description).
 pub const FORM: &str = "gizmo/form@1";
 
+/// Every core type (`gizmo/…`), with what a block of it holds. Domain types are not listed here:
+/// each belongs to the package crate that defines it, whose namespace is the prefix
+/// (`player/fsm@1`, `dpc/network@1`). Only the major version is part of a name; a reader takes
+/// the same major, and a new major is a new type.
+pub const CORE_TYPES: &[(&str, &str)] = &[
+    ("gizmo/asset@1", "a file (an uploaded or generated asset), by path"),
+    ("gizmo/caption@1", "a figure's caption (TeX)"),
+    ("gizmo/controls@1", "which controls a figure's bar shows, and in what order"),
+    (FORM, "a plain form: the block's JSON Schema is the whole description"),
+    ("gizmo/keyed-svg@1", "an SVG drawing with keyframes (its keys)"),
+];
+
+/// Whether `name` is a core type.
+pub fn is_core_type(name: &str) -> bool {
+    CORE_TYPES.iter().any(|(n, _)| *n == name)
+}
+
 impl FromStr for TypeRef {
     type Err = String;
 
@@ -97,6 +114,19 @@ mod tests {
             "/n@1",
         ] {
             assert!(s.parse::<TypeRef>().is_err(), "{s}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod core_type_tests {
+    use super::*;
+
+    #[test]
+    fn core_types_parse_and_are_core() {
+        for (n, _) in CORE_TYPES {
+            let t: TypeRef = n.parse().unwrap();
+            assert!(t.name.starts_with("gizmo/"), "{n}");
         }
     }
 }
