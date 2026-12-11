@@ -157,3 +157,7 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 
 /* The tab behind the preview view under the pointer. */
 .ps-tabs button.ps-tab-hint { border-color: var(--ps-acc); box-shadow: inset 0 -2px 0 var(--ps-acc); }
+
+/* The Trace tab's read-only timeline. */
+.ps-trace-lanes { padding: 6px 10px; border-bottom: 1px solid var(--ps-bd); max-height: 40vh; overflow: auto; }
+.ps-trace-svg { display: block; width: 100%; height: auto; }

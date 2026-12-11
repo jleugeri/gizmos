@@ -497,7 +497,60 @@ function blockMenu(block, main, chosen) {
 function setBlock(at, value) {
   const i = inst();
   i.doc = setAt(i.doc, at, value);
+  if (at === '/trace') refreshTraceLanes(value);
   changed();
+}
+
+// ---------------------------------------------------------------------------
+// The Trace tab's timeline: the held trace as lanes (read-only), above its JSON.
+// ---------------------------------------------------------------------------
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgOf = (tag, attrs = {}) => {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  return e;
+};
+const rgba = (c) => (Array.isArray(c) ? `rgba(${c.slice(0, 3).map((x) => Math.round(x * 255)).join(',')},${c[3] ?? 1})` : '#2563eb');
+
+/** Lanes for trace `t` (one per channel): samples as a line, events as ticks, intervals as
+ * bars. Returns an svg, or a note when `t` is not a trace. */
+function traceLanesSvg(t) {
+  if (!t || typeof t !== 'object' || !Array.isArray(t.channels)) return h('div', { class: 'ps-note' }, 'Not a trace yet: no timeline to show.');
+  const W = 600, LH = 28, X0 = 110, X1 = W - 8;
+  const t0 = Number(t.t_min ?? 0), t1 = Number(t.t_max ?? 1);
+  const x = (v) => X0 + ((v - t0) / Math.max(1e-9, t1 - t0)) * (X1 - X0);
+  const H = Math.max(1, t.channels.length) * LH + 16;
+  const svg = svgOf('svg', { viewBox: `0 0 ${W} ${H}`, class: 'ps-trace-svg', role: 'img', 'aria-label': 'The trace (read-only)' });
+  t.channels.forEach((c, k) => {
+    const y0 = 4 + k * LH, y1 = y0 + LH - 6;
+    const lane = svgOf('g', { 'data-lane': c.id ?? k });
+    lane.append(svgOf('rect', { x: X0, y: y0, width: X1 - X0, height: LH - 6, fill: 'none', stroke: 'currentColor', 'stroke-opacity': 0.15 }));
+    const label = svgOf('text', { x: 4, y: y0 + LH / 2, 'font-size': 11, fill: 'currentColor' });
+    label.textContent = c.label || c.id || `channel ${k + 1}`;
+    lane.append(label);
+    const col = rgba(c.color);
+    if (c.kind === 'intervals') {
+      for (const [a, b] of c.spans || []) lane.append(svgOf('rect', { x: x(a), y: y0 + 3, width: Math.max(1, x(b) - x(a)), height: LH - 12, fill: col, 'fill-opacity': 0.6 }));
+    } else if (c.kind === 'events') {
+      for (const e of c.events || []) lane.append(svgOf('line', { x1: x(e), x2: x(e), y1: y0 + 2, y2: y1 - 2, stroke: col, 'stroke-width': 2 }));
+    } else if (Array.isArray(c.samples) && Array.isArray(t.times) && c.samples.length) {
+      const [lo, hi] = c.y_range || [Math.min(...c.samples), Math.max(...c.samples)];
+      const y = (v) => y1 - 2 - ((v - lo) / Math.max(1e-9, hi - lo)) * (y1 - y0 - 4);
+      const pts = c.samples.map((v, j) => `${x(t.times[j] ?? t0).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+      lane.append(svgOf('polyline', { points: pts, fill: 'none', stroke: col, 'stroke-width': 1.5 }));
+    }
+    svg.append(lane);
+  });
+  const axis = svgOf('text', { x: X0, y: H - 2, 'font-size': 10, fill: 'currentColor', 'fill-opacity': 0.6 });
+  axis.textContent = `${t0} … ${t1} ${t.time_unit || 's'}`;
+  svg.append(axis);
+  return svg;
+}
+
+function refreshTraceLanes(value) {
+  const box = document.querySelector('.ps-trace-lanes');
+  if (box) box.replaceChildren(traceLanesSvg(value));
 }
 
 /** The source `block` belongs to: what generates it, else a set source that can (it was made
@@ -659,6 +712,10 @@ function openBlock(container, block, { main }) {
   if (boxHead && !boxHead.querySelector('.ps-info-wrap')) boxHead.append(head.querySelector('.ps-info-wrap'));
   const ed = { block, close() {} };
   const adapted = adaptedOf(value);
+  // A held trace shows as lanes above its JSON (read-only; the trace editor starts here).
+  if (main && block.at === '/trace' && !adapted && value != null) {
+    container.insertBefore(h('div', { class: 'ps-trace-lanes', title: 'The trace as the timeline will show it (read-only)' }, traceLanesSvg(value)), body);
+  }
   if (adapted) {
     body.append(h('div', { class: 'ps-note' },
       `Generated from ${blockLabel(adapted.from)}: edit that instead, or pick “Edit a copy” in the menu above.`));

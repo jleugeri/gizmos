@@ -113,6 +113,7 @@ check is done too (timeline marks carry `data-mark`; smoke test 25/25).
   Plan: each preview view's panel gets `data-block` (its block: drawing `/views/schema`,
   timeline `/trace`, graph `/engine`); on pointerenter the matching tab gets a class
   (`ps-tab-hint`), removed on leave. Smoke check: hover the drawing, the Drawing tab lights.
+- Done 2026-12-11 (unreleased): both section D items below; smoke test 27/27.
 - Trace tab timeline plan: in `openBlock` (web/studio/app.js), for `/trace` mount a trace player
   with only its timeline view above the JSON (no drag/scrub/pan, no controls bar), redrawn on
   every JSON change; a trace that doesn't parse shows its problem instead. Smoke check: add a
