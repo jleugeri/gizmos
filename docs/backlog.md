@@ -1,10 +1,12 @@
 # Backlog and path forward (after 0.10.0, 2026-12-11)
 
+The one plan: what's next, the way to 1.0, and the reworks after it.
+
 Released and deployed: gizmos **v0.10.0** (tagged), dpc-gizmos and gizmo-studio pinned to it.
 Pushed since the tag (unreleased, CHANGELOG "Unreleased", deployed in the hosted Studio): the
 Trace tab's read-only lanes and the preview → tab highlight. The numbered pre-1.0 steps are in
-[packages.md](packages.md) (steps 23–31); the big redesigns after 1.0 are in
-[after-1.0.md](after-1.0.md).
+[packages.md](packages.md) (steps 23–31); the big redesigns after 1.0 are in section 4 below
+(formerly after-1.0.md).
 
 Sizes: S (under an hour), M (a few hours), L (a day or more).
 
@@ -62,21 +64,89 @@ update together with any smoke-test change, or CI runs new checks against old co
    highlight for the controls bar; keys could show their base value instead of "base".
 4. **Trace tab lanes → the real timeline (M):** draw the lanes with gizmo-host's timeline
    renderer (read-only) instead of Studio's own drawing, so they look like the preview. First
-   step of the trace editor (after-1.0.md §1, step 27).
+   step of the trace editor (section 4.1, step 27).
 5. **Open decisions** (packages.md "Later"): type registry, bindings in the manifest, editors
    from uploaded/URL packages. Decide and write down; build only what 1.0 needs.
 
 Then: **1.0**.
 
-## 4. After 1.0: the reworks (after-1.0.md)
+## 4. After 1.0: the reworks
 
-Each is L and gets a design note first, agreed before building:
+Four pieces of Studio are good enough for 1.0 but are each due a redesign once 1.0 is out. Each
+one is bigger than a fix: it changes how a block is edited or what a package declares. They are
+listed here so that nothing done before 1.0 works against them. The smaller items are in
+[packages.md](packages.md), under "Later".
 
-1. **The trace editor** (§1): channels, markers and pauses edited on the Trace tab's timeline
-   (from 3.4).
-2. **The network editor, split into two generators** (§2; dpc-gizmos).
-3. **A gizmo with several views** (§3): which view an editor changes, beyond the tab highlight.
-4. **The keyframe editor** (§4; packages.md step 24): each key a slider with stops.
+### 1. The trace editor
+
+**Now (0.9):** a trace (`player/trace@1`) is edited in one of three ways:
+
+- generated: from a network or a simulator's output file, edited there;
+- by dragging, in the page: the player's Playback › Channels says, per channel, whether readers
+  may drag an edge, a pulse or the whole channel, and how it looks (bars, arrows, a line at 0);
+- held by hand: as JSON, in the Trace tab.
+
+A channel is a signal (analog, digital) or holds times (events, or on/off intervals).
+
+**Wanted:** a real editor for the Trace tab, drawn like the timeline the reader sees:
+
+- channels as lanes: add, remove, reorder, rename, recolor;
+- events and intervals added, dragged and deleted by hand; a channel's kind changed (events ↔
+  intervals ↔ a sampled signal);
+- markers and pause frames;
+- each channel's look and drag options shown on its lane, not in a form in the sidebar;
+- an imported recording trimmed and resampled here, instead of in the "Reading simulator output"
+  form.
+
+It replaces both the JSON box and the Channels form.
+
+### 2. The network editor, split into two generators
+
+**Now:** one `dpc/network@1` block makes both the neuron drawing (`dpc/neuron@1`) and the trace
+(`dpc/simulate@1`). The Network tab shows the neuron with tables of inputs, compartments and
+synapses below it. So the same network is "the drawing" in one place and "the trace" in another,
+and the two are easy to confuse.
+
+**Wanted:** two generators, each with its own editor:
+
+- **The neuron's drawing**, from its morphology: the compartments, how they branch, where the
+  synapses sit. It is edited on the drawing itself: drag a branch, add a synapse where you click.
+- **The trace**, from the dynamics: the inputs' spike times, thresholds, plateau and PSP
+  durations. It is edited on the timeline (item 1), with the simulation run again live.
+
+What they share (the compartments and the lanes' keys) is held once and referenced by both. A
+gizmo can then take its drawing from one source and its trace from another, for example a
+hand-drawn neuron with a simulated trace.
+
+### 3. A gizmo with several views
+
+**Now:** an editor fills a block, and Studio shows the block's editor as a tab. When a gizmo has
+more than one view (the drawing and the timeline; a schematic and its plot), it is not clear
+which view an editor fills or changes. "Two views of the same thing" (the neuron in the Network
+tab, the lanes in the Trace tab) is explained only by a sentence in the editor's header.
+
+**Wanted:**
+
+- Each view names the blocks it is drawn from, and each editor names the views it changes. The
+  manifest says which block feeds which view.
+- Studio shows that link: selecting a view highlights the blocks and tabs behind it, and a tab
+  says which views it changes.
+- An editor can edit one view in place, in the Preview: for example, dragging on the timeline
+  while editing the trace.
+- Settle what a "view" is for a package: one drawing per block, or several drawings of one block.
+
+### 4. The keyframe editor
+
+**Now:** the Drawing tab lists keys, each with stops; a stop is a table of element-attribute
+values typed in by hand (`#seg-a-body fill [0.83, …]`).
+
+**Wanted** (packages.md "Later", item 24):
+
+- each key a slider with stops, edited the way gradients are edited in Inkscape;
+- click an element in the drawing to pick which of its properties a stop sets, then set the
+  value with a colour picker, a number or a drag;
+- see the drawing change while dragging a key's slider;
+- copy a stop from one key to another.
 
 Also later: editors carried by packages (step 28), GPU line frozen (step 29), notes on any SVG
 (step 30), pointing at things in Studio (step 31).

@@ -757,7 +757,7 @@ trace player's new options).
 
 The four big redesigns after 1.0 (the trace editor, the network editor split into two
 generators, gizmos with several views, the keyframe editor) are planned in
-[after-1.0.md](after-1.0.md). Items 24, 25 and 27 are the start of three of them.
+[backlog.md (After 1.0)](backlog.md). Items 24, 25 and 27 are the start of three of them.
 
 24. **Keyframe editor, redesigned**: each key a slider with stops, as gradients are edited in
     Inkscape; click an element to pick which of its properties a stop sets.

@@ -56,7 +56,7 @@
   a block. So the trace player's “Reading simulator output” (formerly “Import”) shows only for
   a trace read from a simulator's file.
 - **A block held as JSON fills its tab** (a trace held by hand).
-- **Docs:** [docs/after-1.0.md](docs/after-1.0.md) plans the four redesigns after 1.0: the
+- **Docs:** [docs/backlog.md (After 1.0)](docs/backlog.md) plans the four redesigns after 1.0: the
   trace editor, the network editor split into two generators, gizmos with several views, and
   the keyframe editor.
 
