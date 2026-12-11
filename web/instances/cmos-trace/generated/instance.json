@@ -1,5 +1,5 @@
 {
-  "gizmo": "trace-player@0.9.2",
+  "gizmo": "trace-player@0.10.0",
   "caption": "A recorded SPICE run with trace-player: a read-only timeline with captioned pause frames drives the inverter's drawing and its current dashes.",
   "layout": {
     "columns": "minmax(220px, 320fr) minmax(280px, 460fr)"

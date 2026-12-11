@@ -1,5 +1,5 @@
 {
-  "gizmo": "keyframe-inspector@0.9.2",
+  "gizmo": "keyframe-inspector@0.10.0",
   "caption": "A CMOS inverter: drag V_in and watch the transistors switch, the output flip and the current flow.",
   "views": {
     "schema": {

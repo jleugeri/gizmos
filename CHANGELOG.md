@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-11)
 
 - **State machine: conditions and captions read picture keys.** A transition's `if` and a
   caption's `{name}` see the picture keys the states set (where the picture is heading) as well
