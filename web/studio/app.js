@@ -813,9 +813,29 @@ function fileEditor(body, block, value) {
 // (`manifest.panels`); for a block it left to Studio whose chosen editor is a module, every view
 // goes where the view itself asks (`views[].place`).
 
+// An editor is code running in Studio's page: it loads from Studio's own origin, or from an
+// origin the user allowed once (remembered in this browser).
+const ORIGINS_KEY = 'gizmo-studio:editor-origins';
+function editorOriginAllowed(url) {
+  const origin = new URL(url, location.href).origin;
+  if (origin === location.origin) return true;
+  let allowed = [];
+  try {
+    allowed = JSON.parse(localStorage.getItem(ORIGINS_KEY) || '[]');
+  } catch {}
+  if (allowed.includes(origin)) return true;
+  if (!confirm(`A package wants to run its editors from ${origin} in this page. Allow editors from ${origin}?`)) return false;
+  localStorage.setItem(ORIGINS_KEY, JSON.stringify([...allowed, origin]));
+  return true;
+}
+
 async function loadEditorModules(src) {
   for (const e of src.editors || []) {
     if (!e.moduleUrl) continue;
+    if (!editorOriginAllowed(e.moduleUrl)) {
+      status(`${src.label}: the ${e.label} editor was not loaded (its origin is not allowed)`, true);
+      continue;
+    }
     try {
       e.mod = await import(e.moduleUrl);
     } catch (err) {

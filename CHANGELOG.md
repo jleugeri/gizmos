@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Studio loads a package's editors only from its own origin, or from an origin you allowed once
+  (asked in a dialog, remembered in the browser).
+- gizmo-package lists the core types (`CORE_TYPES`, `is_core_type`).
 - Studio: the memory panel shows each drawing key's start value (its base) instead of “base”.
 - **Studio: the Trace tab shows the trace** as lanes (read-only) above its JSON, following every
   edit: samples as a line, events as ticks, intervals as bars.

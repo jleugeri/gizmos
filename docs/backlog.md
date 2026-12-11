@@ -68,7 +68,9 @@ update together with any smoke-test change, or CI runs new checks against old co
 5. **Open decisions** (packages.md "Later"): type registry, bindings in the manifest, editors
    from uploaded/URL packages. Decide and write down; build only what 1.0 needs.
 
-   **Decided 2026-12-11 (accepted as drafted):**
+   **Decided 2026-12-11 (accepted as drafted). Built on `dev`:** `CORE_TYPES` in gizmo-package;
+   the editor origin check in Studio. Bindings: already inferred from `interface`; nothing to
+   build unless a package needs an override.
    - *Type registry.* Core types (`gizmo/…`: `asset`, `form`, `keyed-svg`, …) are listed in
      gizmo-package as constants with one doc line each; a domain type belongs to the package
      crate that defines it, its namespace being the prefix (`player/fsm`, `dpc/network`,
