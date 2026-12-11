@@ -185,6 +185,31 @@ fn humanize(id: &str) -> String {
     }
 }
 
+/// A drawing's keys (keyframes JSON `keys: {name: [{coord}, …]}`) with their start values: 0,
+/// within the key's range.
+pub fn drawing_keys(keyframes_json: &str) -> BTreeMap<String, f32> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(keyframes_json) else {
+        return BTreeMap::new();
+    };
+    let Some(keys) = v.get("keys").and_then(|k| k.as_object()) else {
+        return BTreeMap::new();
+    };
+    keys.iter()
+        .map(|(name, frames)| {
+            let coords: Vec<f32> = frames
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f.get("coord")?.as_f64().map(|c| c as f32))
+                .collect();
+            let lo = coords.iter().copied().fold(f32::INFINITY, f32::min);
+            let hi = coords.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let base = if lo <= hi { 0.0f32.clamp(lo, hi) } else { 0.0 };
+            (name.clone(), base)
+        })
+        .collect()
+}
+
 /// Finite-state machine gizmo (walkthroughs are machines with a `sequence`): states set picture
 /// keys and numeric `vars`; transitions are events, timed (`after`) or eventless (`always`),
 /// optionally guarded (see [`crate::efsm`]).
@@ -211,6 +236,9 @@ pub struct FsmGizmo {
 
     schema: KeyframeView,
     last_nav_json: Option<String>,
+    /// The drawing's keys and where they start (0 within the key's range): readable like
+    /// predefined memories before any state sets them.
+    drawing_keys: BTreeMap<String, f32>,
 }
 
 impl Default for FsmGizmo {
@@ -241,7 +269,14 @@ impl FsmGizmo {
             tween_t: 1.0,
             schema: KeyframeView::new(),
             last_nav_json: None,
+            drawing_keys: BTreeMap::new(),
         }
+    }
+
+    /// Tell the machine the drawing's keys (its keyframes JSON), before `load_config`, so
+    /// conditions may read keys no state sets.
+    pub fn set_drawing_keys(&mut self, keyframes_json: &str) {
+        self.drawing_keys = drawing_keys(keyframes_json);
     }
 
     fn param_allowed(&self, id: &str) -> bool {
@@ -268,6 +303,15 @@ impl FsmGizmo {
                     .map(|(k, e)| (k.clone(), e.apply(0.0, &self.vars))),
             );
         }
+        out
+    }
+
+    /// What conditions, captions and right-hand sides read: the picture keys (where the picture
+    /// is heading) and the memories; a memory wins over a key of the same name.
+    fn scope(&self) -> Vars {
+        let mut out: Vars = self.drawing_keys.clone();
+        out.extend(self.carried());
+        out.extend(self.vars.iter().map(|(k, v)| (k.clone(), *v)));
         out
     }
 
@@ -329,7 +373,7 @@ impl FsmGizmo {
     /// The transition `action` would take now: its first candidate whose guard holds.
     fn enabled_transition(&self, action: &str) -> Option<&Transition> {
         self.transitions.iter().find(|t| {
-            t.from == self.current_state && t.on.as_deref() == Some(action) && t.allowed(&self.vars)
+            t.from == self.current_state && t.on.as_deref() == Some(action) && t.allowed(&self.scope())
         })
     }
 
@@ -352,7 +396,7 @@ impl FsmGizmo {
             let Some(tr) = self
                 .transitions
                 .iter()
-                .find(|t| t.from == self.current_state && t.always && t.allowed(&self.vars))
+                .find(|t| t.from == self.current_state && t.always && t.allowed(&self.scope()))
                 .cloned()
             else {
                 return;
@@ -364,14 +408,15 @@ impl FsmGizmo {
     /// Enter a state: start the value tween and apply its `set`.
     fn enter(&mut self, id: &str) {
         let before = self.picture();
+        // Every right-hand side reads the memories and picture keys from before entry.
+        let scope0 = self.scope();
         self.go_to_state(id);
         self.state_time = 0.0;
         self.fired_after.clear();
         let Some(st) = self.states.get(id) else {
             return;
         };
-        // Every right-hand side reads the values from before entry.
-        let vars0 = self.vars.clone();
+        let vars0 = scope0;
         let new_vars: Vec<(String, f32)> = st
             .assign
             .iter()
@@ -546,7 +591,7 @@ impl FsmGizmo {
             state_id: &self.current_state,
             state_label: state.map(|s| s.label.as_str()).unwrap_or(""),
             caption: state
-                .map(|s| interpolate(&s.caption, &self.vars))
+                .map(|s| interpolate(&s.caption, &self.scope()))
                 .unwrap_or_default(),
             step_index,
             step_count: (!self.step_ids.is_empty()).then_some(self.step_ids.len()),
@@ -591,8 +636,18 @@ impl Gizmo for FsmGizmo {
         for (sid, st) in states.iter_mut() {
             st.compile_set(sid, &vars)?;
         }
+        // Conditions read memories and the picture keys states set (like predefined memories).
+        let mut readable = vars.clone();
+        for k in self.drawing_keys.keys() {
+            readable.entry(k.clone()).or_insert(VarDef::Value(0.0));
+        }
+        for st in states.values() {
+            for k in st.set.keys() {
+                readable.entry(k.clone()).or_insert(VarDef::Value(0.0));
+            }
+        }
         for (i, t) in transitions.iter().enumerate() {
-            t.check(i, &states, &vars)?;
+            t.check(i, &states, &readable)?;
         }
         let mut seen = BTreeSet::new();
         let mut catalog = Vec::new();
@@ -728,7 +783,7 @@ impl Gizmo for FsmGizmo {
             t.from == self.current_state
                 && t.after.is_some_and(|s| self.state_time + 1e-6 >= s)
                 && !self.fired_after.contains(i)
-                && t.allowed(&self.vars)
+                && t.allowed(&self.scope())
         }) {
             let tr = tr.clone();
             self.fired_after.insert(i);
@@ -1300,5 +1355,48 @@ mod tests {
         g.action("reset");
         assert_eq!(g.current_state, "a");
         assert_eq!(g.picture().get("y"), None, "reset starts from the base");
+    }
+
+    #[test]
+    fn conditions_and_captions_read_picture_keys() {
+        let cfg = r#"{
+            "initial": "a",
+            "transition_s": 0,
+            "states": {
+                "a": { "label": "A", "caption": "x is {x}", "set": { "x": { "value": 1 } } },
+                "b": { "label": "B", "set": { "x": { "op": "+=", "value": 1 } } },
+                "done": { "label": "Done" }
+            },
+            "transitions": [
+                { "from": "a", "to": "b", "on": "go", "label": "Go" },
+                { "from": "b", "to": "done", "always": true, "if": { "op": ">=", "a": "x", "b": 2 } }
+            ]
+        }"#;
+        let mut g = FsmGizmo::new();
+        g.load_config(cfg).unwrap();
+        let nav: serde_json::Value =
+            serde_json::from_str(&g.poll_view("nav", false).unwrap()).unwrap();
+        assert_eq!(nav["caption"], "x is 1");
+        g.action("go");
+        assert_eq!(g.current_state, "done", "the condition read x = 2");
+        assert_eq!(g.picture().get("x"), Some(&2.0));
+    }
+
+    #[test]
+    fn a_condition_may_read_a_drawing_key_no_state_sets() {
+        let cfg = r#"{
+            "initial": "a",
+            "states": { "a": { "label": "A" }, "b": { "label": "B" } },
+            "transitions": [
+                { "from": "a", "to": "b", "on": "go", "label": "Go",
+                  "if": { "op": "==", "a": "syn_a1", "b": 0 } }
+            ]
+        }"#;
+        assert!(FsmGizmo::new().load_config(cfg).is_err(), "unknown without the drawing");
+        let mut g = FsmGizmo::new();
+        g.set_drawing_keys(SAMPLE_KF);
+        g.load_config(cfg).unwrap();
+        g.action("go");
+        assert_eq!(g.current_state, "b", "syn_a1 starts at 0");
     }
 }

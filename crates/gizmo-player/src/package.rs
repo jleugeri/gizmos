@@ -115,8 +115,12 @@ pub fn state_machine(p: Package) -> Package {
                 .default_value(fsm_starter()),
         )
         .check(|inst, issues| {
+            let mut g = FsmGizmo::new();
+            if let Ok(drawing) = inst.typed::<KeyedSvg>("/views/schema") {
+                g.set_drawing_keys(&drawing.keyframes.to_string());
+            }
             if let Some(cfg) = inst.get("/engine")
-                && let Err(e) = FsmGizmo::new().load_config(&cfg.to_string())
+                && let Err(e) = g.load_config(&cfg.to_string())
             {
                 issues.push(Issue::error("/engine", e));
             }
@@ -128,6 +132,7 @@ pub fn state_machine(p: Package) -> Package {
                 .ok_or_else(|| vec![Issue::error("/engine", "missing")])?;
             let drawing: KeyedSvg = inst.typed("/views/schema")?;
             let mut g = FsmGizmo::new();
+            g.set_drawing_keys(&drawing.keyframes.to_string());
             g.load_config(&cfg.to_string())
                 .map_err(|e| vec![Issue::error("/engine", e)])?;
             g.configure_view("schema", &drawing.keyframes.to_string())

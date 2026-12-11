@@ -322,3 +322,8 @@
 .studio-mem-cols > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-state-mem { display: grid; grid-template-columns: minmax(7em, 1fr) 96px minmax(0, 1fr); gap: 6px; align-items: center; margin: 2px 0; }
 .studio-state-mem code { overflow: hidden; text-overflow: ellipsis; }
+
+/* The drawing's keys in the memory panel: predefined, read like memories. */
+.studio-mem-key .studio-mem-name { color: var(--ps-dim, #64748b); font-style: italic; }
+.studio-follows { display: flex; align-items: center; gap: 4px; }
+.studio-follows > .studio-hint { white-space: nowrap; font-size: 11px; }

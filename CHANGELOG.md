@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **State machine: conditions and captions read picture keys.** A transition's `if` and a
+  caption's `{name}` see the picture keys the states set (where the picture is heading) as well
+  as memories; a memory wins over a key of the same name. Right-hand sides of memory changes
+  read them too. Live bindings (`key = memory`) still read memories only.
+- **Keys are predefined memories.** The engine learns the drawing's keys (start: 0 within the
+  key's range), so a condition may read a key no state sets. Studio's memory panel lists the
+  drawing's keys first (marked as from the drawing; not renamed or removed), and a memory may not
+  take a key's name. A state's panel has one **Sets** table for keys and memories (grouped in its
+  drop-down) instead of “Sets in the picture” plus “Changes memory”. Condition drop-downs list
+  keys after memories. A key set to a memory says “follows memory” in Sets.
+
 ## 0.9.2 (2026-12-11)
 
 - **State machine: keys keep their values.** Entering a state applies its keys on top of the

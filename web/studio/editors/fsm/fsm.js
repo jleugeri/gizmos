@@ -575,11 +575,54 @@ function memoryTable(ctx, cfg, relink) {
     inp.addEventListener('change', () => setLook(name, { [key]: inp.value.trim() }));
     return inp;
   };
+  // What the selected state does to a key or memory: nothing, or an operation.
+  const opCellOf = (name) => {
+    if (!st) return null;
+    const cur = st.set?.[name];
+    const op = el('select', { title: `What ${st.label || ctx.selected} does to it` }, [['', '—'], ...SET_OPS].map(([v, l]) => el('option', { value: v }, l)));
+    op.value = cur ? cur.op || '=' : '';
+    op.addEventListener('change', () => {
+      st.set = st.set || {};
+      if (!op.value) delete st.set[name];
+      else st.set[name] = { op: op.value, value: cur?.value ?? (op.value === '=' ? 0 : 1) };
+      save();
+    });
+    const val = checkedInput(
+      cur ? String(cur.value) : '',
+      (v) => (cur ? parseOperand(v, names).error : null),
+      (v) => {
+        st.set[name] = { op: op.value, value: parseOperand(v, names).value };
+        save();
+      },
+      { placeholder: '', list: 'fsmVarNames', disabled: !cur }
+    );
+    return el('span', { class: 'studio-cell-pair' }, [op, val]);
+  };
+  // The drawing's keys first: predefined memories (start at the drawing's base; not renamed or
+  // removed here).
+  const keyRows = (pictureKeys(ctx.inst, () => ctx.render()) || [])
+    .filter((k) => !names.includes(k))
+    .map((name) => {
+      const opCell = opCellOf(name);
+      const row = el('div', { class: 'studio-mem-row studio-mem-key', dataset: { var: name }, title: 'From the drawing: a picture key, read like a memory' }, [
+        el('code', { class: 'studio-mem-name' }, name),
+        el('span', { class: 'studio-hint' }, 'base'),
+        ...(opCell ? [opCell] : []),
+        el('span'),
+        el('span'),
+      ]);
+      row.classList.toggle('set', Boolean(st?.set?.[name]));
+      row.classList.toggle('read', reads.has(name));
+      return row;
+    });
   const rows = names.flatMap((name) => {
     const nameInp = el('input', { type: 'text', value: name, class: 'studio-mem-name', title: 'Its name in conditions and captions' });
     nameInp.addEventListener('change', () => {
       const to = nameInp.value.trim();
-      if (renameVar(cfg, name, to)) save();
+      if ((pictureKeys(ctx.inst, () => {}) || []).includes(to)) {
+        nameInp.value = name;
+        ctx.setStatus(`“${to}” is a key of the drawing: a memory needs a name of its own`, true);
+      } else if (renameVar(cfg, name, to)) save();
       else {
         nameInp.value = name;
         ctx.setStatus(`“${to}” is not a free memory name`, true);
@@ -590,29 +633,7 @@ function memoryTable(ctx, cfg, relink) {
       setStart(cfg, name, Number(start.value) || 0);
       save();
     });
-    // What the selected state does to it: nothing, or an operation.
-    let opCell = null;
-    if (st) {
-      const cur = st.set?.[name];
-      const op = el('select', { title: `What ${st.label || ctx.selected} does to it` }, [['', '—'], ...SET_OPS].map(([v, l]) => el('option', { value: v }, l)));
-      op.value = cur ? cur.op || '=' : '';
-      op.addEventListener('change', () => {
-        st.set = st.set || {};
-        if (!op.value) delete st.set[name];
-        else st.set[name] = { op: op.value, value: cur?.value ?? (op.value === '=' ? 0 : 1) };
-        save();
-      });
-      const val = checkedInput(
-        cur ? String(cur.value) : '',
-        (v) => (cur ? parseOperand(v, names).error : null),
-        (v) => {
-          st.set[name] = { op: op.value, value: parseOperand(v, names).value };
-          save();
-        },
-        { placeholder: '', list: 'fsmVarNames', disabled: !cur }
-      );
-      opCell = el('span', { class: 'studio-cell-pair' }, [op, val]);
-    }
+    const opCell = opCellOf(name);
     const opened = view.memOpen.has(name);
     const more = el('button', { type: 'button', class: 'studio-x', title: 'Label, unit, shown in the bar', 'aria-expanded': String(opened) }, opened ? '▴' : '⋯');
     more.addEventListener('click', () => {
@@ -655,7 +676,7 @@ function memoryTable(ctx, cfg, relink) {
     ctx.render();
   });
   const cols =
-    names.length && !view.memClosed
+    (names.length || keyRows.length) && !view.memClosed
       ? el('div', { class: 'studio-mem-row studio-mem-cols' }, [
           el('span', {}, 'name'),
           el('span', {}, 'start'),
@@ -672,7 +693,7 @@ function memoryTable(ctx, cfg, relink) {
   const panel = el('div', { class: `studio-mem${view.memClosed ? ' closed' : ''}${st ? ' with-op' : ''}` }, [
     el('datalist', { id: 'fsmVarNames' }, names.map((n) => el('option', { value: n }))),
     head,
-    ...(view.memClosed ? [] : [cols, ...rows].filter(Boolean)),
+    ...(view.memClosed ? [] : [cols, ...keyRows, ...rows].filter(Boolean)),
   ]);
   panel.addEventListener('scroll', () => relink?.());
   return panel;
@@ -754,7 +775,7 @@ function operandBox(v, names, set) {
   if (kind.value === 'var') {
     const unknown = v && !names.includes(v);
     body = el('select', { class: unknown || !v ? 'err' : '' }, [
-      ...(v ? [] : [el('option', { value: '' }, names.length ? '(pick)' : '(no memory yet)')]),
+      ...(v ? [] : [el('option', { value: '' }, names.length ? '(pick)' : '(no memory or key yet)')]),
       ...names.map((n) => el('option', { value: n }, n)),
       ...(unknown ? [el('option', { value: v }, `${v} (?)`)] : []),
     ]);
@@ -888,13 +909,12 @@ function stateView(container, ctx) {
     save();
   });
 
-  // The picture keys this state sets (what it does to memory: below).
+  // What this state sets on entering it: picture keys and memories, in one table (keys are
+  // predefined memories; the runtime tells them apart by name).
   const srows = Object.entries(st.set || {})
-    .filter(([k]) => !varNames.includes(k))
     .map(([target, v]) => ({ target, op: v?.op || '=', operand: String(v?.value ?? 0) }));
   const writeKeys = () => {
     const set = {};
-    for (const [k, v] of Object.entries(st.set || {})) if (varNames.includes(k)) set[k] = v;
     for (const r of srows) {
       const k = String(r.target || '').trim();
       if (!k) continue;
@@ -909,14 +929,18 @@ function stateView(container, ctx) {
     [
       {
         key: 'target',
-        label: 'Picture key',
+        label: 'Key or memory',
         type: 'custom',
         width: '1.3fr',
         render: (r, changed) => {
-          const opts = keys.map((k) => [k, keyLabel(k, quantities[k])]);
-          if (r.target && !keys.includes(r.target)) opts.push([r.target, r.target]);
-          const sel = el('select', {}, opts.map(([v, l]) =>
-            el('option', { value: v, disabled: v !== r.target && srows.some((x) => x !== r && x.target === v) }, l)));
+          const opt = ([v, l]) => el('option', { value: v, disabled: v !== r.target && srows.some((x) => x !== r && x.target === v) }, l);
+          const keyOpts = keys.filter((k) => !varNames.includes(k)).map((k) => [k, keyLabel(k, quantities[k])]);
+          const known = [...keys, ...varNames];
+          const sel = el('select', {}, [
+            el('optgroup', { label: 'From the drawing' }, keyOpts.map(opt)),
+            el('optgroup', { label: 'Memory' }, varNames.map((n) => opt([n, n]))),
+            ...(r.target && !known.includes(r.target) ? [opt([r.target, r.target])] : []),
+          ]);
           sel.value = r.target;
           sel.addEventListener('change', () => {
             r.target = sel.value;
@@ -934,7 +958,9 @@ function stateView(container, ctx) {
         render: (r, changed) => {
           const q = quantities[r.target];
           const [lo, hi] = q?.range || [];
-          return checkedInput(
+          // A key set to a memory follows it live: say so (the key is not listed again).
+          const follows = !varNames.includes(r.target) && (r.op || '=') === '=' && varNames.includes(String(r.operand).trim());
+          const inp = checkedInput(
             r.operand,
             (v) => parseOperand(v, varNames).error,
             (v) => {
@@ -945,6 +971,9 @@ function stateView(container, ctx) {
               ? { list: 'fsmVarNames', placeholder: `${lo} … ${hi} ${q.unit}`, title: `In ${q.unit}: its drawing spans ${lo} to ${hi} ${q.unit} (a number or a memory)` }
               : { list: 'fsmVarNames', title: 'A number or a memory' }
           );
+          return follows
+            ? el('span', { class: 'studio-follows', title: `The key follows memory ${String(r.operand).trim()} while the state lasts` }, [inp, el('span', { class: 'studio-hint' }, 'follows memory')])
+            : inp;
         },
       },
     ],
@@ -954,9 +983,9 @@ function stateView(container, ctx) {
         save();
       },
       makeRow: () => {
-        const free = keys.find((t) => !srows.some((r) => r.target === t));
+        const free = [...keys, ...varNames].find((t) => !srows.some((r) => r.target === t));
         if (free === undefined) {
-          ctx.setStatus(keys.length ? 'This state already sets every picture key' : 'The drawing has no keys', true);
+          ctx.setStatus(keys.length || varNames.length ? 'This state already sets every key and memory' : 'The drawing has no keys and there are no memories', true);
           return null;
         }
         return { target: free, op: '=', operand: '0' };
@@ -973,32 +1002,7 @@ function stateView(container, ctx) {
     cfg.vars[`m${n}`] = 0;
     save();
   });
-  const memRows = varNames.map((name) => {
-    const cur = st.set?.[name];
-    const op = el('select', { title: `What entering ${st.label || id} does to ${name}` }, [['', 'unchanged'], ...SET_OPS].map(([v, l]) => el('option', { value: v }, l)));
-    op.value = cur ? cur.op || '=' : '';
-    op.addEventListener('change', () => {
-      st.set = st.set || {};
-      if (!op.value) delete st.set[name];
-      else st.set[name] = { op: op.value, value: cur?.value ?? (op.value === '=' ? 0 : 1) };
-      save();
-    });
-    const val = checkedInput(
-      cur ? String(cur.value) : '',
-      (v) => (cur ? parseOperand(v, varNames).error : null),
-      (v) => {
-        st.set[name] = { op: op.value, value: parseOperand(v, varNames).value };
-        save();
-      },
-      { placeholder: cur ? '' : '—', list: 'fsmVarNames', disabled: !cur, title: 'A number or a memory' }
-    );
-    return el('div', { class: 'studio-state-mem', dataset: { var: name } }, [el('code', {}, name), op, val]);
-  });
-  const memSection = [
-    el('div', { class: 'studio-th' }, 'Changes memory (on entering it)'),
-    ...(memRows.length ? memRows : [el('div', { class: 'studio-hint' }, 'No memories yet: a memory counts or remembers something across states (for conditions and captions).')]),
-    el('div', { class: 'studio-btn-row' }, [addMem]),
-  ];
+  const memSection = [el('div', { class: 'studio-btn-row' }, [addMem])];
 
   const starts = el('button', { type: 'button', disabled: id === cfg.initial }, 'Start here');
   starts.addEventListener('click', () => {
@@ -1022,8 +1026,8 @@ function stateView(container, ctx) {
         closeButton(ctx),
       ]),
       el('div', { class: 'studio-row2' }, [field('Id', idInp), field('Label', label)]),
-      field('Caption (TeX, {memory})', caption),
-      el('div', { class: 'studio-th' }, 'Sets in the picture'),
+      field('Caption (TeX, {memory or key})', caption),
+      el('div', { class: 'studio-th', title: 'On entering it: picture keys (from the drawing) and memories' }, 'Sets'),
       setTable,
       ...memSection,
       el('div', { class: 'studio-btn-row' }, [starts, del]),
@@ -1114,7 +1118,8 @@ function transitionView(container, ctx) {
     el('div', { class: 'studio-row2' }, [field('From', pick('from')), field('To', pick('to'))]),
     ...triggerRow,
     el('div', { class: 'studio-th' }, 'If'),
-    conditionField(t, names, save),
+    // Conditions read memories, then the drawing's keys (predefined memories).
+    conditionField(t, [...names, ...(pictureKeys(ctx.inst, () => ctx.render()) || []).filter((k) => !names.includes(k))], save),
     el('div', { class: 'studio-btn-row' }, [reverse, del])
   );
 }

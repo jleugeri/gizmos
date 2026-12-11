@@ -63,19 +63,46 @@ check is still open.
      still appear twice?
    This builds on fix 1 (keys keep their values, like memories).
 
+   **Progress (2026-12-11, unreleased):** the runtime part is done. `FsmGizmo::scope()` gives
+   conditions, captions and memory right-hand sides the picture keys (`carried()`, where the
+   picture is heading) plus memories; a memory wins on a name clash. The config check lets an
+   `if` read any key some state sets. Test: `conditions_and_captions_read_picture_keys`.
+
+   **Built (2026-12-11, unreleased), as designed below; smoke test 24/24.** A key that
+   follows a memory shows “follows memory” beside its value in Sets.
+
+   **Design:**
+   - *Which keys:* the drawing's keys (from `views/<slot>/keyframes.json`, as the FSM editor
+     already reads them), not only those a state sets. The runtime then needs the drawing's
+     key list too, so that an `if` can read a key no state sets (its base value). Proposal:
+     the fsm package passes the key names and base values from the drawing into the engine
+     config (`keys: {name: base}`), and `carried()` starts from them instead of empty.
+   - *Memory panel:* the drawing's keys first, greyed "from the drawing", start value = base,
+     no rename/delete; own memories below. A memory with a key's name is refused.
+   - *State panel:* one "Sets" table. The name drop-down lists keys and memories (grouped);
+     the value field takes a number or a memory (as now). Rows keep the `set` format, so no
+     data change: the runtime already splits by whether the name is a memory.
+   - *Condition drop-downs and caption hints* list keys after memories.
+   - *Bound keys* (`key = memory`): shown once, in Sets, as "follows memory m"; the key is not
+     listed again as a memory. Conditions read the bound key's current value.
+
 ## C. Housekeeping (S each)
 
 6. **Commit `gizmo-studio/scripts/run.sh` and the README fix** (done and tested; uncommitted).
 7. **Check gizmo-studio's Pages deploy** for the v0.9.0 push (CI builds, smoke-tests, deploys).
-8. **Re-publish the blog's DPC figures** with `dpc-gizmos/scripts/publish-blog.sh` (the blog's
-   working tree holds figures built with the 0.7 trace player), check them locally, then
-   commit (ask first: it is a public site).
 9. **Gallery warning:** `web/instances/cmos-trace` shows `time_readout`, which no control
    provides. Remove it or add the readout.
 10. **Narrow Studio:** below ~900 px the FSM graph is squeezed beside the sidebar. Stack the
     sidebar under the pane, or let it collapse.
 11. **Smoke test for the new trace options:** drag an interval's edge in the preview; the
     "Reading simulator output" panel shows only when the trace is read from a file.
+
+## Later
+
+- **Re-publish the blog's DPC figures** (was item 8; moved later on 2026-12-11). The four
+  instances in dpc-gizmos are already regenerated for trace-player 0.9.2. Run
+  `dpc-gizmos/scripts/publish-blog.sh`, check them locally, then commit (ask first: it is a
+  public site).
 
 ## D. Larger, before 1.0 (from packages.md "Later" and this release)
 
