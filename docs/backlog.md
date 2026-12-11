@@ -110,6 +110,13 @@ check is done too (timeline marks carry `data-mark`; smoke test 25/25).
   above the JSON, so a held trace is visible (after-1.0.md, item 1, starts here).
 - Studio: which view an editor changes (after-1.0.md, item 3): the minimum before 1.0 is the
   header sentence (done) plus a highlight of the tab behind a preview view.
+  Plan: each preview view's panel gets `data-block` (its block: drawing `/views/schema`,
+  timeline `/trace`, graph `/engine`); on pointerenter the matching tab gets a class
+  (`ps-tab-hint`), removed on leave. Smoke check: hover the drawing, the Drawing tab lights.
+- Trace tab timeline plan: in `openBlock` (web/studio/app.js), for `/trace` mount a trace player
+  with only its timeline view above the JSON (no drag/scrub/pan, no controls bar), redrawn on
+  every JSON change; a trace that doesn't parse shows its problem instead. Smoke check: add a
+  channel in the JSON, a lane appears (marks carry `data-mark`).
 
 ## Suggested order for the next session
 

@@ -200,7 +200,7 @@ function renderTabs(routed = routeIssues(S.issues, blocksOf(manifestOf(idOf(inst
       const own = t.id === PREVIEW ? [] : routed.get(t.issuesOf ?? t.id) || [];
       const errs = own.filter((x) => x.severity === 'error').length;
       const warns = own.length - errs;
-      return h('button', { type: 'button', role: 'tab', class: t.id === S.tab ? 'on' : '', onclick: () => openTab(t.id) },
+      return h('button', { type: 'button', role: 'tab', class: t.id === S.tab ? 'on' : '', 'data-block': t.issuesOf ?? t.id, onclick: () => openTab(t.id) },
         t.label,
         errs ? h('span', { class: 'ps-count' }, String(errs)) : warns ? h('span', { class: 'ps-count warn' }, String(warns)) : null);
     })
@@ -322,6 +322,18 @@ function fitFigure(box, fig) {
   previewObserver.observe(fig);
 }
 
+/** Pointing at a view of the preview lights up the tab that edits it (its drawing's block, a
+ * timeline's trace). */
+function hintTabs(box) {
+  const light = (view) => {
+    const slot = view?.dataset.view;
+    const blocks = slot ? [`/views/${slot}`, ...(view.dataset.viewKind === 'timeline' ? ['/trace'] : [])] : [];
+    for (const b of $('tabs').querySelectorAll('button[data-block]')) b.classList.toggle('ps-tab-hint', blocks.includes(b.dataset.block));
+  };
+  box.addEventListener('pointerover', (ev) => light(ev.composedPath().find((n) => n.dataset?.view)));
+  box.addEventListener('pointerleave', () => light(null));
+}
+
 async function renderPreview(pane) {
   const seq = ++previewSeq;
   unmountGizmos(pane);
@@ -333,6 +345,7 @@ async function renderPreview(pane) {
   const fig = h('figure', { class: 'gizmo' });
   const box = h('div', { class: 'ps-preview' }, fig);
   pane.replaceChildren(previewBar(() => fitFigure(box, fig)), box);
+  hintTabs(box);
   const files = S.generated;
   const type = (p) => (p.endsWith('.svg') ? 'image/svg+xml' : p.endsWith('.json') ? 'application/json' : 'application/octet-stream');
   try {

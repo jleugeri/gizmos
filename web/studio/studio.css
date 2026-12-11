@@ -154,3 +154,6 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
   .ps-body.ps-no-side { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .ps-body > .ps-side { max-height: 45vh; overflow: auto; border-left: none; border-top: 1px solid var(--ps-bd); }
 }
+
+/* The tab behind the preview view under the pointer. */
+.ps-tabs button.ps-tab-hint { border-color: var(--ps-acc); box-shadow: inset 0 -2px 0 var(--ps-acc); }
