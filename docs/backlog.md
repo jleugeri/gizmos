@@ -68,6 +68,21 @@ update together with any smoke-test change, or CI runs new checks against old co
 5. **Open decisions** (packages.md "Later"): type registry, bindings in the manifest, editors
    from uploaded/URL packages. Decide and write down; build only what 1.0 needs.
 
+   **Proposals (drafted 2026-12-11, for your decision; nothing built):**
+   - *Type registry.* Core types (`gizmo/…`: `asset`, `form`, `keyed-svg`, …) are listed in
+     gizmo-package as constants with one doc line each; a domain type belongs to the package
+     crate that defines it, its namespace being the prefix (`player/fsm`, `dpc/network`,
+     `schem/…`). Versions: only the major (`@1`); a reader takes the same major, a new major
+     is a new type. No ranges before 1.0.
+   - *Bindings.* Components infer them from `interface` by default; a manifest declares one
+     only to override (rename or narrow). Less to write, and today's packages keep working.
+   - *Editors from URL and uploaded packages.* For 1.0: editors load only from Studio's own
+     origin and from a URL package on an origin the user allowed once (a dialog naming the
+     origin; remembered in the browser). Editors inside an uploaded `.tar` wait for step 28.
+4b. **Trace tab on the real timeline: deferred.** Mounting the preview's timeline on the Trace
+   tab means waiting for each regeneration and sharing the preview's mounting (one gizmo key,
+   blob URLs); Studio's own lanes stay until the trace editor (4.1) is designed.
+
 Then: **1.0**.
 
 ## 4. After 1.0: the reworks
