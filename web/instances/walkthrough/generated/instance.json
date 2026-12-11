@@ -1,5 +1,5 @@
 {
-  "gizmo": "fsm@0.10.0",
+  "gizmo": "fsm@1.0.0",
   "caption": "A walkthrough (an fsm with a sequence): step buttons and a caption, no timeline.",
   "views": {
     "schema": {

@@ -1,5 +1,5 @@
 {
-  "gizmo": "fsm@0.10.0",
+  "gizmo": "fsm@1.0.0",
   "caption": "A state machine with a page-authored control bar: only transitions valid in the current state are enabled, and Pause, which a state machine has no use for, is disabled.",
   "views": {
     "schema": {

@@ -1,4 +1,4 @@
-# Backlog and path forward (after 0.10.0, 2026-12-11)
+# Backlog and path forward (after 1.0.0, 2026-12-11)
 
 The one plan: what's next, the way to 1.0, and the reworks after it.
 
@@ -56,7 +56,7 @@ update together with any smoke-test change, or CI runs new checks against old co
 
 ## 3. Before 1.0 (packages.md steps 23–31), in this order
 
-1. **Acceptance again (step 23, M) — the last step before 1.0.** Checked 2026-12-11: the hosted
+1. **Acceptance again (step 23, M) — moved after 1.0 (released without it, 2026-12-11).** Checked 2026-12-11: the hosted
    Studio (leugering.science/gizmo-studio) loads the latest build. To do, in the hosted Studio,
    from scratch, noting anything awkward under Findings:
    - [ ] `inverter`: a drawing generated from a schematic (Direct input from a schematic).
@@ -96,7 +96,8 @@ update together with any smoke-test change, or CI runs new checks against old co
    tab means waiting for each regeneration and sharing the preview's mounting (one gizmo key,
    blob URLs); Studio's own lanes stay until the trace editor (4.1) is designed.
 
-Then: **1.0**.
+**1.0.0 released 2026-12-11** (all four repos tagged `v1.0.0`); the acceptance run above is still
+to do, and its findings go into 1.0.x.
 
 ## 4. After 1.0: the reworks
 

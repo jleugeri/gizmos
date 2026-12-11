@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-11)
 
 - Studio loads a package's editors only from its own origin, or from an origin you allowed once
   (asked in a dialog, remembered in the browser).
