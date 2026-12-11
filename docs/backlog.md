@@ -16,7 +16,7 @@ used to fall back to the base), so they look as before. Studio's FSM editor has 
 drawing preview to change. Studio smoke test: 24 passed. Item 7 checked: the v0.9.0 Pages deploy succeeded. Item 10
 done (sidebar under the pane below 900 px). Item 11 half done: gizmo-studio's smoke test checks
 that "Reading simulator output" shows only for a trace read from a file; the interval-edge drag
-check is still open.
+check is done too (timeline marks carry `data-mark`; smoke test 25/25).
 
 1. **The state machine forgets picture keys (bug, M).** Entering a state shows only that
    state's own values: `FsmGizmo::enter` → `go_to_state` sets the target picture to the state's

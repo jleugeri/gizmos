@@ -12,6 +12,8 @@
   take a key's name. A state's panel has one **Sets** table for keys and memories (grouped in its
   drop-down) instead of “Sets in the picture” plus “Changes memory”. Condition drop-downs list
   keys after memories. A key set to a memory says “follows memory” in Sets.
+- Timeline marks carry `data-mark` (their id), `data-kind` and `data-draggable`, so tests can
+  find and drag them.
 
 ## 0.9.2 (2026-12-11)
 

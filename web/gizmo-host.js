@@ -1424,7 +1424,12 @@ registerViewer('timeline', async ({ el, viewId, handle, sendInput, requestSync }
         });
       }
       if (node) {
-        marksLayer.appendChild(node.group || node.el || node);
+        const root = node.group || node.el || node;
+        // What a test (or a reader's tool) can find: the mark's id and whether it can be dragged.
+        if (mark.id) root.setAttribute('data-mark', mark.id);
+        root.setAttribute('data-kind', mark.kind);
+        if (mark.draggable) root.setAttribute('data-draggable', '');
+        marksLayer.appendChild(root);
       }
       return { mark, node };
     });
