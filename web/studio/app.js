@@ -329,6 +329,12 @@ function hintTabs(box) {
     const slot = view?.dataset.view;
     const blocks = slot ? [`/views/${slot}`, ...(view.dataset.viewKind === 'timeline' ? ['/trace'] : [])] : [];
     for (const b of $('tabs').querySelectorAll('button[data-block]')) b.classList.toggle('ps-tab-hint', blocks.includes(b.dataset.block));
+    // The controls bar is edited in the sidebar's Controls box.
+    const nav = view?.dataset.viewKind === 'nav';
+    for (const box of document.querySelectorAll('#side > section')) {
+      const name = box.title || box.getAttribute('aria-label') || box.querySelector('header')?.textContent.trim() || '';
+      box.classList.toggle('ps-side-hint', nav && name.startsWith('Controls'));
+    }
   };
   box.addEventListener('pointerover', (ev) => light(ev.composedPath().find((n) => n.dataset?.view)));
   box.addEventListener('pointerleave', () => light(null));

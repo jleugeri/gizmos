@@ -6,7 +6,7 @@
 - **Studio: the Trace tab shows the trace** as lanes (read-only) above its JSON, following every
   edit: samples as a line, events as ticks, intervals as bars.
 - **Studio: pointing at a view in the preview lights up the tab that edits it** (the drawing,
-  a timeline's trace).
+  a timeline's trace); the controls bar lights the sidebar's Controls box.
 
 ## 0.10.0 (2026-12-11)
 

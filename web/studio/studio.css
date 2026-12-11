@@ -161,3 +161,4 @@ textarea { font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
 /* The Trace tab's read-only timeline. */
 .ps-trace-lanes { padding: 6px 10px; border-bottom: 1px solid var(--ps-bd); max-height: 40vh; overflow: auto; }
 .ps-trace-svg { display: block; width: 100%; height: auto; }
+#side > section.ps-side-hint { outline: 2px solid var(--ps-acc); outline-offset: -2px; }
