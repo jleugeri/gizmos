@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Studio: the memory panel shows each drawing key's start value (its base) instead of “base”.
 - **Studio: the Trace tab shows the trace** as lanes (read-only) above its JSON, following every
   edit: samples as a line, events as ticks, intervals as bars.
 - **Studio: pointing at a view in the preview lights up the tab that edits it** (the drawing,

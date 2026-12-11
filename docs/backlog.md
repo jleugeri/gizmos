@@ -61,7 +61,7 @@ update together with any smoke-test change, or CI runs new checks against old co
 2. **Re-publish the blog's DPC figures (S; ask first, public site):** the instances are current;
    run `dpc-gizmos/scripts/publish-blog.sh`, check locally, commit to the blog.
 3. **State-machine editor, improved (step 26, M):** from Findings. Known small ones: the preview
-   highlight for the controls bar; keys could show their base value instead of "base".
+   highlight for the controls bar. (Keys now show their base value: done on `dev`.)
 4. **Trace tab lanes → the real timeline (M):** draw the lanes with gizmo-host's timeline
    renderer (read-only) instead of Studio's own drawing, so they look like the preview. First
    step of the trace editor (section 4.1, step 27).

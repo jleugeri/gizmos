@@ -157,6 +157,21 @@ function keyframeSource(inst) {
   return v?.assets.keyframes ? { text: v.assets.keyframes } : v?.assets.keyframesUrl ? { url: v.assets.keyframesUrl } : null;
 }
 
+/** Where each key of a drawing starts (the engine's rule: 0, within the key's stops). */
+function keyBases(inst) {
+  const src = keyframeSource(inst);
+  const text = src?.text ?? (src?.url ? keyTextCache.get(src.url) : null);
+  const out = {};
+  try {
+    for (const [k, frames] of Object.entries(JSON.parse(text || '{}').keys || {})) {
+      const cs = (frames || []).map((f) => Number(f.coord)).filter(Number.isFinite);
+      out[k] = cs.length ? Math.min(Math.max(0, Math.min(...cs)), Math.max(...cs)) : 0;
+    }
+  } catch {}
+  return out;
+}
+const keyTextCache = new Map();
+
 const keysOf = (text) => {
   try {
     return Object.keys(JSON.parse(text).keys || {});
@@ -206,6 +221,7 @@ function pictureKeys(inst, onLoad) {
   fetch(src.url)
     .then((r) => (r.ok ? r.text() : '{}'))
     .then((t) => {
+      keyTextCache.set(src.url, t);
       keyCache.set(src.url, keysOf(t));
       onLoad();
     });
@@ -600,13 +616,14 @@ function memoryTable(ctx, cfg, relink) {
   };
   // The drawing's keys first: predefined memories (start at the drawing's base; not renamed or
   // removed here).
+  const bases = keyBases(ctx.inst);
   const keyRows = (pictureKeys(ctx.inst, () => ctx.render()) || [])
     .filter((k) => !names.includes(k))
     .map((name) => {
       const opCell = opCellOf(name);
       const row = el('div', { class: 'studio-mem-row studio-mem-key', dataset: { var: name }, title: 'From the drawing: a picture key, read like a memory' }, [
         el('code', { class: 'studio-mem-name' }, name),
-        el('span', { class: 'studio-hint' }, 'base'),
+        el('span', { class: 'studio-hint', title: 'Its start: the drawing’s base' }, name in bases ? String(bases[name]) : 'base'),
         ...(opCell ? [opCell] : []),
         el('span'),
         el('span'),
